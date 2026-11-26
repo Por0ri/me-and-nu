@@ -56,7 +56,7 @@ export function ContentsScreen({ query, state, retry, navigate }: {
         <button className={styles.filterToggle} type="button" aria-expanded={filtersOpen} aria-controls="admin-content-filters" onClick={() => setFiltersOpen(!filtersOpen)}>
           상세 필터{query.judgmentStatus || query.status ? " · 적용 중" : ""}
         </button>
-        {state.status === "ready" && <Link className={styles.registerLink} href={`/admin/contents/new?${adminQueryString(query)}`}>콘텐츠 등록</Link>}
+        {state.status === "ready" && <a className={styles.registerLink} href={`/admin/contents/new?${adminQueryString(query)}`}>콘텐츠 등록</a>}
       </div>
       <div id="admin-content-filters" className={styles.filters} hidden={!filtersOpen}>
         <label>검수 상태<select aria-label="검수 상태" value={query.judgmentStatus} onChange={event => navigate({ ...query, judgmentStatus: event.target.value as AdminContentQuery["judgmentStatus"], page: 1 })}>

@@ -46,6 +46,13 @@ export function validateContentInput(value: ContentFormValue): { input?: AdminCo
   return Object.keys(errors).length ? { errors } : { errors, input: { title, summary, body, sources } };
 }
 
+// A local change warning, NOT a server CAS token or a source/slide replacement contract.
+export function contentInputRevision(detail: AdminContentDetail): string {
+  return JSON.stringify([detail.contentId, detail.updatedAt, detail.status, detail.judgmentStatus,
+    detail.title, detail.summary, detail.body,
+    detail.sources.map(source => [source.url, source.title, source.publisher, source.role, source.citationOrder])]);
+}
+
 export function hasContentInputChanges(initial: ContentFormValue, current: ContentFormValue): boolean {
   return JSON.stringify(initial) !== JSON.stringify(current);
 }
