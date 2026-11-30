@@ -123,8 +123,8 @@
 .topicMeta:has(.voteMini) + :is(.fillButton, .softFillButton) { margin-top: 12px; }
 /* 올린 사람: 닉네임 · 얼굴 첫 글자 색은 #52525b, 닉네임 11px · 줄 16px (2026-11-27 피그마) */
 .author { display: inline-flex; align-items: center; gap: 8px; min-width: 0; margin-right: auto; color: #52525b; font-size: 11px; font-weight: 500; line-height: 16px; }
-/* 얼굴: 프로필 사진 기능 전까지 연보라 동그라미에 닉네임 첫 글자 (2026-11-25, 글자색은 닉네임과 같게 · 채팅과 같은 모양) */
-.authorFace { flex: none; display: grid; place-items: center; width: 24px; height: 24px; overflow: hidden; border-radius: 50%; background: #ece6fb; font-size: 12px; font-weight: 500; line-height: 18px; }
+/* 얼굴: 프로필 사진 기능 전까지 연보라 동그라미에 닉네임 첫 글자 (2026-11-25, 글자색은 닉네임과 같게). 바탕 #efe7ff (2026-11-30 피그마) */
+.authorFace { flex: none; display: grid; place-items: center; width: 24px; height: 24px; overflow: hidden; border-radius: 50%; background: #efe7ff; font-size: 12px; font-weight: 500; line-height: 18px; }
 /* 닉네임 굵기를 직접 정한다: <b> 기본값이 '부모보다 한 단계 더 굵게'라 그대로 두면 시안보다 진하게 나온다 */
 .author b { overflow: hidden; font-weight: 500; white-space: nowrap; text-overflow: ellipsis; }
 /* 카드 버튼: 알약 모양, 높이 28px, 글씨 12px (2026-11-23 시안) */
@@ -244,43 +244,46 @@
 .resultCard { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 22px 16px; border-radius: 16px; background: var(--debate-soft); text-align: center; }
 .resultCard strong { color: var(--debate-primary); font-size: 22px; }
 
-/* 채팅방 (2026-11-23 시안). 위 토론 카드는 머리 부분 아래에 붙어 있고('투표창 접기/펼치기'), 채팅은 그 아래로 흐른다. */
-.roomPanel { position: sticky; top: calc(40px + env(safe-area-inset-top, 0px)); z-index: 4; margin-inline: -24px; padding: 8px 24px 14px; border-bottom: 1px solid #f3eaf8; background: var(--debate-bg); }
+/* 채팅방 (2026-11-30 피그마 속성 값, 노드 2794:7550 투표 후 · 2762:14853 투표 전 · 2785:12824 접음).
+   위 토론 카드는 머리 부분 아래에 붙어 있고('투표창 접기/펼치기'), 채팅은 그 아래로 흐른다.
+   카드 위 18px: 머리 부분(40px)이 시안(44px)보다 낮아서, 시안처럼 뒤로가기 동그라미 아래 ~ 카드가 24px 이 되게 한다. 카드 아래 16px, 밑 선 #e4e4e7 */
+.roomPanel { position: sticky; top: calc(40px + env(safe-area-inset-top, 0px)); z-index: 4; margin-inline: -24px; padding: 18px 24px 16px; border-bottom: 1px solid #e4e4e7; background: var(--debate-bg); }
 .roomPanelCard { display: flex; flex-direction: column; padding: 12px; border: 1px solid #decfff; border-radius: 12px; background: #fff; }
-.roomTop { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 3px; }
+.roomTop { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 2px; }
 .roomTop .chips { min-width: 0; }
-/* '투표창 접기 · 펼치기' (2026-11-27 시안): 펼쳤을 때와 접었을 때 같은 11px, 글자 끝이 카드 안쪽 끝에서 12px 로 같은 자리 */
-.screen .foldButton { flex: none; height: 24px; padding: 0 12px; border: 0; background: transparent; color: var(--debate-primary); font-size: 11px; font-weight: 600; }
+/* '투표창 접기 · 펼치기' (피그마 Overline): 500 11/16 · 높이 20, 글자 끝이 카드 안쪽 끝에서 12px 로 펼쳤을 때와 접었을 때 같은 자리 */
+.screen .foldButton { flex: none; height: 20px; padding: 2px 12px; border: 0; background: transparent; color: var(--debate-primary); font-size: 11px; font-weight: 500; line-height: 16px; }
 /* 채팅방 위 토론 카드를 펼쳤을 때의 설명도 같은 규칙 (3줄까지, 넘으면 '…', 글자색 #52525b, 글자 단위 줄 끊기) */
 .roomDescription { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; margin-top: 2px; color: #52525b; font-size: 12px; line-height: 18px; white-space: pre-line; word-break: normal; }
-.roomPanelCard .topicMeta { margin-top: 4px; }
-/* 접은 투표창 (2026-11-25 시안, 375px 에서 시안과 3px 안으로 맞춤): 작품 칩 · 설명 · 작성자 없이 제목과 참여 인원 · 남은 시간 한 줄.
-   아이콘과 글자 사이 6px, 구분선 양옆 4px. '투표창 펼치기'는 그 줄 오른쪽 끝에 11px 로 (글자 끝이 카드 안쪽 끝에서 12px).
-   카드 위 14px · 아래 10px, 카드 밑 구분선까지 16px */
-.roomPanel[data-collapsed] { padding-bottom: 16px; }
-.roomPanel[data-collapsed] .roomPanelCard { padding: 14px 12px 10px; }
-.roomPanel[data-collapsed] .topicMeta { gap: 4px; margin-top: 2px; }
-.roomPanel[data-collapsed] .meta { gap: 6px; }
+/* 참여 인원 · 남은 시간 (피그마 '채팅방 정보'): 아이콘 ~ 글자 4, 참여 인원 ~ 구분선 4, 구분선 ~ 남은 시간 2 */
+.roomPanelCard .topicMeta { gap: 4px; margin-top: 4px; }
+.roomPanelCard .metaDivider + .meta { margin-left: -2px; }
+/* 접은 투표창: 작품 칩 · 설명 · 작성자 없이 제목과 참여 인원 · 남은 시간 한 줄 (높이 20), 그 줄 오른쪽 끝에 '투표창 펼치기'.
+   카드 안쪽 12px · 제목 ~ 정보 줄 4px 은 펼쳤을 때와 같다 */
+.roomPanel[data-collapsed] .topicMeta { min-height: 20px; }
 .roomPanel[data-collapsed] .foldButton { margin-left: auto; }
-/* 진영 투표: 고르기 전 두 버튼(연보라·보라 테두리, 동그라미 체크), 고른 뒤 비율 막대와 '투표 취소' */
-.poll { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
-.sideChoices { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-/* 선택지 이름은 8자까지 받지만 예전 주제는 12자까지 있어서, 길면 줄을 바꾸고 버튼이 그만큼 커진다 (짧은 이름은 시안 그대로 40px) */
-.screen .sideChoice { display: flex; align-items: center; justify-content: center; gap: 8px; min-width: 0; min-height: 40px; padding: 8px; border: 1px solid #c9b6f2; border-radius: 8px; background: #f5f1fe; color: #27272a; font-size: 17px; font-weight: 700; line-height: 22px; }
-.sideChoice svg { flex: none; color: #b39ced; }
+/* 진영 투표 (피그마): 고르기 전에는 선택지마다 한 줄 버튼(높이 30 · 바탕 #f7f2ff · 테두리 #c7acfb · 동그라미 체크 16 · 14/400/20)을 8px 사이로 쌓고,
+   고른 뒤에는 보라 테두리 상자 안에 선택지마다 '이름 54%'(14/400/20)와 막대(높이 12)를 4px 사이로 쌓는다. 선택지가 늘면 아래로 길어진다.
+   작성자 줄 ~ 투표 10px, 투표 ~ '총 N명 투표' 10px */
+.poll { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
+.sideChoices { display: flex; flex-direction: column; gap: 8px; }
+/* 선택지 이름은 8자까지 받지만 예전 주제는 12자까지 있어서, 길면 줄을 바꾸고 버튼이 그만큼 커진다 */
+.screen .sideChoice { display: flex; align-items: center; justify-content: center; gap: 8px; min-width: 0; min-height: 30px; padding: 4px 8px; border: 1px solid #c7acfb; border-radius: 8px; background: #f7f2ff; color: #27272a; font-size: 14px; font-weight: 400; line-height: 20px; }
+.sideChoice svg { flex: none; color: #c7acfb; }
 .sideChoice span { min-width: 0; overflow-wrap: anywhere; text-align: center; }
 .sideChoice:disabled { opacity: .6; }
-.pollResult { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px 12px; border: 1px solid var(--debate-primary); border-radius: 8px; background: #f5f1fe; }
-.pollLabels { display: flex; justify-content: space-between; gap: 12px; color: #27272a; font-size: 17px; font-weight: 500; line-height: 24px; }
-.pollLabels b { margin-left: 8px; font-weight: 700; }
-.pollLabels > span { min-width: 0; overflow-wrap: anywhere; }
-.pollLabels > span:last-child { text-align: right; }
-.pollLabels [data-mine] { color: var(--debate-primary); }
-.pollBar { display: block; height: 12px; overflow: hidden; border-radius: 999px; background: #e2d5ff; }
+.pollResult { display: flex; flex-direction: column; gap: 4px; padding: 4px 8px; border: 1px solid var(--debate-primary); border-radius: 8px; background: #efe7ff; }
+.pollLabel { display: flex; align-items: center; gap: 4px; min-width: 0; color: #27272a; font-size: 14px; font-weight: 400; line-height: 20px; }
+.pollLabel span { min-width: 0; overflow-wrap: anywhere; }
+.pollLabel b { flex: none; font-weight: 400; }
+/* 내가 고른 쪽은 보라 글씨 (시안에 없는 작은 표시) */
+.pollLabel[data-mine] { color: var(--debate-primary); }
+.pollBar { display: block; height: 12px; overflow: hidden; border-radius: 999px; background: #decfff; }
 .pollBar > span { display: block; height: 100%; border-radius: inherit; background: var(--debate-primary); transition: width .3s ease; }
-.pollFoot { display: flex; align-items: center; justify-content: space-between; min-height: 20px; color: var(--debate-muted); font-size: 11px; line-height: 16px; }
-.screen .pollFoot button { padding: 2px 0; border: 0; background: transparent; color: var(--debate-muted); font-size: 11px; }
-/* 채팅: 다른 사람은 왼쪽 흰 말풍선(연회색 테두리), 내 메시지는 오른쪽 연보라 말풍선. 얼굴 자리는 연보라 동그라미 30px 에 닉네임 첫 글자 */
+/* '총 N명 투표' · '투표 취소' (피그마 Overline2): 500 10/16 #52525b. '투표 취소'는 글자 자리는 그대로 두고 누르는 자리만 위아래로 4px 넓힌다 */
+.pollFoot { display: flex; align-items: center; justify-content: space-between; min-height: 16px; color: #52525b; font-size: 10px; font-weight: 500; line-height: 16px; }
+.screen .pollFoot button { margin: -4px 0; padding: 4px 0; border: 0; background: transparent; color: #52525b; font-size: 10px; font-weight: 500; line-height: 16px; }
+/* 채팅 (피그마): 다른 사람은 왼쪽 흰 말풍선, 내 메시지는 오른쪽 연보라 말풍선 (테두리는 둘 다 #efe7ff). 얼굴 자리는 연보라 동그라미 32px 에 닉네임 첫 글자 */
 .chat { display: flex; flex-direction: column; gap: 12px; padding-top: 16px; }
 .chatEmpty { padding: 24px 0; color: var(--debate-muted); font-size: 13px; text-align: center; }
 /* 새 메시지로 따라 내려갈 때 떠 있는 입력창에 가리지 않게 */
@@ -295,29 +298,33 @@
 .connectionNote { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; border-radius: 12px; background: #f4f4f6; color: var(--debate-muted); font-size: 13px; line-height: 18px; }
 .connectionNote[data-tone="error"] { background: #fdecec; color: var(--debate-danger); }
 .screen .connectionNote button { flex: none; height: 30px; padding: 0 12px; border: 0; border-radius: 8px; background: #fff; color: var(--debate-danger); font-size: 12.5px; font-weight: 700; }
-.message { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 10px; align-items: start; max-width: 86%; }
-.message[data-mine] { grid-template-columns: minmax(0, 1fr) 30px; align-self: flex-end; }
+/* 메시지 한 줄 (피그마): 얼굴 32 · 얼굴 ~ 말풍선 8 · 말풍선은 최대 247 (375 화면에서 줄 너비 287) */
+.message { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 8px; align-items: start; max-width: calc(100% - 40px); }
+.message[data-mine] { grid-template-columns: minmax(0, 1fr) 32px; align-self: flex-end; }
 .message[data-mine] .avatar { order: 2; }
-/* 프로필 사진 기능 전까지 닉네임 첫 글자 (2026-11-25 사용자 결정, 글자색은 닉네임과 같게).
-   글씨는 토론 카드 얼굴 글자와 같게 500 12/18 #52525b (2026-11-27 디자인 의견, 동그라미는 30px 그대로) */
-.avatar { display: grid; place-items: center; width: 30px; height: 30px; overflow: hidden; border-radius: 50%; background: #ece6fb; color: #52525b; font-size: 12px; font-weight: 500; line-height: 18px; }
-.messageBody { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
+/* 프로필 사진 기능 전까지 닉네임 첫 글자 (2026-11-25 사용자 결정, 글자색은 닉네임과 같게 #52525b).
+   글씨는 피그마 Caption 3 600 12/16, 동그라미 32px · 바탕 #efe7ff (2026-11-30 사용자 결정: 11/27 에 카드와 같게 맞춘 값 대신 피그마대로) */
+.avatar { display: grid; place-items: center; width: 32px; height: 32px; overflow: hidden; border-radius: 50%; background: #efe7ff; color: #52525b; font-size: 12px; font-weight: 600; line-height: 16px; }
+/* 닉네임 줄 ~ 말풍선 8px */
+.messageBody { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0; }
 .message[data-mine] .messageBody { align-items: flex-end; }
-.messageMeta { display: flex; align-items: center; gap: 6px; min-height: 18px; color: #71717a; font-size: 11px; line-height: 16px; }
-/* 채팅 닉네임: 토론 카드 닉네임과 같게 500 11/16 #52525b (2026-11-27 디자인 의견) */
-.messageMeta b { color: #52525b; font-size: 11px; font-weight: 500; line-height: 16px; }
-/* 말풍선 (2026-11-24 사용자 결정): 위아래 여백·줄 간격을 줄여 한 줄 말풍선을 낮게.
-   글씨는 2026-11-25 '작다'는 의견으로 13px → 14px (줄 간격 18 → 20px, 한 줄 말풍선 34px) */
-.bubble { max-width: 100%; padding: 6px 10px; border: 1px solid #e4e4e7; border-radius: 12px; background: #fff; color: #27272a; font-size: 14px; line-height: 20px; white-space: pre-wrap; }
-.message[data-mine] .bubble { border-color: #e2d5ff; background: #f5f1fe; }
-/* 입력창: 화면 아래 24px 에 떠 있는 흰 상자(홈 AI 대화 입력창과 같은 모양), 오른쪽 둥근 보내기. 밑은 바탕색으로 흐리게 덮는다 */
-.composer { position: fixed; z-index: 6; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 8px; width: min(calc(100% - 48px), 382px); padding: 4px 4px 4px 14px; transform: translateX(-50%); border-radius: 10px; background: #fff; box-shadow: 0 2px 12px rgb(0 0 0 / 10%); }
-.composer:focus-within { box-shadow: 0 2px 12px rgb(0 0 0 / 10%), 0 0 0 2px #c7acfb; }
-.screen .composer input { flex: 1; min-width: 0; height: 32px; padding: 0; border: 0; outline: none; background: transparent; color: #27272a; font-size: 14px; }
+/* 보낸 시각 500 10 · 줄 126% #71717a, 닉네임 ~ 시각 8px */
+.messageMeta { display: flex; align-items: center; gap: 8px; min-height: 16px; color: #71717a; font-size: 10px; font-weight: 500; line-height: 1.26; }
+/* 채팅 닉네임 (피그마 Caption 3): 600 12/16 #27272a */
+.messageMeta b { color: #27272a; font-size: 12px; font-weight: 600; line-height: 16px; }
+/* 말풍선 (피그마 Body 3): 400 13 · 줄 135%, 안쪽 4/8/5/8, 테두리 #efe7ff, 내 말풍선 바탕 #f7f2ff (2026-11-30 사용자 결정: 11/25 에 키운 14px 대신 피그마대로).
+   줄 간격은 피그마가 실제로 그리는 대로 줄마다 18px (135% = 17.55 를 피그마는 18 로 맞춰 그린다, 3줄 말풍선 높이 65) */
+.bubble { max-width: 100%; padding: 4px 8px 5px; border: 1px solid #efe7ff; border-radius: 12px; background: #fff; color: #27272a; font-size: 13px; line-height: 18px; white-space: pre-wrap; }
+.message[data-mine] .bubble { background: #f7f2ff; }
+/* 입력창 (피그마): 화면 아래 24px 에 떠 있는 높이 36 · 모서리 8 상자. 64% 흰 바탕에 뒤를 흐리게(24px) 비추고, 옅은 테두리와 그림자 0 8 24 12%.
+   안내 글씨 500 14 #b9b9c1, 오른쪽 둥근 보내기 28. 입력 중에도 모양은 그대로 (피그마 키보드 화면). 밑은 바탕색으로 흐리게 덮는다 */
+.composer { position: fixed; z-index: 6; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 8px; width: min(calc(100% - 48px), 382px); height: 36px; padding: 0 8px; transform: translateX(-50%); border: 1px solid rgb(249 249 249 / 65%); border-radius: 8px; background: rgb(255 255 255 / 64%); -webkit-backdrop-filter: blur(24px); backdrop-filter: blur(24px); box-shadow: 0 8px 24px rgb(0 0 0 / 12%); }
+.screen .composer input { flex: 1; min-width: 0; height: 28px; padding: 0; border: 0; outline: none; background: transparent; color: #27272a; font-size: 14px; font-weight: 500; }
 .screen .composer input:focus-visible { outline: none; }
-.composer input::placeholder { color: #a1a1aa; opacity: 1; }
-.screen .sendButton { display: grid; place-items: center; flex: none; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%; background: #f4f4f5; color: #27272a; }
-.screen .sendButton:disabled { color: #a1a1aa; }
+/* 안내 글씨는 휴대폰에서도 시안 크기 14px (쳐 넣는 글씨만 아래 휴대폰 규칙으로 16px) */
+.composer input::placeholder { color: #b9b9c1; font-size: 14px; font-weight: 500; opacity: 1; }
+.screen .sendButton { display: grid; place-items: center; flex: none; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: #f5f5f5; color: #27272a; }
+.screen .sendButton:disabled { color: #a2a1a8; }
 .screen[data-composer]::after { content: ""; position: fixed; z-index: 5; left: 0; right: 0; bottom: 0; height: calc(44px + env(safe-area-inset-bottom)); background: linear-gradient(rgb(255 249 253 / 0%), var(--debate-bg) 16px); pointer-events: none; }
 /* 토론방 채팅: 아이폰에서 키보드를 연 채 화면 끝을 넘겨 끌면 튕기면서 입력창이 키보드에서 떨어져 보여서, 이 화면만 튕김을 끈다.
    (갤럭시는 이 화면에서 당겨서 새로 고침이 꺼짐 — 실시간 채팅이라 필요 없음, 2026-11-26) */

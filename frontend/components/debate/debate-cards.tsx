@@ -2,11 +2,11 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { cancelVote, getVoteTickets, joinDebate, leaveDebate, voteDebate } from "@/lib/debate/client";
 import { roomRemaining, votingRemaining } from "@/lib/debate/format";
 import { DEBATE_RULES } from "@/lib/debate/rules";
-import type { DebateSummary, VoteTickets } from "@/lib/debate/types";
+import type { DebateSideKey, DebateSummary, VoteTickets } from "@/lib/debate/types";
 import { errorText, type ShowToast } from "./debate-chrome";
 import { CheckIcon, ClockIcon, CloseIcon, UsersIcon } from "./debate-icons";
 import { AuthorLine, ConfirmDialog, VoteMini, WorkChips } from "./debate-parts";
@@ -98,19 +98,20 @@ export function PastCard({ debate }: { debate: DebateSummary }) {
   </article>;
 }
 
-/** 진영 비율 막대 (채팅방·지난 토론방 결과 공용, 2026-11-23 시안): 위에 두 진영 이름과 %, 아래 A 쪽만큼 채운 막대.
+/** 진영 비율 (채팅방·지난 토론방 결과 공용, 2026-11-30 피그마 '투표 결과'): 선택지마다 '이름 54%' 줄과 그만큼 채운 막대를 아래로 쌓는다.
  *  mine 이면 그 진영 글씨를 보라로 (내가 고른 쪽). */
-export function SideResult({ debate, mine = null }: { debate: DebateSummary; mine?: "a" | "b" | null }) {
-  const percentA = debate.sideA.percent ?? 0;
-  const percentB = debate.sideB.percent ?? 0;
+export function SideResult({ debate, mine = null }: { debate: DebateSummary; mine?: DebateSideKey | null }) {
+  const sides = [{ key: "a", ...debate.sideA }, { key: "b", ...debate.sideB }] as const;
   return <div className={styles.pollResult}>
-    <p className={styles.pollLabels}>
-      <span data-mine={mine === "a" || undefined}>{debate.sideA.label}<b>{percentA}%</b></span>
-      <span data-mine={mine === "b" || undefined}>{debate.sideB.label}<b>{percentB}%</b></span>
-    </p>
-    <span className={styles.pollBar} role="progressbar" aria-label={`${debate.sideA.label} 비율`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percentA}>
-      <span style={{ width: `${percentA}%` }} />
-    </span>
+    {sides.map((side) => {
+      const percent = side.percent ?? 0;
+      return <Fragment key={side.key}>
+        <p className={styles.pollLabel} data-mine={mine === side.key || undefined}><span>{side.label}</span><b>{percent}%</b></p>
+        <span className={styles.pollBar} role="progressbar" aria-label={`${side.label} 비율`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
+          <span style={{ width: `${percent}%` }} />
+        </span>
+      </Fragment>;
+    })}
   </div>;
 }
 

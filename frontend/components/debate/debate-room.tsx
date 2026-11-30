@@ -100,7 +100,7 @@ export function RoomPanel({ debate, now, collapsed, onToggle, children }: {
   </section>;
 }
 
-/** 진영 투표 (시안): 고르기 전에는 두 버튼, 고른 뒤에는 지금까지의 비율 막대와 '투표 취소'.
+/** 진영 투표 (2026-11-30 피그마): 고르기 전에는 선택지마다 한 줄 버튼을 아래로 쌓고, 고른 뒤에는 선택지마다 비율 막대와 '투표 취소'.
  *  진영은 채팅과 별개라 언제든 고르고 취소할 수 있다. 총 N명은 진영을 고른 사람 수. */
 function SidePoll({ debate, busy, onPick, onCancel }: {
   debate: DebateSummary; busy: boolean; onPick: (side: DebateSideKey) => void; onCancel: () => void;
@@ -110,7 +110,7 @@ function SidePoll({ debate, busy, onPick, onCancel }: {
     return <div className={styles.poll}>
       <div className={styles.sideChoices} role="group" aria-label="투표하기">
         {(["a", "b"] as const).map((side) => <button key={side} type="button" className={styles.sideChoice} disabled={busy} onClick={() => onPick(side)}>
-          <CircleCheckIcon size={22} /><span>{side === "a" ? debate.sideA.label : debate.sideB.label}</span>
+          <CircleCheckIcon size={16} /><span>{side === "a" ? debate.sideA.label : debate.sideB.label}</span>
         </button>)}
       </div>
       <p className={styles.pollFoot}>{total}</p>
@@ -470,7 +470,7 @@ function OpenRoom({ debate, onChange, update, showToast, toast }: {
       {/* 보내기 버튼은 눌러도 포커스를 가져가지 않는다: 가져가면 메시지 칸에서 포커스가 빠져 폰 키보드가 내려간다 */}
       <button type="submit" className={styles.sendButton} aria-label="보내기" disabled={!text.trim() || sending}
         onPointerDown={() => { typingRef.current = document.activeElement === inputRef.current; }}
-        onMouseDown={(event) => event.preventDefault()}><SendIcon size={18} /></button>
+        onMouseDown={(event) => event.preventDefault()}><SendIcon size={16} /></button>
     </form>
     {rateLimited ? <RateLimitDialog onClose={closeRateLimit} /> : null}
     {toast}
