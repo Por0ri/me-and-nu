@@ -9,7 +9,7 @@ from langchain_openai import ChatOpenAI
 
 from ani_menu_agent.agents.common import append_trace
 from ani_menu_agent.agents.content_generation.renderer import render_review_preview
-from ani_menu_agent.agents.reviewer.prompt import REVIEWER_PROMPT
+from ani_menu_agent.agents.reviewer.prompt import MINIMAL_REVIEW_PROMPT, REVIEWER_PROMPT
 from ani_menu_agent.config import get_settings
 from ani_menu_agent.generation import _infer_copy_mode, estimate_gpt_6_luna_cost
 from ani_menu_agent.goods_publication import (
@@ -242,7 +242,7 @@ def _review_minimal_editorial(state: ContentState, package: ContentPackage) -> C
         + json.dumps(text_payload, ensure_ascii=False)
     )
     started = perf_counter()
-    response = structured.invoke([("system", "You are a concise Korean carousel copy editor."), ("human", prompt)])
+    response = structured.invoke([("system", MINIMAL_REVIEW_PROMPT), ("human", prompt)])
     elapsed = perf_counter() - started
     review = response.get("parsed")
     usage_records = list(state.get("usage_records", []))

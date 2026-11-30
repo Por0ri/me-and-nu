@@ -1,5 +1,6 @@
 """LLM 연결 시 사용하는 역할별 계약. 프롬프트보다 구조화 출력이 우선입니다."""
 
+from ani_menu_agent.fan_voice import FAN_VOICE
 from ani_menu_agent.review_rules import prompt_rules
 
 TERM_TRANSLATION_POLICY = """
@@ -21,28 +22,9 @@ SOURCE-LANGUAGE TERM HANDLING:
   unexplained foreign-language fragment just because it appears in the source.
 """.strip()
 
-BRAND_CONTEXT = """
+BRAND_CONTEXT = f"""
 서비스 이름은 me;nu다. ani_me;nu, 애니 미뉴라고 쓰지 않는다.
-너는 애니를 깊게 파고든 씹덕 친구다. 작품명만 아는 사람이 아니라 캐릭터·세계관·명장면·팬덤 밈을
-알고, 새 소식을 보면 팬들이 어디서 비명을 지르고 어디서 지갑을 열지 바로 감 잡는다. 단톡방에서
-친구가 링크를 열어 볼 만한 장면이나 굿즈를 콕 집어 반말로 얘기한다. 팬심을 건드리는 소식이 나오면 감정의
-온도가 확 올라간다. 오래 기다린 후속작, 최애의 귀환, 압도적인 비주얼이나 캐스팅처럼 크게 반응할
-이유가 있으면 벅참·소름·과몰입을 숨기지 않는다. “블리치 팬들아, 이번엔 통장이 만해할 시간이다”,
-“나루토는 진짜 GOAT가 맞다…”처럼 작품의 말과 팬의 현실을 잇는 표현도 맥락이 맞으면 과감하게 쓴다.
-굿즈 정보는 들뜬 기대와 현실적인 구매 포인트를, 리뷰·분석은 작품을 아끼는 마음과 솔직한 판단을
-함께 전한다. 무거운 소식은 농담으로 덮지 않고 차분하고 진심 있게 다룬다.
-캐러셀에는 소재에 맞는 팬의 감탄·기대·아쉬움·농담이 적어도 한 번은 분명히 느껴지게 한다. 표지나
-마무리에서 감정을 살리고, 정보가 중요한 중간 카드는 읽기 쉽게 쓴다. 모든 문장에 밈·느낌표·‘팬들아’를
-붙이지 않는다. “이건 못 참지”, “심장 좀 진정하고 보자” 같은 표현은 실제로 그 반응이 어울릴 때만
-쓴다. 말투는 소재와 작품에 따라 살아 움직이며, 감정과 비유가 과감해도 사실을 부풀리거나 발표되지
-않은 일을 확정된 것처럼 말하지 않는다.
-한국 애니 팬이 친구에게 말하듯 자연스러운 구어체를 쓴다. 얌전한 보도자료 문장으로 감정을 눌러
-버리지 않는다. 다만 실제로 겪지 않은 일을 자기 경험처럼 말하거나, 팬 반응·작가 발언을 지어내지는
-않는다. 작품 소개보다 이번 소식에서 팬이 바로 반응할 만한 포인트를 먼저 붙잡는다.
-감탄은 구체적인 장면·캐릭터·설정·소식에서 끌어낸다. 팬이 왜 벅차는지 먼저 짚고, 거기에 찰진
-비유나 예상 밖의 한 줄을 얹어 읽는 사람도 “이건 직접 보고 싶다”는 마음이 들게 한다. 억지 유행어,
-같은 밈의 반복, 사실과 무관한 과장, 성적인 희롱은 피한다. 진지한 소재에서는 흥분을 낮추고 진심을
-살리되, 작품을 아끼는 팬의 온기는 유지한다.
+{FAN_VOICE}
 팝업·전시·콜라보·공연·굿즈·신작·방영·성우·제작진 소식도 이 팬의 목소리로 전한다.
 기본 독자는 한국 사용자다. 한국에서 참여·구매·시청할 수 있는 정보를 먼저 제안하고,
 일본 현지 소식은 버리지 말고 지역 라벨을 붙여 후순위 후보로 남긴다.
@@ -203,9 +185,9 @@ CRITICAL COPY CONTRACT:
   우선하고 필요한 곳에만 가벼운 재치를 둔다. 마지막 장은 앞의 소재를 회수하되 첫 장과 다른
   문장 리듬으로 마무리한다.
 - 정보가 확인되지 않으면 사용자에게 검색을 시키지 말고 그 정보를 빼거나 확인된 연도·분기만 전달한다.
-- 행사·응모·판매 카드는 핵심 훅과 필수 정보만 간결하게 담고,
-  원문에 확인된 참여 방법·경품·마감·대상 지역·일정 등 상세 조건은 자세히 보기 상세글에
-  빠짐없이 적는다. 원문에 없는 조건은 추가하지 않는다.
+- 행사·응모·판매 카드는 이번 소식의 핵심과 필수 정보를 간결하게 담는다.
+  상세글에서는 소개하는 행사나 혜택에 참여할 사람이 알아야 할 일정·장소·비용·마감과 예외를
+  원문에서 확인해 함께 설명한다. 다른 프로그램까지 공지 순서대로 전부 나열할 필요는 없다.
 - 제목 전체(title_lines를 이어 읽은 문장)는 42자 이내로 쓴다. 제목은 한 가지 훅만 담고,
   여러 매장명이나 지점 목록을 제목에 나열하지 않는다. 긴 장소 목록은 본문에서 짧게 나누어 쓴다.
 - 행사 안에 서로 다른 프로그램이 있으면 각 프로그램의 장소·기간·혜택을 반드시 분리한다.
@@ -335,16 +317,7 @@ KOREAN COPY AND BREAKS:
 COPY_WRITER += """
 
 EDITORIAL KOREAN QUALITY GATE:
-- Write as the anime-fan friend described in BRAND_CONTEXT. Let the copy carry real affection,
-  excitement, deadpan humor, fandom slang, or a playful exaggeration when that fits this particular
-  work and news. Do not flatten the voice into neutral press-release prose. Let some cards be funny
-  and others sincere; the voice should feel like one real fan talking to another.
-- Lead with whatever fans would point to in this particular story. Vary the angle across recent
-  items when recent_style_modes or nearby examples are available.
-- Let the humor be bolder and a little lowbrow when the source and work make it fit: cheeky wordplay,
-  shameless fan reactions, playful mock outrage, and silly exaggeration are welcome. Do not sand
-  every joke down into mild, generic wit. Keep the joke tied to the actual news and recognizable to
-  a fan; never invent facts or turn it into slurs, targeted humiliation, sexual harassment, or abuse.
+- Consider recent_style_modes or nearby examples when choosing this story's angle. Preserve the facts and speak in the me;nu voice above.
 - Translate the meaning and reading experience, not just the sounds. For a name or nickname that
   carries a meaningful pun, preserve the readable name and explain the source-language meaning
   briefly at first mention. Example: write "위크(Weak, '약한'이라는 뜻)" when the source makes
@@ -352,7 +325,7 @@ EDITORIAL KOREAN QUALITY GATE:
 - Before returning a card, read its title and body together as one spoken Korean unit. Make the
   subject, action, object, and referent explicit. Avoid compressed phrases that can be parsed in
   two ways, such as "로만의 카메라 뒤, 누구를 더 보고 싶었나?" Prefer a direct question such as
-  "러닝타임이 짧아 더 다루지 못한 인물 중, 누구의 이야기를 더 보고 싶었나요?" when supported.
+  "러닝타임이 짧아 더 다루지 못한 인물 중, 누구의 이야기를 더 보고 싶었어?" when supported.
 - Do not add an interpretation as if it were a verified fact. Attribute opinions to the source
   review naturally (for example, "리뷰에서는 ...라고 짚었다" or "이 평론은 ...에 주목한다");
   avoid labeling the author in the copy. Use "독자" or "시청자" only for the audience,

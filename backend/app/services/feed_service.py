@@ -32,6 +32,8 @@ from app.schemas.feed import (
 )
 from app.services.cursor import decode_cursor, encode_cursor
 from app.services.feed_ranking import FeedSlot, mix_groups, order_feed
+from app.services import rag_presentation
+from app.services.rag_presentation import clean_reader_copy, clean_slide_lines
 
 logger = logging.getLogger(__name__)
 KST = timezone(timedelta(hours=9))
@@ -79,18 +81,31 @@ def slide_image_url(content_id: int, topic_id: int, page: int) -> str:
     return f"/api/v1/contents/{content_id}/slides/{page}/image?topicId={topic_id}"
 
 
+def _is_agent_copy(content) -> bool:
+    return content.production_type == "ai" and getattr(content, "source_draft_id", None) is not None
+
+
 async def _slides(db: AsyncSession, content) -> list[ContentSlideResponse]:
     if not carousel_repo.is_carousel(content):
         return []
-    return [
-        ContentSlideResponse(
+    rag = rag_presentation.is_rag_copy(content)
+    agent = _is_agent_copy(content)
+    slides = []
+    for row in await carousel_repo.list_slides(db, content.content_id):
+        opening = agent and row.page == 1
+        titles = clean_slide_lines(row.title_lines, rag=rag, opening=opening)
+        if not titles and agent:
+            # An older card may contain just a greeting or a citation; the app requires a title line.
+            titles = [clean_reader_copy(content.title, rag=rag, opening=True) or "카드뉴스"]
+        slides.append(ContentSlideResponse(
             image_url=slide_image_url(content.content_id, content.topic_id, row.page),
-            page=row.page, role=row.role, eyebrow=row.eyebrow,
-            title_lines=row.title_lines, body_sentences=row.body_sentences,
+            page=row.page, role=row.role,
+            eyebrow=clean_reader_copy(row.eyebrow, rag=rag, opening=opening),
+            title_lines=titles,
+            body_sentences=clean_slide_lines(row.body_sentences, rag=rag, opening=opening),
             layout=row.layout_json, width=row.image_width, height=row.image_height,
-        )
-        for row in await carousel_repo.list_slides(db, content.content_id)
-    ]
+        ))
+    return slides
 
 
 async def require_active_tap(db: AsyncSession, user_id: int, topic_id: int):
@@ -158,13 +173,15 @@ async def _card(
     if source is None:
         return None
     reaction, saved = await _state(db, user_id, tap_id, content.content_id)
+    rag = rag_presentation.is_rag_copy(content)
+    agent = _is_agent_copy(content)
     return FeedCard(
         id=content.content_id,
         topic_id=topic_id,
         recommendation_id=recommendation_id,
-        title=content.title,
+        title=clean_reader_copy(content.title, rag=rag, opening=agent),
         production_type=content.production_type,
-        summary=content.summary,
+        summary=clean_reader_copy(content.summary, rag=rag, opening=agent) if content.summary else content.summary,
         image_url=content.image_url,
         slides=await _slides(db, content),
         source_name=source[1],
@@ -484,28 +501,36 @@ async def get_content_detail(
     if source is None:
         raise ApiError(404, "CONTENT_NOT_FOUND", "콘텐츠 출처를 찾을 수 없습니다.")
     reaction, saved = await _state(db, user_id, tap.tap_id, content_id)
-    is_original_ai = content.production_type == "ai" and content.source_draft_id is not None
+    is_original_ai = _is_agent_copy(content)
+    sources = [
+        ContentSourceResponse(url=row.source_url, title=row.source_title,
+                              publisher=site.media_name if site else None,
+                              role=row.source_role, citation_order=row.citation_order)
+        for row, site in await content_repo.list_content_sources(db, content_id)
+    ]
+    body = content.body if is_original_ai else None
+    title, excerpt = content.title, content.summary
+    image_sources = None
+    rag = rag_presentation.is_rag_copy(content)
+    if rag:
+        body, sources, image_sources = rag_presentation.rag_detail(content, sources)
+    elif is_original_ai and body:
+        body = clean_reader_copy(body, rag=False, opening=True)
     return ContentDetail(
         content_id=content_id,
         topic_id=topic_id,
-        title=content.title,
+        title=clean_reader_copy(title, rag=rag, opening=is_original_ai),
         image_url=content.image_url,
         slides=await _slides(db, content),
         production_type=content.production_type,
         source_url=source[0],
-        sources=[
-            ContentSourceResponse(
-                url=row.source_url, title=row.source_title,
-                publisher=site.media_name if site else None,
-                role=row.source_role, citation_order=row.citation_order,
-            )
-            for row, site in await content_repo.list_content_sources(db, content_id)
-        ],
+        sources=sources,
+        image_sources=image_sources,
         publisher=source[1],
         published_at=content.published_at,
         display_mode="full_body" if is_original_ai else "link_excerpt",
-        excerpt=content.summary,
-        body=content.body if is_original_ai else None,
+        excerpt=clean_reader_copy(excerpt, rag=rag, opening=is_original_ai) if excerpt else excerpt,
+        body=body,
         content_type=content.content_type,
         subtopic_ids=await content_repo.list_content_subtopic_ids(db, content_id),
         subtopic_names=await content_repo.list_content_subtopic_names(db, content_id),

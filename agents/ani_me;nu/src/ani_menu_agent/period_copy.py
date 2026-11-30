@@ -166,11 +166,11 @@ def compose_episode_bulletin(package: ContentPackage, work_rows: list[dict]) -> 
     season = (suffix[1] or suffix[2]) if suffix else None
     season_label = f"{season}기 " if season and not title.endswith(f"{season}기") else ""
     label = f"{season_label}{notice['episode']}화"
-    detail = f"〈{title}〉 {label}가 원어판으로 공개됐어."
+    detail = f"〈{title}〉 {label}, 원어판으로 나왔어."
     if posted := notice.get("feed_posted_at_kst"):
         stamp = datetime.fromisoformat(posted)
         clock = f"{stamp.hour}시 {stamp.minute}분이야" if stamp.minute else f"{stamp.hour}시야"
-        detail += f" 공개 알림 게시 시각은 한국 시간 {stamp.year}년 {stamp.month}월 {stamp.day}일 {clock}."
+        detail += f" 공개 알림이 올라온 건 한국 시간으로 {stamp.year}년 {stamp.month}월 {stamp.day}일 {clock}."
     return EpisodeBulletin(title, label, detail, notice["fact_id"], notice["source_ids"][0])
 
 

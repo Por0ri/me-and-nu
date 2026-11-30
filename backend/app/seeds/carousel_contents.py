@@ -32,6 +32,7 @@ from app.core.carousel_preview import checking_preview_database
 from app.models.content_slide import ContentSlide
 from app.repositories.content_work_repository import link_carousel_works
 from app.repositories.carousel_repository import NO_DEADLINE_POLICY, local_test_database
+from app.services.rag_presentation import clean_reader_copy, native_credits
 
 METHOD = "carousel_import_v1"
 MAX_PNG_BYTES = 20 * 1024 * 1024
@@ -264,6 +265,14 @@ class PreparedItem:
     queue_task_id: str
     images: dict[int, bytes]
     expires_at: datetime | None
+    rag_credits: dict | None = None
+
+    @property
+    def reader_body(self) -> str:
+        if self.rag_credits is None:
+            return self.package.detail_body
+        native_draft = self.raw.package["rag_provenance"]["draft"]
+        return clean_reader_copy(native_draft["detail_body"])
 
 
 @dataclass(frozen=True)
@@ -315,7 +324,8 @@ def load_bundle(path: Path, *, review_record_file: Path | None = None, now: date
             digest = hashlib.sha256(_canonical({"producer": document.producer, "topicCode": document.topicCode,
                 "package": item.package, "assets": [{"page": page, "sha256": assets[page].sha256} for page in sorted(assets)]})).hexdigest()
             identity = hashlib.sha256(_canonical([document.producer, package.request_id])).hexdigest()
-            prepared.append(PreparedItem(item, package, digest, f"carousel-v1:{identity}", images, expires_at))
+            credits = native_credits(item.package["rag_provenance"]) if document.producer == "ani_rag" else None
+            prepared.append(PreparedItem(item, package, digest, f"carousel-v1:{identity}", images, expires_at, credits))
         reviews = {}
         if review_record_file is not None:
             records = ReviewFile.model_validate(_read_json(review_record_file)).records
@@ -366,6 +376,14 @@ async def _verify_stored_copy(db, item: PreparedItem, run, draft, content) -> No
     """A review of an import digest must not approve subsequently edited DB rows."""
     package = item.package
     title, summary = _cover_values(package)
+    # Previously imported RAG content stores the sealed body including its footer.
+    # Keep its approval/replay contract while verifying the separate credits on new imports.
+    expected_body = package.detail_body
+    stored_basis = content.ai_judgment_basis or {}
+    if "rag_credits" in stored_basis:
+        if item.rag_credits is None or stored_basis["rag_credits"] != item.rag_credits:
+            raise CarouselImportError("Stored RAG credits no longer match the reviewed copy.")
+        expected_body = item.reader_body
     image_url = f"/api/v1/contents/{content.content_id}/slides/1/image?topicId={content.topic_id}"
     expiry = content.feed_valid_until
     # SQLite fixtures lose timezone metadata; production PostgreSQL retains it.
@@ -380,10 +398,10 @@ async def _verify_stored_copy(db, item: PreparedItem, run, draft, content) -> No
             or (content.ai_judgment_basis or {}).get("digest") != item.digest
             or (content.ai_judgment_basis or {}).get("feed_expiry_policy") != (
                 NO_DEADLINE_POLICY if item.expires_at is None else None)
-            or content.title != title or content.body != package.detail_body
+            or content.title != title or content.body != expected_body
             or content.summary != summary or content.image_url != image_url
             or content.content_type != package.content_type or expiry != item.expires_at
-            or draft.title != title or draft.body != package.detail_body
+            or draft.title != title or draft.body != expected_body
             or content.status == "deleted" or content.deleted_at is not None):
         raise CarouselImportError("Stored import no longer matches its immutable reviewed copy.")
     rows = (await db.scalars(select(ContentSlide).where(ContentSlide.content_id == content.content_id))).all()
@@ -495,6 +513,8 @@ async def import_bundle(db, bundle: PreparedBundle, *, apply: bool = False, now:
         report["created" if new else "review_updated" if changed else "unchanged"] += 1
         basis = {"method": METHOD, "digest": item.digest, "operator_review": review,
                  "producer_review_is_approval": False}
+        if item.rag_credits is not None and (new or "rag_credits" in (content.ai_judgment_basis or {})):
+            basis["rag_credits"] = item.rag_credits
         if item.expires_at is None:
             # A new null import records the decision in service metadata only.
             # Existing rows must already have this marker (_verify_stored_copy)
@@ -504,6 +524,7 @@ async def import_bundle(db, bundle: PreparedBundle, *, apply: bool = False, now:
             basis.update({"preview": True, preview_scope: preview_metadata})
         if apply and new:
             package = item.package
+            reader_body = item.reader_body
             run = AgentRun(topic_id=topic.topic_id, agent_code="carousel_import", agent_version="1",
                 queue_task_id=item.queue_task_id, status="succeeded", outcome=outcome,
                 input_payload={"producer": bundle.document.producer, "request_id": package.request_id},
@@ -514,13 +535,13 @@ async def import_bundle(db, bundle: PreparedBundle, *, apply: bool = False, now:
             await db.flush()
             title, summary = _cover_values(package)
             draft = Draft(agent_run_id=run.agent_run_id, topic_id=topic.topic_id, production_type="ai",
-                content_type=package.content_type, title=title, body=package.detail_body,
+                content_type=package.content_type, title=title, body=reader_body,
                 structure_template={"method": METHOD, "menu_work_ids": package.menu_work_ids},
                 factcheck_result=basis, status=draft_status)
             db.add(draft)
             await db.flush()
             content = Content(source_draft_id=draft.draft_id, topic_id=topic.topic_id, production_type="ai",
-                title=title, body=package.detail_body, summary=summary, content_type=package.content_type,
+                title=title, body=reader_body, summary=summary, content_type=package.content_type,
                 status=status, judgment_status=judgment, ai_judgment_basis=basis,
                 feed_valid_until=item.expires_at, published_at=moment if status == "active" else None)
             db.add(content)

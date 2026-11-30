@@ -7,6 +7,7 @@ import { dismissActionNotice } from "@/lib/pivot/action-notice";
 import { bookmarkPending, bookmarkValue, type BookmarkControls } from "@/lib/pivot/bookmark-service";
 import { HomeNavigation } from "./home-screen";
 import { ContentCover, ContentMetadata } from "./content-carousel";
+import { PublicationSources } from "../publication-sources";
 import homeStyles from "./home.module.css";
 import styles from "./detail.module.css";
 import { useDetailExposure, useInteractions } from "./interaction-context";
@@ -22,6 +23,15 @@ function DetailImage({ article }: { article: DetailArticle }) {
     ? <img className={styles.cover} src={article.image.src} alt={article.image.alt} width={327} height={408}
         fetchPriority="high" onError={() => setFailed(true)} />
     : <div className={styles.coverPlaceholder} role="img" aria-label="대표 이미지 준비 중">대표 이미지 준비 중</div>;
+}
+
+function DetailPublication({ article }: { article: DetailArticle }) {
+  const sources = <PublicationSources sources={article.sources} sourceUrl={article.sourceUrl}
+    imageSources={article.imageSources} publisher={article.publisher} />;
+  const metadata = <ContentMetadata productionType={article.productionType} notices={article.notices}
+    publishedAt={article.publishedAt} publisher={article.publisher} />;
+  return <footer data-detail-publication="">{article.imageSources === undefined
+    ? <>{metadata}{sources}</> : <>{sources}{metadata}</>}</footer>;
 }
 
 export function PivotDetailScreen({ state, demo, onBack, onRetry, onMy, onSaved, onHome, fromSaved = false, fromActivity = false, bookmarks, reportSource }: {
@@ -143,17 +153,7 @@ export function PivotDetailScreen({ state, demo, onBack, onRetry, onMy, onSaved,
         {!demo && state.article.displayMode === "link_excerpt" && state.article.sourceUrl ? <p className={styles.sourceLink}>
           <a href={state.article.sourceUrl} target="_blank" rel="noopener noreferrer">원문에서 계속 읽기</a>
         </p> : null}
-        {!demo ? <footer data-detail-publication="">
-        <ContentMetadata productionType={state.article.productionType} notices={state.article.notices}
-          publishedAt={state.article.publishedAt} publisher={state.article.publisher} />
-        {state.article.sources?.length || state.article.sourceUrl ? <section className={styles.sources} aria-label="콘텐츠 출처">
-          <h2>출처</h2>
-          <ul>{(state.article.sources?.length ? state.article.sources : [{ url: state.article.sourceUrl!, title: "원문 출처", publisher: state.article.publisher }]).map((source, index) =>
-            <li key={`${source.url}-${index}`}><a href={source.url} target="_blank" rel="noopener noreferrer">
-              {source.title || source.publisher || new URL(source.url).hostname}
-            </a>{source.publisher && source.title !== source.publisher ? <span>{source.publisher}</span> : null}</li>)}</ul>
-        </section> : null}
-        </footer> : null}
+        {!demo ? <DetailPublication article={state.article} /> : null}
         {demo || canReact ? <section className={styles.feedback} aria-labelledby="detail-feedback-title">
           <h2 id="detail-feedback-title">이런 글, 더 보고 싶으세요?</h2>
           <div className={styles.feedbackButtons}>

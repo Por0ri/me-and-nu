@@ -1,4 +1,5 @@
 import type { Topic, TopicContext } from "@/types/home";
+import type { mapDetailPublication } from "@/lib/pivot/carousel-data";
 
 export type Source = {
   id: string;
@@ -28,6 +29,7 @@ export type ContentFeedback = "O" | "X";
 export type ContentDetail = Content & {
   body?: string;
   sources: Source[];
+  credits?: ReturnType<typeof mapDetailPublication>;
   topicContext: TopicContext;
   feedback: ContentFeedback | null;
 };

@@ -4,6 +4,9 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { ApiError, getContent, type ContentDetail } from "@/lib/api";
 import { needsReview, productionLabel, publishedDate } from "@/lib/content-presentation";
+import { mapDetailPublication } from "@/lib/pivot/carousel-data";
+import { ContentMetadata } from "./pivot/content-carousel";
+import { PublicationSources } from "./publication-sources";
 
 type Props = { contentId: number; topicId: number; subtopicId?: number };
 
@@ -47,6 +50,7 @@ export default function ContentArticle({ contentId, topicId, subtopicId }: Props
     ? `/topics/${topicId}`
     : `/topics/${topicId}/subtopics/${subtopicId}`;
   const sourceUrl = httpUrl(detail?.sourceUrl ?? null);
+  const credits = detail && Array.isArray(detail.imageSources) ? mapDetailPublication(detail) : null;
   const preview = detail?.notices.some((notice) => notice.code === "DEV_PREVIEW") ?? false;
 
   return (
@@ -64,7 +68,7 @@ export default function ContentArticle({ contentId, topicId, subtopicId }: Props
 
       {detail && <article className="rounded-3xl border border-white/10 bg-white/[0.045] p-6 sm:p-9">
         <div className="flex flex-wrap items-center gap-2 text-xs">
-          <span className="rounded-full bg-teal-300/10 px-3 py-1.5 font-semibold text-teal-200">{productionLabel(detail.productionType)}</span>
+          {!credits && <span className="rounded-full bg-teal-300/10 px-3 py-1.5 font-semibold text-teal-200">{productionLabel(detail.productionType)}</span>}
           {!detail.slides?.length && needsReview(detail.notices, detail.excerpt) && <span className="rounded-full bg-amber-300/10 px-3 py-1.5 font-semibold text-amber-200">검토 필요</span>}
           {!detail.slides?.length && preview && <span className="rounded-full bg-orange-300/10 px-3 py-1.5 font-semibold text-orange-200">개발용 미리보기</span>}
         </div>
@@ -76,7 +80,10 @@ export default function ContentArticle({ contentId, topicId, subtopicId }: Props
           <div className="mt-8 whitespace-pre-wrap break-words text-base leading-8 text-slate-100">{detail.body}</div>
         )}
         {detail.displayMode !== "full_body" && <p className="mt-8 text-sm leading-7 text-slate-400">외부 출처의 글은 발췌문으로 제공됩니다.</p>}
-        {sourceUrl && <a href={sourceUrl} target="_blank" rel="noopener noreferrer" className="mt-8 inline-flex rounded-xl border border-white/15 px-4 py-2.5 text-sm font-semibold text-teal-200 hover:border-teal-300/60 hover:bg-teal-300/10">
+        {credits ? <footer className="[--publication-link:#99f6e4] [--publication-secondary:#cbd5e1]">
+          <PublicationSources sources={credits.sources} imageSources={credits.imageSources} sourceUrl={credits.sourceUrl} publisher={credits.publisher} />
+          <ContentMetadata productionType={credits.productionType} notices={credits.notices} />
+        </footer> : sourceUrl && <a href={sourceUrl} target="_blank" rel="noopener noreferrer" className="mt-8 inline-flex rounded-xl border border-white/15 px-4 py-2.5 text-sm font-semibold text-teal-200 hover:border-teal-300/60 hover:bg-teal-300/10">
           {detail.displayMode === "full_body" ? "참고 출처 보기 ↗" : "원문 보기 ↗"}
         </a>}
       </article>}

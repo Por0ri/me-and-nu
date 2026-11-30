@@ -1,4 +1,5 @@
 import type { HomeDetailTarget, HomeSlideModel } from "./home";
+import type { ContentImageSource } from "@/lib/api";
 import { RequestTimeoutError, withRequestDeadline } from "../request-deadline";
 import type { ContentImage, PublicationMetadata, PublicSource } from "./carousel-data";
 
@@ -15,6 +16,7 @@ export type DetailArticle = HomeDetailTarget & PublicationMetadata & {
   image?: ContentImage;
   slides?: readonly HomeSlideModel[];
   sources?: readonly PublicSource[];
+  imageSources?: readonly ContentImageSource[];
   sections: readonly { heading?: string; paragraphs: readonly string[] }[];
 };
 export type DetailLoadResult =

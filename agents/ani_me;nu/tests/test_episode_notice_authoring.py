@@ -257,8 +257,8 @@ def test_sparse_notice_writes_only_release_edition_and_labelled_feed_time(episod
     deck = generation.generate_copy_deck(episode, requested_content_type="news")
     assert deck.usage.total_tokens == 0
     assert [c.title_lines for c in deck.deck.cards] == [
-        ["전생 귀족, 감정 스킬로 성공하다", "3기 9화 공개"],
-        ["원어판으로 나왔어"],
+        ["전생 귀족, 감정 스킬로 성공하다", "3기 9화 떴어!"],
+        ["이번에 나온 건 원어판이야"],
     ]
     assert {c.image_id for c in deck.deck.cards} == {i.id for i in episode.images[:2]}
     for base, card in zip(episode.cards[:2], deck.deck.cards, strict=True):
@@ -274,8 +274,8 @@ def test_sparse_notice_writes_only_release_edition_and_labelled_feed_time(episod
         )["package"]
     )
     assert package.detail_body == (
-        "〈전생 귀족, 감정 스킬로 성공하다〉 3기 9화가 원어판으로 공개됐어. "
-        "공개 알림 게시 시각은 한국 시간 2026년 11월 23일 0시야."
+        "〈전생 귀족, 감정 스킬로 성공하다〉 3기 9화, 원어판으로 나왔어. "
+        "공개 알림이 올라온 건 한국 시간으로 2026년 11월 23일 0시야."
     )
     assert package.detail_source_ids == ["anime_schedule_rss"] and package.detail_fact_ids == [
         "episode-item"

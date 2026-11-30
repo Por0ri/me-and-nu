@@ -2,8 +2,8 @@ import { ApiError, getContent, type ContentDetail } from "@/lib/api";
 import { requirePivotApi } from "./services";
 import type { DetailArticle, DetailDataSource } from "./detail";
 import type { HomeDetailTarget } from "./home";
-import { optionalImage, requireTitle, safeSourceUrl, serviceContentId } from "./service-data";
-import { mapCarouselSlides, mapContentSources, publicationMetadata } from "./carousel-data";
+import { optionalImage, requireTitle, serviceContentId } from "./service-data";
+import { mapCarouselSlides, mapDetailPublication } from "./carousel-data";
 
 export function mapContentDetail(content: ContentDetail, target: HomeDetailTarget): DetailArticle {
   if (!content || content.contentId !== serviceContentId(target) || content.topicId !== target.topicId ||
@@ -15,13 +15,12 @@ export function mapContentDetail(content: ContentDetail, target: HomeDetailTarge
   const paragraphs = (text ?? "").split(/\r?\n\s*\r?\n/).map((value) => value.trim()).filter(Boolean);
   const slides = mapCarouselSlides(content.slides, content.contentId, content.topicId);
   return {
-    ...target, ...publicationMetadata(content), origin: "service", title,
+    ...target, ...mapDetailPublication(content), origin: "service", title,
     image: slides[0]?.image ?? optionalImage(content.imageUrl, title),
-    slides, sources: mapContentSources(content.sources),
+    slides,
     sections: paragraphs.length ? [{ paragraphs }] : [],
     bookmarked: content.myReaction.bookmarked, displayMode: content.displayMode,
     liked: content.myReaction.liked === true, preference: content.myReaction.preference ?? null,
-    sourceUrl: safeSourceUrl(content.sourceUrl),
   };
 }
 
