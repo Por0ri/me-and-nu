@@ -54,6 +54,12 @@ class ContentSourceResponse(CamelModel):
     citation_order: int | None = None
 
 
+class ImageSourceResponse(CamelModel):
+    label: str
+    source_url: str
+    original_url: str | None = None
+
+
 class FeedCard(CamelModel):
     kind: Literal["content"] = "content"
     id: int
@@ -140,6 +146,7 @@ class ContentDetail(CamelModel):
     production_type: Literal["human", "ai", "hybrid"]
     source_url: str
     sources: list[ContentSourceResponse] = Field(default_factory=list)
+    image_sources: list[ImageSourceResponse] | None = None
     publisher: str
     published_at: datetime | None
     display_mode: str = "link_excerpt"

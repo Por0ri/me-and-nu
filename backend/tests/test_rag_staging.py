@@ -223,6 +223,12 @@ def test_pending_duplicate_approval_preserves_history(engine, rag_reviewed_bundl
             assert (first["created"], repeat["unchanged"]) == (1, 1)
             content, draft, run = (db.scalars(select(model)).one() for model in (Content, Draft, AgentRun))
             assert (content.status, content.judgment_status, draft.status) == ("pending_review", "needs_review", "checking")
+            sealed = run.output_payload["package"]
+            assert content.body == draft.body == sealed["rag_provenance"]["draft"]["detail_body"]
+            assert sealed["detail_body"] != content.body
+            credits = content.ai_judgment_basis["rag_credits"]
+            assert [row["sourceUrl"] for row in credits["imageSources"]] == [
+                "https://example.com/image/1", "https://example.com/image/2"]
             stored_expiry = content.feed_valid_until
             if stored_expiry is not None and stored_expiry.tzinfo is None:
                 stored_expiry = stored_expiry.replace(tzinfo=timezone.utc)  # SQLite strips UTC tzinfo.
@@ -235,9 +241,45 @@ def test_pending_duplicate_approval_preserves_history(engine, rag_reviewed_bundl
             await carousel.import_bundle(adapter, pending, apply=True)
             assert (content.status, content.judgment_status, draft.status) == ("active", "confirmed", "published")
             assert run.output_payload == native
+            assert content.ai_judgment_basis["rag_credits"] == credits
             for model in (Content, Draft, AgentRun):
                 assert db.scalar(select(func.count()).select_from(model)) == 1
 
+    _run_async(scenario())
+
+
+def test_previously_imported_rag_body_can_still_be_approved(engine, rag_reviewed_bundle):
+    pending, approved, _ = rag_reviewed_bundle
+    async def scenario():
+        with Session(engine) as db, db.begin():
+            adapter = AsyncAdapter(db)
+            await carousel.import_bundle(adapter, pending, apply=True)
+            content, draft = (db.scalars(select(model)).one() for model in (Content, Draft))
+            # Reproduce the old stored shape with the original package and digest.
+            content.body = draft.body = pending.items[0].package.detail_body
+            basis = dict(content.ai_judgment_basis)
+            del basis["rag_credits"]
+            content.ai_judgment_basis = draft.factcheck_result = basis
+            db.flush()
+            result = await carousel.import_bundle(adapter, approved, apply=True)
+            assert result["review_updated"] == 1
+            assert (await carousel.import_bundle(adapter, approved, apply=True))["unchanged"] == 1
+    _run_async(scenario())
+
+
+def test_changed_image_credits_cannot_be_approved(engine, rag_reviewed_bundle):
+    pending, approved, _ = rag_reviewed_bundle
+    async def scenario():
+        with Session(engine) as db, db.begin():
+            adapter = AsyncAdapter(db)
+            await carousel.import_bundle(adapter, pending, apply=True)
+            content = db.scalars(select(Content)).one()
+            basis = deepcopy(content.ai_judgment_basis)
+            basis["rag_credits"]["imageSources"][0]["sourceUrl"] = "https://example.com/changed"
+            content.ai_judgment_basis = basis
+            db.flush()
+            with pytest.raises(carousel.CarouselImportError, match="Stored RAG credits"):
+                await carousel.import_bundle(adapter, approved, apply=True)
     _run_async(scenario())
 
 

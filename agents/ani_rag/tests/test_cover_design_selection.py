@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, patch
 
 from ani_rag.content import CardDraft, ImageAsset, SupportedClaim
 from ani_rag.cover_design import cast_identity, is_work_poster, plan_cover, select_cast_detail
+from ani_rag.fan_voice import FAN_VOICE
 from ani_rag.model_services import EvidenceBoundGenerationService
 from ani_rag.models import CollectionMethod, CurationContext, EvidenceDocument, EvidenceExcerpt, EvidenceType, RagContentType, WorkLinkStatus
 from ani_rag.queues import QueueItem, QueueName, QueueStatus
@@ -242,15 +243,20 @@ class GenerationContractTests(unittest.IsolatedAsyncioTestCase):
         retrieval = evidence(RagContentType.CHARACTER, [1] * 3, characters=True)
         sources = [asset(f"p{i}", role="character:main:original", source_native_id=str(i)) for i in (1, 2, 3)]
         sources += [asset("inside1", role="key_art"), asset("inside2", role="key_art")]
-        deck = {"title": "주연 소개", "summary": "세 주연 소개", "keywords": ["주연"],
+        deck = {"title": "야, 주연 소개 [C1]", "summary": "(C1) 야， 세 주연 소개", "keywords": ["주연"],
                 "editorial_angle": "세 주연의 이야기", "cover_mode": "cast_intro_grid", "ending_mode": "ending",
-                "cards": [{"role": role, "image_asset_id": image, "headline": "제목", "body": "본문",
+                "cards": [{"role": role, "image_asset_id": image, "headline": "제목 [c1, C2]", "body": "본문 (C1, C2).",
                            "claims": [{"text": "근거", "evidence_refs": [f"C{i}"], "attribution": None}]}
                           for i, (role, image) in enumerate(zip(("cover", "detail", "ending"),
                                                                ("p1", "inside1", "inside2")), 1)]}
-        article = {"body": "소개", "claims": deck["cards"][0]["claims"]}
+        deck["cards"][0].update(headline="야,야，야가미 등장 [c1, C2]", body="야， “야, 여기야!” (C1, C2).")
+        deck["cards"][1].update(headline="“야, 여기야!”", body="중간 대사야, 그대로.")
+        deck["cards"][2].update(headline="야! 여기야", body="야, 그다음은?")
+        article = {"body": "[C1] 야, 야， 세 주연이 만났어. [C1] 그다음은? [C2][C3]\n\n[후기] C1 등급(상급).",
+                   "claims": deck["cards"][0]["claims"]}
         model = AsyncMock()
-        model.generate_json.side_effect = [deck, article, deck, article]
+        revised_deck = {**deck, "title": "야! 주연 소개", "summary": "“야, 여기야!”"}
+        model.generate_json.side_effect = [deck, article, revised_deck, article]
         service = EvidenceBoundGenerationService(model)
         web = {"url": "https://example.org/interview", "title": "Cast interview", "original_text": "Cast interview transcript",
                "verified_claims": [
@@ -258,13 +264,25 @@ class GenerationContractTests(unittest.IsolatedAsyncioTestCase):
                    for i in range(3)
                ]}
         with patch("ani_rag.model_services.direct_card_layouts", side_effect=lambda _, cards, assets: cards):
-            for instructions in ((), ("카드 제목 수정",)):
+            for instructions, title_and_summary in (
+                ((), ("주연 소개", "세 주연 소개")),
+                (("카드 제목 수정",), ("야! 주연 소개", "“야, 여기야!”")),
+            ):
                 draft = await service.generate(retrieval, image_candidates=sources, revision_instructions=instructions,
                                                primary_web_source=web)
                 self.assertEqual(draft.cards[0].source_asset_ids, ("p1", "p2", "p3"))
+                self.assertEqual((draft.title, draft.summary), title_and_summary)
+                self.assertEqual([(card.headline, card.body) for card in draft.cards],
+                                 [("야가미 등장", "“야, 여기야!”."), ("“야, 여기야!”", "중간 대사야, 그대로."),
+                                  ("야! 여기야", "야, 그다음은?")])
+                for i, card in enumerate(draft.cards, 1):
+                    self.assertEqual(card.claims[0].evidence_chunk_ids, (f"chunk{i}",))
+                self.assertEqual(draft.detail_body, "세 주연이 만났어. 그다음은?\n\n[후기] C1 등급(상급).")
+                self.assertEqual(draft.detail_claims[0].evidence_ids, ("doc1",))
                 for image in sources:
                     self.assertIn(image.source_url, draft.source_footer)
         for call in model.generate_json.await_args_list:
+            self.assertEqual(call.kwargs["system_prompt"].count(FAN_VOICE), 1)
             packet = call.kwargs["user_payload"]
             writer_input = packet.get("materials", packet)
             self.assertEqual(writer_input["primary_web_source"]["original_text"], web["original_text"])

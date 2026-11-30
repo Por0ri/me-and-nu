@@ -22,6 +22,7 @@ import {
   toggleContentLikedState,
 } from "@/lib/content-state";
 import { isConsumerApiMode } from "@/lib/consumer-api/mode";
+import { mapDetailPublication } from "@/lib/pivot/carousel-data";
 import {
   readMockTopicState,
   setMockFeedbackState,
@@ -105,6 +106,7 @@ export async function getContent(
         sources: detail.sourceUrl
           ? [{ id: `source-${contentId}`, name: detail.publisher ?? "출처 없음", url: detail.sourceUrl }]
           : [],
+        credits: Array.isArray(detail.imageSources) ? mapDetailPublication(detail) : undefined,
         topicContext: { topicId: input.topicContext.topicId },
         feedback: detail.myReaction?.preference === "positive"
           ? "O"

@@ -95,6 +95,7 @@ export type ContentSlide = {
   titleLines: string[]; bodySentences: string[]; layout: CarouselLayout; width: number; height: number;
 };
 export type ContentSource = { url: string; title: string | null; publisher: string | null; role: string; citationOrder: number | null };
+export type ContentImageSource = { label: string; sourceUrl: string; originalUrl: string | null };
 export type FeedCard = {
   kind: string; id: number; topicId: number; recommendationId: number | null;
   title: string; productionType: "human" | "ai" | "hybrid";
@@ -122,6 +123,7 @@ export type ContentDetail = {
   imageUrl: string | null;
   slides?: ContentSlide[];
   sources?: ContentSource[];
+  imageSources?: ContentImageSource[] | null;
   subtopicIds: number[];
   subtopicNames?: string[];
   practicalInfo: { startsAt: string | null; endsAt: string | null; ageLimit: string | null; preparation: string | null; price: string | null };

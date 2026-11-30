@@ -146,6 +146,21 @@ test('Response projection drops private keys and rejects unsafe source links', (
   assert.doesNotMatch(JSON.stringify(article), /secret|javascript:|unsafe/);
 });
 
+test('Detail credits preserve distinct images from one page and only expose public HTTP links', () => {
+  const first = { label: 'Kitsu', sourceUrl: 'https://kitsu.test/work', originalUrl: 'https://cdn.test/img1.png' };
+  const second = { ...first, originalUrl: 'https://cdn.test/img2.png' };
+  const same = { label: 'IGN', sourceUrl: 'https://ign.test/page.jpg', originalUrl: 'https://ign.test/page.jpg' };
+  const data = { ...detail(), imageSources: [first, { ...first, private: 'secret' }, second, same,
+    { label: '다른 출처', sourceUrl: 'https://example.com/info', originalUrl: 'data:image/png;base64,abc' },
+    { label: 'bad', sourceUrl: 'javascript:alert(1)', originalUrl: null }] };
+  const images = plain(mapContentDetail(data, target).imageSources);
+  assert.deepEqual(images, [first, second, { ...same, originalUrl: null },
+    { label: '다른 출처', sourceUrl: 'https://example.com/info', originalUrl: null }]);
+  assert.equal(mapContentDetail(detail(), target).imageSources, undefined);
+  assert.equal(mapContentDetail({ ...detail(), imageSources: null }, target).imageSources, undefined);
+  assert.deepEqual(plain(mapContentDetail({ ...detail(), imageSources: [] }, target).imageSources), []);
+});
+
 const active = id => ({ authenticated: true, sessionState: 'active', onboardingCompleted: true, user: { id, accountType: 'user' }, csrfToken: 'token' });
 const topics = { topics: [{ id: 42, code: 'anime', status: 'active', deletedAt: null }] };
 test('Session changes after Topic or feed await never publish the old member data', async () => {

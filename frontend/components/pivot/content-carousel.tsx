@@ -244,11 +244,11 @@ export function ContentMetadata({ productionType, notices, publishedAt, publishe
 }) {
   const date = publishedAt && Number.isFinite(Date.parse(publishedAt))
     ? new Intl.DateTimeFormat("ko-KR", { year: "numeric", month: "long", day: "numeric", timeZone: "Asia/Seoul" }).format(new Date(publishedAt)) : null;
-  const messages = [...new Set(notices?.map((notice) => notice.message).filter(Boolean) ?? [])];
-  if (!notices?.some((notice) => notice.code === "AI_GENERATED")) {
-    if (productionType === "ai") messages.unshift("AI가 생성한 콘텐츠입니다.");
-    else if (productionType === "hybrid") messages.unshift("AI와 함께 만든 콘텐츠입니다.");
-  }
+  const disclosure = notices?.find(notice => notice.code === "AI_GENERATED" && notice.message)?.message
+    || (productionType === "ai" ? "AI가 생성한 콘텐츠입니다." : productionType === "hybrid" ? "AI와 함께 만든 콘텐츠입니다." : undefined);
+  const messages = [...new Set(notices?.filter(notice => notice.code !== "AI_GENERATED")
+    .map(notice => notice.message).filter(message => message && message !== disclosure) ?? [])];
+  if (disclosure) messages.push(disclosure);
   if (!date && !publisher && !messages.length) return null;
   return <div className={styles.metadata} data-content-metadata="">
     {publisher || date ? <p>{publisher ? <span>{publisher}</span> : null}{date ? <time dateTime={publishedAt!}>{date}</time> : null}</p> : null}

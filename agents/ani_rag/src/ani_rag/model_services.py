@@ -47,7 +47,9 @@ from ani_rag.agents.content_generation.renderer import ReviewCopyOverflow, rende
 from ani_rag.retrieval import RetrievedEvidence
 
 logger = logging.getLogger(__name__)
-_INTERNAL_CITATION_MARKER = re.compile(r"\(\s*C\d+(?:\s*,\s*C\d+)*\s*\)", re.IGNORECASE)
+_CITATION_LABELS = r"\s*C[0-9]+(?:\s*,\s*C[0-9]+)*\s*"
+_INTERNAL_CITATION_MARKER = re.compile(rf"\({_CITATION_LABELS}\)|\[{_CITATION_LABELS}\]", re.IGNORECASE)
+_NARRATOR_OPENER = re.compile(r"\A(?:야[^\S\r\n]*[,，]+\s*)+")
 
 class StructuredModel(Protocol):
     async def generate_json(
@@ -227,14 +229,17 @@ def _required_text(value: object, field_name: str) -> str:
     return value.strip()
 
 
-def _reader_copy(value: object, field_name: str) -> str:
-    """Remove internal retrieval handles from public-facing copy deterministically."""
+def _reader_copy(value: object, field_name: str, *, opening: bool = False) -> str:
     cleaned = _INTERNAL_CITATION_MARKER.sub("", _required_text(value, field_name))
     cleaned = re.sub(r"\s+([,.;:!?])", r"\1", cleaned)
     cleaned = re.sub(r"[ \t]{2,}", " ", cleaned)
-    if not cleaned.strip():
-        raise ValueError(f"Model output field {field_name} contains only internal citation markers")
-    return cleaned.strip()
+    cleaned = re.sub(r"[ \t]+(?=\r?\n)", "", cleaned)
+    cleaned = cleaned.strip()
+    if opening:
+        cleaned = _NARRATOR_OPENER.sub("", cleaned)
+    if not cleaned:
+        raise ValueError(f"Model output field {field_name} has no reader-facing text")
+    return cleaned
 
 
 def _name_terms(value: str) -> set[str]:
@@ -607,8 +612,8 @@ class EvidenceBoundGenerationService(GenerationService):
             card = CardDraft(
                 card_id=f"card_{index}_{uuid.uuid4().hex[:8]}",
                 role=_required_text(raw_card.get("role"), "card role"),
-                headline=_reader_copy(raw_card.get("headline"), "card headline"),
-                body=_reader_copy(raw_card.get("body"), "card body"),
+                headline=_reader_copy(raw_card.get("headline"), "card headline", opening=index == 1),
+                body=_reader_copy(raw_card.get("body"), "card body", opening=index == 1),
                 claims=card_claims, image_asset_id=image_id,
                 source_image_url=asset.source_url,
                 source_page_url=asset.source_page_url or asset.source_url,
@@ -694,13 +699,13 @@ class EvidenceBoundGenerationService(GenerationService):
                                  for work_id in document_by_id[evidence_id].menu_work_ids}))
         return ContentDraft(
             draft_id=f"draft_{uuid.uuid4().hex}", content_type=retrieval.content_type,
-            title=_reader_copy(generated.get("title"), "title"), cards=tuple(cards),
-            detail_body=_reader_copy(detail_result.get("body"), "detail body"),
+            title=_reader_copy(generated.get("title"), "title", opening=True), cards=tuple(cards),
+            detail_body=_reader_copy(detail_result.get("body"), "detail body", opening=True),
             detail_claims=detail_claims, evidence_ids=attached_evidence,
             menu_work_ids=work_ids, retrieval_id=retrieval.retrieval_id,
             created_at=datetime.now(timezone.utc), source_footer="\n".join(footer_lines),
             retrieved_chunk_ids=attached_chunks,
-            summary=_reader_copy(generated.get("summary"), "summary"),
+            summary=_reader_copy(generated.get("summary"), "summary", opening=True),
             ai_disclosure=AI_DISCLOSURE,
             keywords=tuple(dict.fromkeys(item.strip() for item in keywords)),
             ai_judgment_basis={"generation_service": self.reviewer_facing_label,
@@ -804,7 +809,9 @@ def _review_title_conflicts(
         replacement = conflict.get("replacement")
         if isinstance(quote, str) and quote.strip() and title.count(quote) == 1 and isinstance(replacement, str):
             after = title.replace(quote, replacement, 1)
-            if replacement.strip() and after != title and not _INTERNAL_CITATION_MARKER.search(replacement):
+            if page <= 1:
+                after = _NARRATOR_OPENER.sub("", after.lstrip())
+            if replacement.strip() and after and after != title and not _INTERNAL_CITATION_MARKER.search(replacement):
                 edits.append(HeadlineEdit(page, title, after))
     return issues, edits
 

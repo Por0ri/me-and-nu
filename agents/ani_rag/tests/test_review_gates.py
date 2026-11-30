@@ -5,6 +5,7 @@ import unittest
 from unittest.mock import AsyncMock, patch
 
 from ani_rag.content import CardDraft, ContentDraft, ImageAsset, SupportedClaim
+from ani_rag.fan_voice import FAN_VOICE
 from ani_rag.quality import QualityIssue, validate_carousel_readability, validate_draft
 from ani_rag.review import HeadlineEdit, ReviewDecision, ReviewInput, ReviewResult, ReviewRoute, route_review
 from ani_rag.model_services import COPY_DECK_SCHEMA, EvidenceBoundIndependentReviewer
@@ -79,6 +80,7 @@ class ReviewGateTests(unittest.TestCase):
         shared = OpenAIResponsesStructuredModel.__new__(OpenAIResponsesStructuredModel)
         shared.model = "configured-alias"
         async def provider(**kwargs):
+            self.assertEqual(kwargs["input"][0]["content"].count(FAN_VOICE), 1)
             content = kwargs["input"][1]["content"]
             vision = isinstance(content, list)
             await asyncio.sleep(0)
@@ -449,6 +451,16 @@ class ReviewGateTests(unittest.TestCase):
         ))
         self.assertIs(route_review(result, 0), ReviewRoute.READY)
         self.assertEqual(result.headline_edits, ())
+
+    def test_headline_only_revision_cleans_title_and_cover_openers(self):
+        draft = self.character_draft()
+        conflicts = [
+            {"page": page, "quoted_text": original, "replacement": "야, 야， 야가미의 “야, 여기야!”",
+             "reason": "인물 이름을 바로잡아."}
+            for page, original in enumerate((draft.title, draft.cards[0].headline))
+        ]
+        result = self.high_scoring_review(draft, conflicts=conflicts)
+        self.assertEqual([edit.after for edit in result.headline_edits], ["야가미의 “야, 여기야!”"] * 2)
 
     def test_review_worker_forwards_a_scoped_edit_to_generation(self):
         draft = self.character_draft()

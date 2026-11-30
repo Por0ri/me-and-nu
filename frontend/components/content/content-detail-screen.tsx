@@ -7,6 +7,8 @@ import Link from "next/link";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { ContentAIPanel } from "@/components/content/content-ai-panel";
+import { ContentMetadata } from "@/components/pivot/content-carousel";
+import { PublicationSources } from "@/components/publication-sources";
 import { ContentCardActions } from "@/components/home/content-card-actions";
 import { ContinueReading } from "@/components/content/continue-reading";
 import { useConsumerFlow } from "@/components/providers/consumer-flow-provider";
@@ -253,7 +255,7 @@ function ContentDetailLoader({ contentId, topicId, initialResult, readingOrigin 
           <div className="va-detail-byline">
             <p>
               By {content.aiGenerated ? "me;nu" : content.sourceName}
-              {content.aiGenerated ? <span className="block">AI생성 컨텐츠</span> : null}
+              {content.aiGenerated && !content.credits ? <span className="block">AI생성 컨텐츠</span> : null}
             </p>
             {relativeTime ? <p>{relativeTime}</p> : null}
           </div>
@@ -263,6 +265,11 @@ function ContentDetailLoader({ contentId, topicId, initialResult, readingOrigin 
         <p className="va-detail-body whitespace-pre-wrap">
           {content.body?.trim() ? content.body : content.summary}
         </p>
+        {content.credits && <footer>
+          <PublicationSources sources={content.credits.sources} sourceUrl={content.credits.sourceUrl} imageSources={content.credits.imageSources}
+            publisher={content.credits.publisher} />
+          <ContentMetadata productionType={content.credits.productionType} notices={content.credits.notices} />
+        </footer>}
         {content.recommendationReason ? (
           <section className="va-detail-reason space-y-2">
             <h2 className="text-sm font-semibold">추천 이유</h2>

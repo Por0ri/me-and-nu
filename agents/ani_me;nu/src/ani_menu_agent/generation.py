@@ -49,10 +49,11 @@ _INTERNAL_CRAWL_ID = re.compile(
     r"\bcrawl-[a-f0-9]{10,}\b",
     re.IGNORECASE,
 )
+_LEADING_YA = re.compile(r"\A(?:야[^\S\r\n]*[,，]+\s*)+")
 
 
-def _clean_reader_facing_text(text: str) -> str:
-    """Keep internal crawl identifiers out of copy returned to the frontend."""
+def _clean_reader_facing_text(text: str, *, opening: bool = False) -> str:
+    """Clean public copy, dropping a standalone vocative only at a designated opening."""
     cleaned = _INTERNAL_CRAWL_ID.sub("", text)
     cleaned = re.sub(r"리뷰어는", "리뷰에서는", cleaned)
     cleaned = re.sub(r"리뷰어가", "리뷰에서", cleaned)
@@ -63,7 +64,33 @@ def _clean_reader_facing_text(text: str) -> str:
     cleaned = re.sub(r"\(\s*\)|\[\s*\]|【\s*】", "", cleaned)
     cleaned = re.sub(r"[ \t]{2,}", " ", cleaned)
     cleaned = re.sub(r"\s+([,，。.!?！？])", r"\1", cleaned)
-    return cleaned.strip()
+    cleaned = cleaned.strip()
+    return _LEADING_YA.sub("", cleaned) if opening else cleaned
+
+
+def _clean_card_copy(card: CopyCard) -> CopyCard:
+    cover = card.page == 1
+
+    def clean_lines(lines: list[str]) -> list[str]:
+        cleaned: list[str] = []
+        for line in lines:
+            opening = cover and not cleaned
+            value = _clean_reader_facing_text(line, opening=opening)
+            if value or not opening:
+                cleaned.append(value)
+        return cleaned
+
+    titles = clean_lines(card.title_lines)
+    if not titles:
+        raise ValueError(f"Card {card.page} has no reader-facing title.")
+    return card.model_copy(
+        update={
+            "eyebrow": _clean_reader_facing_text(card.eyebrow, opening=cover),
+            "title_lines": titles,
+            "body_sentences": clean_lines(card.body_sentences),
+            "image_explanation": _clean_reader_facing_text(card.image_explanation),
+        }
+    )
 
 
 def estimate_gpt_6_luna_cost(
@@ -187,9 +214,9 @@ def generate_copy_deck(
             content_type="news", editorial_angle="새 회차 공개 소식과 이번에 공개된 판본",
             cover_mode="declarative", ending_mode="declarative",
             cards=[
-                CopyCard(page=1, role="cover", title_lines=[bulletin.title, f"{bulletin.episode_label} 공개"],
+                CopyCard(page=1, role="cover", title_lines=[bulletin.title, f"{bulletin.episode_label} 떴어!"],
                          image_id=cover.id, fact_ids=[bulletin.fact_id], menu_work_ids=package.menu_work_ids),
-                CopyCard(page=2, role="ending", eyebrow="공개 판본", title_lines=["원어판으로 나왔어"],
+                CopyCard(page=2, role="ending", eyebrow="공개 판본", title_lines=["이번에 나온 건 원어판이야"],
                          image_id=ending.id, fact_ids=[bulletin.fact_id], menu_work_ids=package.menu_work_ids),
             ],
         )
@@ -381,17 +408,6 @@ def generate_copy_deck(
                 "Let the anime-fan persona react freely. Use wordplay, memes, fan slang, and "
                 "dramatic reactions when they fit the work or story; do not invent factual claims "
                 "or connect unrelated details just to make a joke."
-            ),
-            "fan_voice": (
-                "Use the vivid, deeply invested anime-otaku friend defined in BRAND_CONTEXT: "
-                "react like a fan sharing news in a group chat, with unmistakable affection and "
-                "openly felt awe, chills, hype, or playful overinvestment when the story earns it. "
-                "A line like '가슴이 웅장해진다' is welcome when it truly fits; "
-                "let each story find "
-                "its own fan reaction. Make excitement specific and memorable, then add a sharp, "
-                "well-timed joke when it fits. Avoid generic press-release prose, repeated stock "
-                "catchphrases, and sexualized jokes. Do not flatten that personality into "
-                "neutral news copy."
             ),
             "canonical_work_name": (
                 "Use title_ko from canonical_work_titles consistently on the cover and throughout. "
@@ -651,21 +667,7 @@ def generate_copy_deck(
     parsed = parsed.model_copy(
         update={
             "editorial_angle": _clean_reader_facing_text(parsed.editorial_angle),
-            "cards": [
-                card.model_copy(
-                    update={
-                        "eyebrow": _clean_reader_facing_text(card.eyebrow),
-                        "title_lines": [
-                            _clean_reader_facing_text(line) for line in card.title_lines
-                        ],
-                        "body_sentences": [
-                            _clean_reader_facing_text(line) for line in card.body_sentences
-                        ],
-                        "image_explanation": _clean_reader_facing_text(card.image_explanation),
-                    }
-                )
-                for card in parsed.cards
-            ],
+            "cards": [_clean_card_copy(card) for card in parsed.cards],
         }
     )
     validate_content_type_source_support(parsed.content_type, source_ids)

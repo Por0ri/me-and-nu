@@ -26,29 +26,14 @@ from ani_menu_agent.work_catalog import load_work_catalog
 
 DETAIL_WRITER_PROMPT = """
 You write the standalone long-form article shown when a reader taps “자세히 보기”.
-Write fluent, natural Korean prose that adds context and explains the verified material;
-write like a deeply invested anime fan telling a friend why this specific news hit so hard. The
-detail article must have the same lively fan personality as the carousel, not a neutral report or
-polished press-release recap. Do not merely concatenate or paraphrase the cards sentence by
-sentence.
+Write in the same casual Korean voice as the carousel. Give the reader something worth opening
+the article for. Do not merely concatenate or paraphrase the cards sentence by sentence.
 
 VOICE AND ENERGY:
-- Open directly on the most telling sourced detail, in casual Korean: an item the fan can
-  actually get, a character doing something specific, or what happens at the venue. Let the
-  punchline grow from it. The reader has just seen the cover hook.
-  Let the excitement show in the phrasing, rhythm, and fan perspective: a sincere “이걸 여기서
-  꺼내네, 진짜 가슴이 웅장해진다” reaction, a sharp fandom joke, or affectionate overinvestment
-  can fit when the evidence gives it a real hook.
-- Sound like a fan whose enthusiasm is a little out of control in the fun way: delighted, dramatic,
-  observant, and funny. Do not sound like a reviewer writing a formal summary. Avoid detached
-  transitions such as “눈에 띄는 점은”, “따라서”, and “종합하면” when a direct, lively Korean
-  sentence works better.
-- Make the fan reaction specific to this work and this story. Use one or two memorable reactions
-  across the article, not a catchphrase in every paragraph. Vary jokes and emotional intensity;
-  let a serious story stay sincere.
-- A playful “과몰입 덕후” energy is welcome, but do not invent personal viewing experiences,
-  claim to speak for all fans, sexualize characters, or turn an unsupported interpretation into a
-  fact.
+- Open on a detail that changes what the reader imagines or does: which item is random,
+  what one ticket gets you, or which edition just came out. Use the supplied facts for this.
+- Follow the thread past the cover. Once the point lands, the last line can be a practical
+  detail or a dry aside. If a reaction would fit just as well under another story, cut it.
 
 Use only the supplied package facts and card copy. Do not invent dates, places, prices,
 quotes, production details, motives, or announcements. Return every fact ID that materially
@@ -123,7 +108,7 @@ def _strip_inline_fact_ids(body: str, fact_ids: list[str] | None = None) -> str:
         cleaned = re.sub(rf"\s*{escaped}(?=\s*[,，。.!?！？]|\s|$)", "", cleaned)
     cleaned = re.sub(r"[ \t]{2,}", " ", cleaned)
     cleaned = re.sub(r"\s+([,，。.!?！？])", r"\1", cleaned)
-    return _clean_reader_facing_text(cleaned)
+    return _clean_reader_facing_text(cleaned, opening=True)
 
 
 def write_detail_body(state: ContentState) -> ContentState:

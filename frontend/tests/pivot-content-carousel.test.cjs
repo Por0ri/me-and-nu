@@ -220,7 +220,7 @@ test('Protected Saved thumbnails keep one detail button and do not leak the auth
   assert.doesNotMatch(html, /<img|https:\/\/api\.example\.test/);
 });
 
-function detailTextFixture(pages, paragraphs, mode = 'full_body', demo = false) {
+function detailTextFixture(pages, paragraphs, mode = 'full_body', demo = false, publication = {}) {
   const load = loader();
   const { PivotDetailScreen } = load('components/pivot/detail-screen.tsx');
   const { InteractionProvider } = load(path.join('components', 'pivot', 'interaction-context.tsx'));
@@ -228,7 +228,7 @@ function detailTextFixture(pages, paragraphs, mode = 'full_body', demo = false) 
     displayMode: mode, slides: pages, sections: [{ heading: '상세 본문', paragraphs }], sourceUrl: 'https://example.test/source',
     sources: [{ url: 'https://example.test/source', title: '공식 출처', publisher: '발행 기관' }],
     publishedAt: '2026-11-02T00:00:00Z', publisher: '게시 기관',
-    productionType: 'ai', notices: [{ code: 'AI_GENERATED', message: 'AI가 생성한 콘텐츠입니다.' }] };
+    productionType: 'ai', notices: [{ code: 'AI_GENERATED', message: 'AI가 생성한 콘텐츠입니다.' }], ...publication };
   const before = JSON.stringify(article);
   const scope = { activity: {}, reactions: { value: () => ({ liked: false, preference: null }), isPending: () => false } };
   const html = renderToStaticMarkup(React.createElement(InteractionProvider, { scope },
@@ -262,6 +262,33 @@ for (const mode of ['full_body', 'link_excerpt']) test(mode + ': article, public
   assert.equal(occurrences(body, 'AI가 생성한 콘텐츠입니다.'), 1);
   assert.match(body, /더 볼래요/); assert.match(body, /그만 볼래요/);
   assert.equal(body.includes('원문에서 계속 읽기'), mode === 'link_excerpt');
+});
+
+test('Detail groups four image credits under a closed disclosure and places the AI notice after every source', () => {
+  const imageSources = ['Kitsu', 'ScreenRant', 'IGN', 'Anime Corner'].map((label, i) => ({
+    label, sourceUrl: `https://example.test/news/${i}`, originalUrl: i === 3 ? null : `https://images.test/${i}.jpg`,
+  }));
+  const { body } = detailTextFixture(slides(4), ['리바이의 이야기'], 'full_body', false, { imageSources, notices: [
+    { code: 'AI_GENERATED', message: 'AI가 생성한 콘텐츠입니다.' }, { code: 'SPOILER', message: '스포일러 포함' },
+  ] });
+  assert.match(body, /<details class="imageSources"><summary>이미지 출처 4건<\/summary>/);
+  assert.ok(body.indexOf('리바이의 이야기') < body.indexOf('공식 출처'));
+  assert.ok(body.indexOf('공식 출처') < body.indexOf('<summary>'));
+  assert.ok(body.indexOf('</details>') < body.indexOf('AI가 생성한 콘텐츠입니다.'));
+  assert.ok(body.includes('스포일러 포함') && body.indexOf('스포일러 포함') < body.indexOf('AI가 생성한 콘텐츠입니다.'));
+  assert.equal(occurrences(body, 'AI가 생성한 콘텐츠입니다.'), 1);
+  for (const image of imageSources) {
+    assert.ok(body.includes(`href="${image.sourceUrl}" target="_blank" rel="noopener noreferrer">${image.label}</a>`));
+    if (image.originalUrl) assert.ok(body.includes(`href="${image.originalUrl}"`));
+  }
+  assert.doesNotMatch(body, />https?:\/\//);
+  const textOnly = detailTextFixture([], ['글만 있는 RAG 콘텐츠'], 'full_body', false, { imageSources: [] }).body;
+  assert.doesNotMatch(textOnly, /이미지 출처/);
+  assert.ok(textOnly.indexOf('공식 출처') < textOnly.indexOf('AI가 생성한 콘텐츠입니다.'));
+  const human = detailTextFixture([], ['[C1] 원문'], 'full_body', false,
+    { sources: [], sourceUrl: undefined, productionType: 'human', notices: [] }).body;
+  assert.match(human, /\[C1\] 원문/);
+  assert.doesNotMatch(human, /AI가 생성한 콘텐츠|콘텐츠 출처|이미지 출처/);
 });
 
 test('Repeated article and slide copy stays unchanged in its original locations only', () => {

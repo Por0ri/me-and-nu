@@ -1,4 +1,4 @@
-import { ApiError, apiBaseUrl, type CarouselBox, type CarouselLayout, type ContentNotice } from "@/lib/api";
+import { ApiError, apiBaseUrl, type CarouselBox, type CarouselLayout, type ContentDetail, type ContentImageSource, type ContentNotice } from "@/lib/api";
 import type { HomeSlideModel } from "./home";
 import { isPositiveId, optionalImage, safeSourceUrl } from "./service-data";
 
@@ -125,4 +125,31 @@ export function mapContentSources(value: unknown): PublicSource[] {
     return [{ url, title: source.title as string | null | undefined, publisher: source.publisher as string | null | undefined,
       role: source.role, citationOrder: source.citationOrder as number | null | undefined }];
   }).sort((a, b) => (a.citationOrder ?? Infinity) - (b.citationOrder ?? Infinity));
+}
+
+export function mapImageSources(value: unknown): ContentImageSource[] {
+  if (value == null) return [];
+  if (!Array.isArray(value)) invalidContentResponse();
+  const seen = new Set<string>();
+  return value.flatMap(source => {
+    if (!object(source) || typeof source.label !== "string" || typeof source.sourceUrl !== "string" ||
+      (source.originalUrl != null && typeof source.originalUrl !== "string")) invalidContentResponse();
+    const page = safeSourceUrl(source.sourceUrl);
+    const original = typeof source.originalUrl === "string" ? safeSourceUrl(source.originalUrl) : undefined;
+    const sourceUrl = page ?? original;
+    if (!sourceUrl) return [];
+    const originalUrl = original && original !== sourceUrl ? original : null;
+    const key = JSON.stringify([sourceUrl, originalUrl]);
+    if (seen.has(key)) return [];
+    seen.add(key);
+    return [{ label: source.label.trim() || new URL(sourceUrl).hostname, sourceUrl, originalUrl }];
+  });
+}
+
+export function mapDetailPublication(content: ContentDetail) {
+  return {
+    ...publicationMetadata(content),
+    sources: mapContentSources(content.sources),
+    imageSources: content.imageSources == null ? undefined : mapImageSources(content.imageSources),
+  };
 }
