@@ -43,7 +43,8 @@ NOT_JOINED = {403: _error("DEBATE_NOT_JOINED", "토론에 참여한 사람만 �
 
 @router.post(
     "/debates", status_code=status.HTTP_201_CREATED, response_model=DebateSummary, summary="토론 주제 올리기 (D-01)",
-    description="제목(1~60자), 양쪽 선택지(각 1~8자, 서로 달라야 함), 간단한 설명(선택, 100자), 관련 작품(그 분야 작품 목록에서 1~2개, 필수)을 받는다. "
+    description="제목(1~60자), 선택지 2~4개(sideA·sideB 필수, sideC·sideD 선택이고 sideD는 sideC가 있을 때만, 각 1~8자, 모두 달라야 함), "
+                "간단한 설명(선택, 100자), 관련 작품(그 분야 작품 목록에서 1~2개, 필수)을 받는다. "
                 "올린 순간부터 7일 동안 개설 투표를 받는다. 투표 중이거나 토론 중(열린 48시간)인 내 주제가 이미 있으면 409 DEBATE_ACTIVE_LIMIT.",
     responses={**COMMON_ERRORS, 404: _error("TOPIC_NOT_FOUND", "Topic을 찾을 수 없습니다.", "없는 분야"),
                409: _error("DEBATE_ACTIVE_LIMIT", "투표 중이거나 토론 중인 내 주제가 이미 있습니다.", "진행 중 주제 한도")},
@@ -145,7 +146,8 @@ async def cancel_vote(debate_id: DebateId, db: Db, user: Member, _: Csrf) -> Deb
 
 @router.put(
     "/debates/{debateId}/side", response_model=DebateSummary, summary="진영 고르기·바꾸기 (D-09)",
-    description="열린 토론방에서 A나 B 진영을 고른다. 채팅과는 별개라 언제든 바꿀 수 있고, 같은 진영을 다시 골라도 그대로 200. "
+    description="열린 토론방에서 그 주제의 선택지(a~d) 중 하나를 진영으로 고른다. 주제에 없는 선택지면 422. "
+                "채팅과는 별개라 언제든 바꿀 수 있고, 같은 진영을 다시 골라도 그대로 200. "
                 "바뀌면 방에 연결된 사람들에게 sides 이벤트로 새 비율을 보낸다.",
     responses={**COMMON_ERRORS, **NOT_FOUND, **NOT_OPEN, **NOT_JOINED},
 )

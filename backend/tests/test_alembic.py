@@ -25,7 +25,10 @@ def test_alembic_revision_chain_has_single_service_head_without_birth_date_remov
     config = Config("alembic.ini")
     script = ScriptDirectory.from_config(config)
 
-    assert script.get_heads() == ["7f843b19debf"]
+    assert script.get_heads() == ["c3f7a9e1d264"]
+    debate_sides = script.get_revision("c3f7a9e1d264")
+    assert debate_sides.down_revision == "7f843b19debf"
+    assert debate_sides.dependencies is None
     debate_description = script.get_revision("7f843b19debf")
     assert debate_description.down_revision == "4dba45de1ad1"
     assert debate_description.dependencies is None

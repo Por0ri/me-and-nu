@@ -70,12 +70,22 @@ async def _member(db: AsyncSession, debate_id: int, user_id: int) -> DebateMembe
 
 
 def _sides_payload(debate: Debate) -> dict:
-    percent_a, percent_b = core._percents(debate.side_a_count, debate.side_b_count)
+    """sides 이벤트: 선택지마다 이름 · 인원 · 비율 (없는 3·4번은 null)과 진영을 고른 사람 수."""
+    views = core.side_views(debate)
+
+    def view(side: str) -> dict | None:
+        found = views.get(side)
+        return None if found is None else {"label": found.label, "count": found.count, "percent": found.percent}
+
     return {
-        "sideA": {"label": debate.side_a_label, "count": debate.side_a_count, "percent": percent_a},
-        "sideB": {"label": debate.side_b_label, "count": debate.side_b_count, "percent": percent_b},
-        "participantCount": debate.side_a_count + debate.side_b_count,
+        "sideA": view("a"), "sideB": view("b"), "sideC": view("c"), "sideD": view("d"),
+        "participantCount": sum(found.count for found in views.values()),
     }
+
+
+def _no_such_side() -> ApiError:
+    message = "이 토론에 없는 선택지입니다."
+    return ApiError(422, "VALIDATION_ERROR", message, [{"field": "side", "code": "invalid", "message": message}])
 
 
 def _view(message: DebateMessage, nickname: str | None, user_id: int) -> DebateMessageView:
@@ -97,6 +107,9 @@ async def choose_side(db: AsyncSession, user_id: int, debate_id: int, side: str)
     now = core.utcnow()
     debate = await _open_debate(db, debate_id, lock=True)
     await _member(db, debate_id, user_id)
+    # 선택지가 2~3개인 주제에서는 없는 c · d 를 고를 수 없다.
+    if side not in core.side_labels(debate):
+        raise _no_such_side()
     current = (await db.execute(
         select(DebateSide).where(DebateSide.debate_id == debate_id, DebateSide.user_id == user_id)
     )).scalar_one_or_none()
@@ -104,17 +117,11 @@ async def choose_side(db: AsyncSession, user_id: int, debate_id: int, side: str)
     if current is None:
         db.add(DebateSide(debate_id=debate_id, user_id=user_id, side=side, chosen_at=now, updated_at=now))
     elif current.side != side:
-        if current.side == "a":
-            debate.side_a_count -= 1
-        else:
-            debate.side_b_count -= 1
+        core.add_side_count(debate, current.side, -1)
         current.side = side
         current.updated_at = now
     if changed:
-        if side == "a":
-            debate.side_a_count += 1
-        else:
-            debate.side_b_count += 1
+        core.add_side_count(debate, side, 1)
     await db.commit()
     if changed:
         hub.publish(debate_id, HubEvent(kind="sides", data=_sides_payload(debate)))
@@ -169,7 +176,7 @@ async def leave_room(db: AsyncSession, user_id: int, debate_id: int) -> DebateSu
 
 
 async def _drop_side(db: AsyncSession, debate: Debate, user_id: int) -> str | None:
-    """이 사람이 고른 진영을 지우고 진영 인원에서 뺀다 (커밋은 부르는 쪽). 지운 진영(a·b), 없었으면 None."""
+    """이 사람이 고른 진영을 지우고 진영 인원에서 뺀다 (커밋은 부르는 쪽). 지운 진영(a~d), 없었으면 None."""
     side = await db.scalar(select(DebateSide.side).where(DebateSide.debate_id == debate.debate_id, DebateSide.user_id == user_id))
     if side is None:
         return None
@@ -177,10 +184,7 @@ async def _drop_side(db: AsyncSession, debate: Debate, user_id: int) -> str | No
         delete(DebateSide).where(DebateSide.debate_id == debate.debate_id, DebateSide.user_id == user_id)
         .execution_options(synchronize_session=False)
     )
-    if side == "a":
-        debate.side_a_count -= 1
-    else:
-        debate.side_b_count -= 1
+    core.add_side_count(debate, side, -1)
     return side
 
 
