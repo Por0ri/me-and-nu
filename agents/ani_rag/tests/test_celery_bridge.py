@@ -209,6 +209,32 @@ class CeleryBridgeTests(unittest.TestCase):
 
 
 class UsageTests(unittest.TestCase):
+    def test_invalid_model_metadata_never_breaks_failure_serialization(self):
+        for model in (object(), {"private": "client"}, ["private-client"], "name\nprivate-token"):
+            with self.subTest(model_type=type(model).__name__):
+                ledger = UsageLedger()
+                ledger.record("generation", model=model, error="RateLimitError")
+                self.assertIsNone(ledger.records[0]["model"])
+                self.assertIsNone(ledger.summary()["total_estimated_cost_usd"])
+                self.assertNotIn("private", json.dumps(ledger.records))
+
+    def test_unrecognized_provider_details_are_omitted_without_claiming_zero_cost(self):
+        class RateLimitError(Exception):
+            code = "private-provider-code"
+            status_code = 429
+        class Model:
+            model = "fixture-model"
+            async def generate_json(self, **_kwargs):
+                raise RateLimitError("private provider response")
+        ledger = UsageLedger()
+        with self.assertRaises(RateLimitError):
+            asyncio.run(RecordedModel(Model(), ledger, "generation").generate_json())
+        self.assertEqual(ledger.records[0]["error"], "RateLimitError")
+        self.assertEqual(ledger.records[0]["http_status"], 429)
+        self.assertNotIn("error_code", ledger.records[0])
+        self.assertNotIn("private", json.dumps(ledger.records))
+        self.assertFalse(ledger.summary()["complete"])
+
     def test_only_explicit_pricing_computes_cost_from_provider_tokens(self):
         ledger = UsageLedger(pricing={"priced-model": {"input": "1", "cached_input": "0.1", "output": "2"}})
         ledger.record("generation", model="priced-model",
