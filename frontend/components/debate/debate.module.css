@@ -237,12 +237,10 @@
 .roomCard h2 { font-size: 19px; font-weight: 700; line-height: 27px; }
 .roomChips { display: flex; flex-wrap: wrap; gap: 6px; }
 .roomChip { display: inline-flex; align-items: center; gap: 4px; padding: 4px 9px; border: 1px solid var(--debate-line); border-radius: 999px; color: #3f3f46; font-size: 12px; }
-.ratioBar { display: flex; height: 10px; overflow: hidden; border-radius: 999px; background: #eeeaf5; }
-.ratioA { background: var(--debate-primary); transition: width .4s ease; }
-.ratioB { background: var(--debate-b); transition: width .4s ease; }
-.ratioLegend { display: flex; justify-content: space-between; color: #52525b; font-size: 12px; }
 .resultCard { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 22px 16px; border-radius: 16px; background: var(--debate-soft); text-align: center; }
 .resultCard strong { color: var(--debate-primary); font-size: 22px; }
+/* 끝난 방의 비율은 지난 토론방 결과 창과 같은 선택지별 막대 (선택지 2~4개, 2026-11-30) */
+.resultCard .pollResult { align-self: stretch; text-align: left; }
 
 /* 채팅방 (2026-11-30 피그마 속성 값, 노드 2794:7550 투표 후 · 2762:14853 투표 전 · 2785:12824 접음).
    위 토론 카드는 머리 부분 아래에 붙어 있고('투표창 접기/펼치기'), 채팅은 그 아래로 흐른다.
@@ -385,6 +383,10 @@
   .composer input::placeholder { font-size: 14px; }
 }
 .screen .choiceInput button { position: absolute; top: 50%; right: 4px; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: #52525b; transform: translateY(-50%); }
+/* '선택지 추가' (2026-11-30 피그마 3161:21848, Caption 3): 600 12/16 #9c79e6, 글자 바로 아래 1px 밑줄, 가운데.
+   마지막 선택지 ~ 16px (칸 사이 8 + 8), 아래 버튼까지 16px. 누르는 자리만 보이지 않게 넓힌다 */
+.screen .choiceAdd { position: relative; align-self: center; margin-top: 8px; padding: 0; border: 0; border-bottom: 1px solid #9c79e6; border-radius: 0; background: transparent; color: #9c79e6; font-size: 12px; font-weight: 600; line-height: 16px; }
+.choiceAdd::after { content: ""; position: absolute; inset: -10px -12px; }
 /* 아래 버튼: 임시 저장 · 주제 올리기 (켜지고 꺼지는 색은 바로 아래 2026-11-25 시안 규칙).
    2026-11-30 피그마: 높이 40 · 임시 저장 101px · 사이 8px, 마지막 칸 ~ 버튼은 16px (칸 사이 24px 보다 8px 좁다) */
 .createButtons { display: grid; grid-template-columns: 101px 1fr; gap: 8px; margin-top: -8px; }

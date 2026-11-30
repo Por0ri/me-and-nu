@@ -36,6 +36,9 @@ type StoredDebate = {
   description: string | null;
   sideA: string;
   sideB: string;
+  /** 3·4번 선택지 (2026-11-30, 선택지 2~4개). 없으면 null */
+  sideC: string | null;
+  sideD: string | null;
   workIds: number[];
   status: DebateStatus;
   voteCount: number;
@@ -44,6 +47,8 @@ type StoredDebate = {
   closesAt: number | null;
   sideACount: number;
   sideBCount: number;
+  sideCCount: number;
+  sideDCount: number;
   messageCount: number;
   createdAt: number;
   mine: boolean;
@@ -70,7 +75,8 @@ const WORKS: DebateWorkOption[] = [
 ];
 
 const LIVE_NAMES = ["애니덕후", "주말정주행", "떡밥수집가", "작화장인", "엔딩요정", "원작파", "애니입문러", "명장면러버", "정주행3회차"];
-const LIVE_LINES: Record<DebateSideKey | "none", string[]> = {
+// 흉내 낸 사람들은 1·2번 진영만 고른다
+const LIVE_LINES: Record<"a" | "b" | "none", string[]> = {
   a: ["저는 {A} 편이에요. 근거가 더 탄탄해요.", "{A} 쪽 말이 계속 더 와닿네요.", "마지막 장면 다시 보면 {A} 쪽이 맞아요.", "{B} 편 말도 일리 있는데 그래도 {A}요."],
   b: ["{B} 쪽이 한 수 위라고 봐요.", "솔직히 {B} 편 근거가 더 설득력 있어요.", "{A} 편 얘기 들어봐도 저는 {B}예요.", "원작까지 보면 {B} 쪽이 맞다고 생각해요."],
   // 진영을 고르지 않고 채팅하는 사람
@@ -91,8 +97,12 @@ function stored(partial: Partial<StoredDebate> & Pick<StoredDebate, "debateId" |
     votingEndsAt: now + RULES.votingDays * DAY,
     openedAt: null,
     closesAt: null,
+    sideC: null,
+    sideD: null,
     sideACount: 0,
     sideBCount: 0,
+    sideCCount: 0,
+    sideDCount: 0,
     messageCount: 0,
     createdAt: now,
     mine: false,
@@ -186,16 +196,36 @@ function statusOf(debate: StoredDebate, now: number): DebateStatus {
   return debate.status;
 }
 
-function percents(a: number, b: number): [number | null, number | null] {
-  if (a + b === 0) return [null, null];
-  const percentA = Math.round((a / (a + b)) * 100);
-  return [percentA, 100 - percentA];
+const COUNT_FIELD = { a: "sideACount", b: "sideBCount", c: "sideCCount", d: "sideDCount" } as const;
+
+/** 이 주제에 있는 선택지 (a·b 는 늘, c·d 는 있을 때만) */
+function sidesOf(debate: StoredDebate): { key: DebateSideKey; label: string; count: number }[] {
+  const labels: [DebateSideKey, string | null][] = [["a", debate.sideA], ["b", debate.sideB], ["c", debate.sideC], ["d", debate.sideD]];
+  return labels.flatMap(([key, label]) => (label === null ? [] : [{ key, label, count: debate[COUNT_FIELD[key]] }]));
 }
 
+function addCount(debate: StoredDebate, side: DebateSideKey | null, delta: number) {
+  if (side) debate[COUNT_FIELD[side]] += delta;
+}
+
+/** 서버와 같은 비율: 다 더해 100 이 되게 각자 내림한 뒤, 남은 1%씩을 버린 몫이 큰 쪽부터 준다 (같으면 앞 선택지) */
+function percents(counts: number[]): (number | null)[] {
+  const total = counts.reduce((sum, count) => sum + count, 0);
+  if (total === 0) return counts.map(() => null);
+  const shares = counts.map((count) => Math.floor((count * 100) / total));
+  const order = counts.map((_, index) => index)
+    .sort((left, right) => ((counts[right] * 100) % total) - ((counts[left] * 100) % total) || left - right);
+  for (const index of order.slice(0, 100 - shares.reduce((sum, share) => sum + share, 0))) shares[index] += 1;
+  return shares;
+}
+
+/** 인원이 가장 많은 쪽, 1등이 둘 이상이면 무승부 */
 function resultOf(debate: StoredDebate): DebateResult {
-  if (debate.sideACount + debate.sideBCount === 0) return "none";
-  if (debate.sideACount === debate.sideBCount) return "draw";
-  return debate.sideACount > debate.sideBCount ? "a" : "b";
+  const sides = sidesOf(debate);
+  const top = Math.max(...sides.map((side) => side.count));
+  if (top === 0) return "none";
+  const leaders = sides.filter((side) => side.count === top);
+  return leaders.length === 1 ? leaders[0].key : "draw";
 }
 
 function iso(time: number | null): string | null {
@@ -204,13 +234,16 @@ function iso(time: number | null): string | null {
 
 function summary(debate: StoredDebate, now = Date.now()): DebateSummary {
   const status = statusOf(debate, now);
-  const [percentA, percentB] = percents(debate.sideACount, debate.sideBCount);
+  // 선택지 순서는 a, b, c, d 라서 비율도 그 순서다 (d 는 c 가 있을 때만 있다)
+  const shares = percents(sidesOf(debate).map((side) => side.count));
   return {
     debateId: debate.debateId,
     title: debate.title,
     description: debate.description,
-    sideA: { label: debate.sideA, count: debate.sideACount, percent: percentA },
-    sideB: { label: debate.sideB, count: debate.sideBCount, percent: percentB },
+    sideA: { label: debate.sideA, count: debate.sideACount, percent: shares[0] },
+    sideB: { label: debate.sideB, count: debate.sideBCount, percent: shares[1] },
+    sideC: debate.sideC === null ? null : { label: debate.sideC, count: debate.sideCCount, percent: shares[2] },
+    sideD: debate.sideD === null ? null : { label: debate.sideD, count: debate.sideDCount, percent: shares[3] },
     works: debate.workIds.map((id) => WORKS.find((work) => work.entityId === id)).filter((work) => work !== undefined)
       .map(({ entityId, name }) => ({ entityId, name })),
     status,
@@ -219,7 +252,7 @@ function summary(debate: StoredDebate, now = Date.now()): DebateSummary {
     votingEndsAt: new Date(debate.votingEndsAt).toISOString(),
     openedAt: iso(debate.openedAt),
     closesAt: iso(debate.closesAt),
-    participantCount: debate.sideACount + debate.sideBCount,
+    participantCount: sidesOf(debate).reduce((sum, side) => sum + side.count, 0),
     memberCount: debate.memberCount,
     joined: debate.joinedAt !== null,
     joinedAt: iso(debate.joinedAt),
@@ -265,7 +298,7 @@ function matches(debate: StoredDebate, text: string): boolean {
   const needle = text.trim().toLowerCase();
   if (!needle) return true;
   const works = WORKS.filter((work) => debate.workIds.includes(work.entityId)).flatMap((work) => [work.name, ...work.aliases]);
-  return [debate.title, debate.sideA, debate.sideB, ...works].some((value) => value.toLowerCase().includes(needle));
+  return [debate.title, ...sidesOf(debate).map((side) => side.label), ...works].some((value) => value.toLowerCase().includes(needle));
 }
 
 export async function listDebates(query: DebateListQuery): Promise<DebateSummary[]> {
@@ -351,14 +384,15 @@ export async function createDebate(input: CreateDebateInput): Promise<DebateSumm
   const now = Date.now();
   const title = input.title.trim();
   const description = input.description.trim();
-  const sideA = input.sideA.trim();
-  const sideB = input.sideB.trim();
+  const sides = input.sides.map((side) => side.trim());
   if (!title || title.length > RULES.titleMax) fail("VALIDATION_ERROR", `주제 제목은 1~${RULES.titleMax}자로 적어주세요.`);
   if (description.length > RULES.descriptionMax) fail("VALIDATION_ERROR", `설명은 ${RULES.descriptionMax}자까지 적을 수 있어요.`);
-  if (!sideA || !sideB || sideA.length > RULES.sideLabelMax || sideB.length > RULES.sideLabelMax) {
-    fail("VALIDATION_ERROR", `양쪽 선택지를 1~${RULES.sideLabelMax}자로 적어주세요.`);
+  // 서버와 같은 규칙: 선택지 2~4개, 각 1~8자, 모두 다른 이름 (2026-11-30)
+  if (sides.length < RULES.sidesMin || sides.length > RULES.sidesMax || sides.some((side) => !side || side.length > RULES.sideLabelMax)) {
+    fail("VALIDATION_ERROR", `선택지를 ${RULES.sidesMin}~${RULES.sidesMax}개, 각 1~${RULES.sideLabelMax}자로 적어주세요.`);
   }
-  if (sideA.toLowerCase() === sideB.toLowerCase()) fail("VALIDATION_ERROR", "양쪽 선택지 이름이 달라야 해요.");
+  if (new Set(sides.map((side) => side.toLowerCase())).size !== sides.length) fail("VALIDATION_ERROR", "선택지 이름은 모두 달라야 해요.");
+  const [sideA, sideB, sideC = null, sideD = null] = sides;
   const workIds = [...new Set(input.workIds)];
   // 서버와 같은 규칙: 관련 작품은 1~2개 필수 (2026-11-25)
   if (workIds.length === 0 || workIds.length > RULES.worksMax || workIds.some((id) => !WORKS.some((work) => work.entityId === id))) {
@@ -367,7 +401,7 @@ export async function createDebate(input: CreateDebateInput): Promise<DebateSumm
   // 서버와 같은 규칙: 투표 중이거나 토론 중인 내 주제가 있으면 새로 못 올린다 (2026-11-24)
   const active = debates.filter((debate) => debate.mine && ["voting", "open"].includes(statusOf(debate, now))).length;
   if (active >= RULES.activePerUser) fail("DEBATE_ACTIVE_LIMIT", "투표 중이거나 토론 중인 내 주제가 이미 있어요. 그 주제가 끝나면 새로 올릴 수 있어요.");
-  const debate = stored({ debateId: nextDebateId++, title, description: description || null, sideA, sideB, workIds, mine: true, createdAt: now }, now);
+  const debate = stored({ debateId: nextDebateId++, title, description: description || null, sideA, sideB, sideC, sideD, workIds, mine: true, createdAt: now }, now);
   debates.push(debate);
   return wait(summary(debate, now), 250);
 }
@@ -418,8 +452,7 @@ export async function leaveDebate(debateId: number): Promise<DebateSummary> {
     debate.joinedAt = null;
     debate.memberCount = Math.max(0, debate.memberCount - 1);
   }
-  if (debate.mySide === "a") debate.sideACount -= 1;
-  if (debate.mySide === "b") debate.sideBCount -= 1;
+  addCount(debate, debate.mySide, -1);
   debate.mySide = null;
   return wait(summary(debate, now), 120);
 }
@@ -427,11 +460,10 @@ export async function leaveDebate(debateId: number): Promise<DebateSummary> {
 export async function chooseSide(debateId: number, side: DebateSideKey): Promise<DebateSummary> {
   const now = Date.now();
   const debate = joinedRoom(debateId, now);
+  if (!sidesOf(debate).some((entry) => entry.key === side)) fail("VALIDATION_ERROR", "이 토론에 없는 선택지예요.");
   if (debate.mySide !== side) {
-    if (debate.mySide === "a") debate.sideACount -= 1;
-    if (debate.mySide === "b") debate.sideBCount -= 1;
-    if (side === "a") debate.sideACount += 1;
-    else debate.sideBCount += 1;
+    addCount(debate, debate.mySide, -1);
+    addCount(debate, side, 1);
     debate.mySide = side;
   }
   return wait(summary(debate, now), 100);
@@ -441,8 +473,7 @@ export async function chooseSide(debateId: number, side: DebateSideKey): Promise
 export async function cancelSide(debateId: number): Promise<DebateSummary> {
   const now = Date.now();
   const debate = joinedRoom(debateId, now);
-  if (debate.mySide === "a") debate.sideACount -= 1;
-  if (debate.mySide === "b") debate.sideBCount -= 1;
+  addCount(debate, debate.mySide, -1);
   debate.mySide = null;
   return wait(summary(debate, now), 100);
 }
@@ -537,10 +568,10 @@ export function subscribeDebate(
         debate.sideBCount += 1;
       }
       const view = summary(debate, now);
-      onEvent({ type: "sides", sideA: view.sideA, sideB: view.sideB, participantCount: view.participantCount });
+      onEvent({ type: "sides", sideA: view.sideA, sideB: view.sideB, sideC: view.sideC, sideD: view.sideD, participantCount: view.participantCount });
     } else {
       const total = debate.sideACount + debate.sideBCount;
-      const side: DebateSideKey | null = Math.random() < 0.2 ? null
+      const side: "a" | "b" | null = Math.random() < 0.2 ? null
         : Math.random() < (total ? debate.sideACount / total : 0.5) ? "a" : "b";
       const body = pick(LIVE_LINES[side ?? "none"]).replaceAll("{A}", debate.sideA).replaceAll("{B}", debate.sideB);
       const stored: StoredMessage = { messageId: nextMessageId++, side, nickname: pick(LIVE_NAMES), body, createdAt: now, mine: false };

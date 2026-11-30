@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { cancelVote, getVoteTickets, joinDebate, leaveDebate, voteDebate } from "@/lib/debate/client";
-import { roomRemaining, votingRemaining } from "@/lib/debate/format";
+import { debateSides, roomRemaining, votingRemaining } from "@/lib/debate/format";
 import { DEBATE_RULES } from "@/lib/debate/rules";
 import type { DebateSideKey, DebateSummary, VoteTickets } from "@/lib/debate/types";
 import { errorText, type ShowToast } from "./debate-chrome";
@@ -101,9 +101,8 @@ export function PastCard({ debate }: { debate: DebateSummary }) {
 /** 진영 비율 (채팅방·지난 토론방 결과 공용, 2026-11-30 피그마 '투표 결과'): 선택지마다 '이름 54%' 줄과 그만큼 채운 막대를 아래로 쌓는다.
  *  mine 이면 그 진영 글씨를 보라로 (내가 고른 쪽). */
 export function SideResult({ debate, mine = null }: { debate: DebateSummary; mine?: DebateSideKey | null }) {
-  const sides = [{ key: "a", ...debate.sideA }, { key: "b", ...debate.sideB }] as const;
   return <div className={styles.pollResult}>
-    {sides.map((side) => {
+    {debateSides(debate).map((side) => {
       const percent = side.percent ?? 0;
       return <Fragment key={side.key}>
         <p className={styles.pollLabel} data-mine={mine === side.key || undefined}><span>{side.label}</span><b>{percent}%</b></p>

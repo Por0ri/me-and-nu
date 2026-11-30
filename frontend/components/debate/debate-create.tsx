@@ -15,27 +15,34 @@ import styles from "./debate.module.css";
  * 주제 올리기 (2026-11-23 시안 + 사용자 지시):
  *  - 애니메이션 이름은 우리 작품 목록에서 검색해 고른다 (2개까지, 2026-11-25 시안).
  *  - 설명은 100자, 투표 선택지는 8자까지 (2026-11-25 시안). 선택지 칸 안내는 '후보 (최대 8자)'.
- *  - 하나라도 쓰면 '임시 저장'이, 필수 칸(작품·제목·선택지 두 개)을 다 채우면 '주제 올리기'도 켜진다 (2026-11-25 시안).
+ *  - 선택지는 2~4개 (2026-11-30 시안): '선택지 추가'로 3·4번 줄을 더한다. 1·2번 X 는 글자만 지우고, 더한 3·4번 X 는
+ *    그 줄을 없앤다 (2026-11-30 사용자 결정). 비워 둔 3·4번 줄은 올릴 때 뺀다.
+ *  - 하나라도 쓰면 '임시 저장'이, 필수 칸(작품·제목·선택지 1·2번)을 다 채우면 '주제 올리기'도 켜진다 (2026-11-25 시안).
  *    올리기·임시 저장 모두 확인 창을 거친다.
  *  - 임시 저장은 이 브라우저에 회원별로 남는다 (다른 기기에서는 보이지 않는다). 다시 들어오면 불러오고, 올리면 지운다.
  */
 
-type Draft = { works: DebateWorkOption[]; title: string; description: string; sideA: string; sideB: string };
+type Draft = { works: DebateWorkOption[]; title: string; description: string; sides: string[] };
+/** 선택지 한 줄. key 는 줄을 지워도 다른 줄의 입력칸이 바뀌지 않게 붙이는 번호 */
+type SideRow = { key: number; text: string };
 const DRAFT_PREFIX = "pivot.debate-draft.";
 /** 작품 검색 후보는 3개까지 보여 준다 (2026-11-25 사용자 요청, 전에는 5개) */
 const WORK_OPTIONS_MAX = 3;
 
-/** 저장해 둔 값이 지금 화면이 쓰는 모양과 다르면(예전 모양·손으로 바뀐 값) 불러오지 않는다. 화면이 오류로 멈추지 않게 다섯 칸을 다 본다. */
-function isDraft(value: unknown): value is Draft {
-  if (!value || typeof value !== "object") return false;
+/** 저장해 둔 값을 지금 화면 모양으로 읽는다. 선택지가 2개 고정이던 때(sideA · sideB)의 임시 저장도 읽는다 (2026-11-30).
+ *  모양이 다르면(손으로 바뀐 값 등) 불러오지 않는다. 화면이 오류로 멈추지 않게 칸마다 본다. */
+export function toDraft(value: unknown): Draft | null {
+  if (!value || typeof value !== "object") return null;
   const draft = value as Record<string, unknown>;
-  return (["title", "description", "sideA", "sideB"] as const).every((field) => typeof draft[field] === "string")
-    && Array.isArray(draft.works)
-    && draft.works.every((work: unknown) => {
-      const row = work as Partial<DebateWorkOption> | null;
-      return !!row && typeof row === "object" && Number.isSafeInteger(row.entityId) && typeof row.name === "string"
-        && Array.isArray(row.aliases) && row.aliases.every((alias) => typeof alias === "string");
-    });
+  const sides: unknown[] = Array.isArray(draft.sides) ? draft.sides : [draft.sideA, draft.sideB];
+  const worksOk = Array.isArray(draft.works) && draft.works.every((work: unknown) => {
+    const row = work as Partial<DebateWorkOption> | null;
+    return !!row && typeof row === "object" && Number.isSafeInteger(row.entityId) && typeof row.name === "string"
+      && Array.isArray(row.aliases) && row.aliases.every((alias) => typeof alias === "string");
+  });
+  const sidesOk = sides.length >= DEBATE_RULES.sidesMin && sides.length <= DEBATE_RULES.sidesMax && sides.every((side) => typeof side === "string");
+  if (typeof draft.title !== "string" || typeof draft.description !== "string" || !worksOk || !sidesOk) return null;
+  return { works: draft.works as DebateWorkOption[], title: draft.title, description: draft.description, sides: sides as string[] };
 }
 
 function draftStore(userId: number | null) {
@@ -44,8 +51,7 @@ function draftStore(userId: number | null) {
     read(): Draft | null {
       if (!key) return null;
       try {
-        const value: unknown = JSON.parse(window.localStorage.getItem(key) ?? "null");
-        return isDraft(value) ? value : null;
+        return toDraft(JSON.parse(window.localStorage.getItem(key) ?? "null"));
       } catch { return null; }
     },
     write(draft: Draft): boolean {
@@ -66,8 +72,10 @@ export function DebateCreate() {
   const userId = session?.authenticated === true && typeof session.user?.id === "number" ? session.user.id : null;
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
-  const [sideA, setSideA] = useState("");
-  const [sideB, setSideB] = useState("");
+  const nextRowKey = useRef<number>(DEBATE_RULES.sidesMin);
+  const [sides, setSides] = useState<SideRow[]>(() => Array.from({ length: DEBATE_RULES.sidesMin }, (_, key) => ({ key, text: "" })));
+  // '선택지 추가'로 더한 줄의 입력칸으로 바로 옮겨 간다
+  const [focusRow, setFocusRow] = useState<number | null>(null);
   const [works, setWorks] = useState<DebateWorkOption[]>([]);
   const [workText, setWorkText] = useState("");
   const [workOptions, setWorkOptions] = useState<{ text: string; rows: DebateWorkOption[] }>({ text: "", rows: [] });
@@ -92,10 +100,23 @@ export function DebateCreate() {
     setWorks(draft.works.slice(0, DEBATE_RULES.worksMax));
     setTitle(draft.title);
     setDescription(clip(draft.description, DEBATE_RULES.descriptionMax));
-    setSideA(clip(draft.sideA, DEBATE_RULES.sideLabelMax));
-    setSideB(clip(draft.sideB, DEBATE_RULES.sideLabelMax));
+    setSides(draft.sides.map((text) => ({ key: nextRowKey.current++, text: clip(text, DEBATE_RULES.sideLabelMax) })));
     showToast("임시 저장한 내용을 불러왔어요.", "done");
   }, [userId, showToast]);
+
+  useEffect(() => {
+    if (focusRow === null) return;
+    document.getElementById(`${ids}-side-${focusRow}`)?.focus();
+    setFocusRow(null);
+  }, [focusRow, ids]);
+  const setSide = (key: number, text: string) => setSides((rows) => rows.map((row) => (row.key === key ? { ...row, text } : row)));
+  const addSide = () => {
+    if (sides.length >= DEBATE_RULES.sidesMax) return;
+    const key = nextRowKey.current++;
+    setSides((rows) => [...rows, { key, text: "" }]);
+    setFocusRow(key);
+  };
+  const removeSide = (key: number) => setSides((rows) => rows.filter((row) => row.key !== key));
 
   const typed = workText.trim();
   useEffect(() => {
@@ -116,13 +137,17 @@ export function DebateCreate() {
   };
   const removeWork = (entityId: number) => setWorks((current) => current.filter((work) => work.entityId !== entityId));
 
-  const sameSides = sideA.trim() !== "" && sideA.trim().toLowerCase() === sideB.trim().toLowerCase();
-  const ready = works.length > 0 && title.trim() !== "" && sideA.trim() !== "" && sideB.trim() !== "" && !sameSides && !submitting;
-  const empty = works.length === 0 && !title.trim() && !description.trim() && !sideA.trim() && !sideB.trim();
+  // 올릴 선택지: 1·2번은 꼭, 3·4번은 적은 줄만 (비워 둔 줄은 뺀다)
+  const typedSides = sides.map((row) => row.text.trim());
+  const chosenSides = typedSides.filter((text, index) => index < DEBATE_RULES.sidesMin || text !== "");
+  const named = chosenSides.filter(Boolean).map((text) => text.toLowerCase());
+  const sameSides = new Set(named).size !== named.length;
+  const ready = works.length > 0 && title.trim() !== "" && chosenSides.every(Boolean) && !sameSides && !submitting;
+  const empty = works.length === 0 && !title.trim() && !description.trim() && typedSides.every((text) => !text);
 
   const saveDraft = () => {
     setConfirm(null);
-    const saved = draftStore(userId).write({ works, title, description, sideA, sideB });
+    const saved = draftStore(userId).write({ works, title, description, sides: sides.map((row) => row.text) });
     showToast(saved ? "임시 저장했어요. 나중에 이어서 작성할 수 있어요." : "이 브라우저에서는 임시 저장을 할 수 없어요.", saved ? "done" : "info");
   };
   const submit = async () => {
@@ -131,7 +156,7 @@ export function DebateCreate() {
     setSubmitting(true);
     setError(null);
     try {
-      await createDebate({ title, description, sideA, sideB, workIds: works.map((work) => work.entityId) });
+      await createDebate({ title, description, sides: chosenSides, workIds: works.map((work) => work.entityId) });
       draftStore(userId).clear();
       router.push("/pivot/debate/activity?tab=mine&created=1");
     } catch (reason) {
@@ -199,16 +224,22 @@ export function DebateCreate() {
 
       <fieldset className={styles.field}>
         <legend className={styles.label}>투표 선택지 <span className={styles.required} aria-hidden="true">*</span></legend>
-        {([["a", sideA, setSideA], ["b", sideB, setSideB]] as const).map(([side, value, setValue], index) =>
-          <div key={side} className={styles.choiceRow}>
-            <label className={styles.choiceTag} htmlFor={`${ids}-side-${side}`}>선택지 {index + 1}</label>
+        <p className={styles.fieldHelp}>선택지는 최대 {DEBATE_RULES.sidesMax}개까지 적을 수 있어요</p>
+        {sides.map((row, index) => {
+          const added = index >= DEBATE_RULES.sidesMin;
+          return <div key={row.key} className={styles.choiceRow}>
+            <label className={styles.choiceTag} htmlFor={`${ids}-side-${row.key}`}>선택지 {index + 1}</label>
             <div className={styles.choiceInput}>
-              <input id={`${ids}-side-${side}`} value={value} maxLength={DEBATE_RULES.sideLabelMax} onChange={(event) => setValue(event.target.value)}
-                placeholder={`후보 (최대 ${DEBATE_RULES.sideLabelMax}자)`} aria-required="true" />
-              {value ? <button type="button" aria-label={`선택지 ${index + 1} 지우기`} onClick={() => setValue("")}><CloseIcon size={18} /></button> : null}
+              <input id={`${ids}-side-${row.key}`} value={row.text} maxLength={DEBATE_RULES.sideLabelMax} onChange={(event) => setSide(row.key, event.target.value)}
+                placeholder={`후보 (최대 ${DEBATE_RULES.sideLabelMax}자)`} aria-required={!added} />
+              {added
+                ? <button type="button" aria-label={`선택지 ${index + 1} 빼기`} onClick={() => removeSide(row.key)}><CloseIcon size={18} /></button>
+                : row.text ? <button type="button" aria-label={`선택지 ${index + 1} 지우기`} onClick={() => setSide(row.key, "")}><CloseIcon size={18} /></button> : null}
             </div>
-          </div>)}
-        {sameSides ? <p className={styles.fieldError}>두 선택지는 서로 달라야 해요.</p> : null}
+          </div>;
+        })}
+        {sides.length < DEBATE_RULES.sidesMax ? <button type="button" className={styles.choiceAdd} onClick={addSide}>선택지 추가</button> : null}
+        {sameSides ? <p className={styles.fieldError}>선택지는 서로 달라야 해요.</p> : null}
       </fieldset>
 
       {error ? <p className={styles.fieldError} role="alert">{error}</p> : null}

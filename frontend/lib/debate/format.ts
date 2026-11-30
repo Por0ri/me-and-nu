@@ -1,5 +1,15 @@
 import { DEBATE_RULES } from "./rules";
-import type { DebateSummary } from "./types";
+import type { DebateSideKey, DebateSideSummary, DebateSummary } from "./types";
+
+export type DebateSide = DebateSideSummary & { key: DebateSideKey };
+
+/** 이 주제에 있는 선택지를 순서대로 (a·b 는 늘, c·d 는 있을 때만. 2026-11-30부터 2~4개) */
+export function debateSides(debate: Pick<DebateSummary, "sideA" | "sideB" | "sideC" | "sideD">): DebateSide[] {
+  const sides: [DebateSideKey, DebateSideSummary | null | undefined][] = [
+    ["a", debate.sideA], ["b", debate.sideB], ["c", debate.sideC], ["d", debate.sideD],
+  ];
+  return sides.flatMap(([key, side]) => (side ? [{ key, ...side }] : []));
+}
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -72,19 +82,19 @@ export function timeText(iso: string): string {
   return `${period} ${hour12}:${String(date.getMinutes()).padStart(2, "0")}`;
 }
 
-/** 우세한 쪽 문구: "나루토 우세", 같으면 "팽팽해요", 아무도 없으면 null */
-export function leadingText(debate: Pick<DebateSummary, "sideA" | "sideB">): string | null {
-  const { sideA, sideB } = debate;
-  if (sideA.count + sideB.count === 0) return null;
-  if (sideA.count === sideB.count) return "팽팽해요";
-  return `${sideA.count > sideB.count ? sideA.label : sideB.label} 우세`;
+/** 우세한 쪽 문구: "나루토 우세", 1등이 둘 이상이면 "팽팽해요", 아무도 없으면 null */
+export function leadingText(debate: Pick<DebateSummary, "sideA" | "sideB" | "sideC" | "sideD">): string | null {
+  const sides = debateSides(debate);
+  const top = Math.max(...sides.map((side) => side.count));
+  if (top === 0) return null;
+  const leaders = sides.filter((side) => side.count === top);
+  return leaders.length === 1 ? `${leaders[0].label} 우세` : "팽팽해요";
 }
 
 /** 종료된 방의 결과 문구 */
 export function resultText(debate: DebateSummary): string {
-  const { result, sideA, sideB } = debate;
-  if (result === "a") return `${sideA.label} 승 · ${sideA.percent ?? 0}%`;
-  if (result === "b") return `${sideB.label} 승 · ${sideB.percent ?? 0}%`;
-  if (result === "draw") return "무승부";
+  const winner = debateSides(debate).find((side) => side.key === debate.result);
+  if (winner) return `${winner.label} 승 · ${winner.percent ?? 0}%`;
+  if (debate.result === "draw") return "무승부";
   return "참여자 없음";
 }

@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNod
 import {
   cancelSide, chooseSide, getDebate, listMessages, sendMessage, subscribeDebate,
 } from "@/lib/debate/client";
-import { dateText, roomRemaining, timeText } from "@/lib/debate/format";
+import { dateText, debateSides, roomRemaining, timeText } from "@/lib/debate/format";
 import { DEBATE_RULES } from "@/lib/debate/rules";
 import type { DebateConnection, DebateMessage, DebateSideKey, DebateSummary } from "@/lib/debate/types";
 import { SideResult } from "./debate-cards";
@@ -109,8 +109,8 @@ function SidePoll({ debate, busy, onPick, onCancel }: {
   if (!debate.mySide) {
     return <div className={styles.poll}>
       <div className={styles.sideChoices} role="group" aria-label="투표하기">
-        {(["a", "b"] as const).map((side) => <button key={side} type="button" className={styles.sideChoice} disabled={busy} onClick={() => onPick(side)}>
-          <CircleCheckIcon size={16} /><span>{side === "a" ? debate.sideA.label : debate.sideB.label}</span>
+        {debateSides(debate).map((side) => <button key={side.key} type="button" className={styles.sideChoice} disabled={busy} onClick={() => onPick(side.key)}>
+          <CircleCheckIcon size={16} /><span>{side.label}</span>
         </button>)}
       </div>
       <p className={styles.pollFoot}>{total}</p>
@@ -258,7 +258,10 @@ function OpenRoom({ debate, onChange, update, showToast, toast }: {
         const count = event.messageCount;
         if (count !== undefined) update((current) => ({ ...current, messageCount: Math.max(current.messageCount, count) }));
       } else if (event.type === "sides") {
-        update((current) => ({ ...current, sideA: event.sideA, sideB: event.sideB, participantCount: event.participantCount }));
+        update((current) => ({
+          ...current, sideA: event.sideA, sideB: event.sideB, sideC: event.sideC ?? null, sideD: event.sideD ?? null,
+          participantCount: event.participantCount,
+        }));
       } else if (event.type === "resync") {
         reload().catch(() => showToast("채팅을 다시 불러오지 못했어요."));
       } else {
@@ -480,8 +483,8 @@ function OpenRoom({ debate, onChange, update, showToast, toast }: {
 /* ───────────── 종료 ───────────── */
 
 function ClosedResult({ debate }: { debate: DebateSummary }) {
-  const percentA = debate.sideA.percent ?? 50;
-  const winner = debate.result === "a" ? debate.sideA.label : debate.result === "b" ? debate.sideB.label : null;
+  // 선택지 2~4개 (2026-11-30): 이긴 쪽 이름, 비율은 지난 토론방 결과 창과 같은 선택지별 막대
+  const winner = debateSides(debate).find((side) => side.key === debate.result)?.label ?? null;
   return <>
     <section className={styles.roomCard}>
       <Badge tone="soft">방 종료</Badge>
@@ -496,14 +499,7 @@ function ClosedResult({ debate }: { debate: DebateSummary }) {
     <section className={styles.resultCard} aria-label="토론 결과">
       <TrophyIcon size={30} />
       <strong>{winner ? `${winner} 승리` : debate.result === "draw" ? "무승부" : "참여자 없음"}</strong>
-      {debate.sideA.percent !== null ? <p className={styles.description}>{debate.sideA.label} {debate.sideA.percent}% vs {debate.sideB.label} {debate.sideB.percent}%</p> : null}
-      <div className={styles.ratioBar} style={{ width: "100%" }} aria-hidden="true">
-        <span className={styles.ratioA} style={{ width: `${percentA}%` }} />
-        <span className={styles.ratioB} style={{ width: `${100 - percentA}%` }} />
-      </div>
-      <p className={styles.ratioLegend} style={{ width: "100%" }}>
-        <span>{debate.sideA.label} {debate.sideA.count}명</span><span>{debate.sideB.label} {debate.sideB.count}명</span>
-      </p>
+      <SideResult debate={debate} />
     </section>
     <InfoNote>채팅은 방이 끝날 때 사라져서 볼 수 없어요. 결과는 끝난 뒤 {DEBATE_RULES.resultRetentionDays}일 동안 지난 토론방에 남아요.</InfoNote>
   </>;

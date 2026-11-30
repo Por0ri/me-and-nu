@@ -195,6 +195,43 @@ test('Once my topic room has ended, 내가 올린 주제 shows the same empty sc
 test('Topic form limits follow the 2026-11-25 design: 2 works, a 100-letter description and 8-letter choices', () => {
   const { DEBATE_RULES } = tsxLoader(stubs)('lib/debate/rules.ts');
   assert.deepEqual([DEBATE_RULES.worksMax, DEBATE_RULES.descriptionMax, DEBATE_RULES.sideLabelMax], [2, 100, 8]);
+  // 선택지는 2~4개 (2026-11-30 디자인)
+  assert.deepEqual([DEBATE_RULES.sidesMin, DEBATE_RULES.sidesMax], [2, 4]);
+});
+
+test('A topic has 2 to 4 choices: only the ones it has are listed, and the result shows one row and bar per choice (2026-11-30)', () => {
+  const { debateSides } = tsxLoader(stubs)('lib/debate/format.ts');
+  const side = (label, count, percent) => ({ label, count, percent });
+  const two = { sideA: side('나루토', 2, 67), sideB: side('사스케', 1, 33) };
+  assert.deepEqual([...debateSides(two).map((item) => item.key)], ['a', 'b']);
+  assert.deepEqual([...debateSides({ ...two, sideC: null, sideD: null }).map((item) => item.key)], ['a', 'b']);
+  const four = { sideA: side('나루토', 1, 34), sideB: side('사스케', 0, 0), sideC: side('카카시', 1, 33), sideD: side('이타치', 1, 33) };
+  assert.deepEqual([...debateSides(four).map((item) => `${item.key} ${item.label}`)], ['a 나루토', 'b 사스케', 'c 카카시', 'd 이타치']);
+
+  const { SideResult } = tsxLoader(stubs)('components/debate/debate-cards.tsx');
+  const html = renderToStaticMarkup(React.createElement(SideResult, { debate: four, mine: 'c' }));
+  assert.equal(html.match(/class="pollLabel"/g).length, 4);
+  assert.equal(html.match(/class="pollBar"/g).length, 4);
+  assert.match(html, /<p class="pollLabel" data-mine="true"><span>카카시<\/span><b>33%<\/b><\/p>/);
+  assert.match(html, /aria-label="이타치 비율"[^>]*aria-valuenow="33"><span style="width:33%"><\/span>/);
+});
+
+test('The topic form adds choices 3 and 4 with 선택지 추가, and still opens a draft saved when there were only two (2026-11-30)', () => {
+  const { toDraft } = tsxLoader({ ...stubs, '@/components/pivot/pivot-session': {} })('components/debate/debate-create.tsx');
+  const works = [{ entityId: 1, name: '나루토', aliases: [] }];
+  assert.deepEqual([...toDraft({ works, title: '제목', description: '', sideA: '나루토', sideB: '사스케' }).sides], ['나루토', '사스케']);
+  assert.deepEqual([...toDraft({ works, title: '제목', description: '', sides: ['나루토', '사스케', '', '이타치'] }).sides], ['나루토', '사스케', '', '이타치']);
+  for (const broken of [{ sides: ['하나'] }, { sides: ['1', '2', '3', '4', '5'] }, { sides: ['나루토', 3] }, { sideA: '나루토' }]) {
+    assert.equal(toDraft({ works, title: '제목', description: '', ...broken }), null, JSON.stringify(broken));
+  }
+  const form = fs.readFileSync(path.join(__dirname, '..', 'components/debate/debate-create.tsx'), 'utf8');
+  assert.match(form, /선택지는 최대 \{DEBATE_RULES\.sidesMax\}개까지 적을 수 있어요/);
+  assert.match(form, /sides\.length < DEBATE_RULES\.sidesMax \? <button type="button" className=\{styles\.choiceAdd\} onClick=\{addSide\}>선택지 추가<\/button>/);
+  // 1·2번 X 는 글자만 지우고, 더한 3·4번 X 는 그 줄을 없앤다 (2026-11-30 사용자 결정)
+  assert.match(form, /aria-label=\{`선택지 \$\{index \+ 1\} 빼기`\} onClick=\{\(\) => removeSide\(row\.key\)\}/);
+  const css = fs.readFileSync(path.join(__dirname, '..', 'components/debate/debate.module.css'), 'utf8');
+  const rule = css.match(/\.screen \.choiceAdd \{([^}]*)\}/)[1];
+  for (const part of [/border-bottom: 1px solid #9c79e6/, /color: #9c79e6/, /font-size: 12px/, /font-weight: 600/, /line-height: 16px/, /align-self: center/]) assert.match(rule, part);
 });
 
 test('The vote toast follows the 2026-11-25 design and floats above the 내 활동 button', () => {
