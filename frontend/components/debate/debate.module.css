@@ -328,25 +328,30 @@
 .confirm .rateRule { display: flex; align-items: center; justify-content: center; gap: 6px; align-self: center; margin-top: 14px; padding: 8px 14px; border-radius: 999px; background: #efe7ff; color: var(--debate-primary); font-size: 14px; font-weight: 600; line-height: 20px; white-space: normal; }
 .screen .rateDialog .confirmOk { width: 100%; height: 44px; margin-top: 18px; }
 
-/* 주제 올리기 (2026-11-23 시안): 칸마다 굵은 제목(필수는 보라 *), 회색 도움말, 흰 입력칸(테두리 #e4e4e7, 모서리 8px).
-   작품은 목록에서 찾아 1~2개 고르고, 선택지 두 칸은 연보라 '선택지 1·2' 라벨과 지우기 X. 아래 임시 저장·주제 올리기. */
-.createForm { display: flex; flex-direction: column; gap: 28px; padding-top: 12px; }
+/* 주제 올리기 (2026-11-30 피그마 속성 값, 노드 3161:21940): 칸 제목 16/600/줄 24 (필수 * 는 보통 굵기 보라), 회색 안내 12/500/줄 18,
+   흰 입력칸 (모서리 8 · 테두리 0.6px #d4d4d8, 입력 중 1px 보라 · 글자는 칸 왼쪽에서 11px). 칸 사이 24px, 마지막 칸 ~ 버튼 16px, 버튼 아래 20px.
+   작품은 목록에서 찾아 1~2개 고르고, 선택지 칸은 연보라 '선택지 1·2' 이름표와 지우기 X. 아래 임시 저장·주제 올리기.
+   맨 위 10px: 홈 머리 부분(40px)이 시안(44px)보다 낮아서, 시안처럼 뒤로가기 동그라미 아래 ~ 첫 제목이 16px 이 되게 한다. */
+.createForm { display: flex; flex-direction: column; gap: 24px; padding-top: 10px; }
+.screen:has(.createForm) { padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px)); }
 .field { display: flex; flex-direction: column; gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
-.label { display: flex; align-items: baseline; gap: 4px; padding: 0; color: #27272a; font-size: 18px; font-weight: 700; line-height: 26px; }
-.label small { margin-left: 4px; color: var(--debate-muted); font-size: 13px; font-weight: 400; }
-.required { color: var(--debate-primary); }
-.screen .input, .textarea { width: 100%; border: 1px solid #e4e4e7; border-radius: 8px; outline: none; background: #fff; color: var(--debate-ink); font-size: 14px; }
-.screen .input { height: 42px; padding: 0 14px; }
+.label { display: flex; align-items: center; gap: 4px; padding: 0; color: #27272a; font-size: 16px; font-weight: 600; line-height: 24px; }
+.label small { margin-left: 4px; color: var(--debate-muted); font-size: 12px; font-weight: 500; line-height: 18px; }
+.required { color: var(--debate-primary); font-weight: 400; }
+.screen .input, .textarea { width: 100%; border: 0.6px solid #d4d4d8; border-radius: 8px; outline: none; background: #fff; color: #27272a; font-size: 12px; font-weight: 500; }
+.screen .input { height: 37px; padding: 0 10.4px; }
 .screen .input:disabled { background: #fafafa; }
-.textarea { display: block; min-height: 140px; padding: 12px 14px 30px; resize: none; font: inherit; font-size: 14px; line-height: 21px; }
-.input:focus, .textarea:focus { border-color: var(--debate-primary); }
-/* 안내 문구는 시안처럼 12px (입력한 글자는 14px). 입력 중에는 테두리만 보라로 바뀐다 (공통 3px 초점 테두리는 끈다) */
-.screen :is(.input, .textarea, .choiceInput input)::placeholder { color: #a1a1aa; font-size: 12px; opacity: 1; }
+.textarea { display: block; min-height: 136px; padding: 9.4px 10.4px 30px; resize: none; font: inherit; font-size: 12px; font-weight: 500; line-height: 18px; }
+.input:focus, .textarea:focus { border-width: 1px; border-color: var(--debate-primary); }
+/* 안내 문구 · 입력한 글자 모두 시안처럼 12px (휴대폰에서 입력한 글자만 아래 16px 규칙). 입력 중에는 테두리만 보라로 바뀐다 (공통 3px 초점 테두리는 끈다) */
+.screen :is(.input, .textarea, .choiceInput input)::placeholder { color: #71717a; font-size: 12px; font-weight: 500; opacity: 1; }
 .screen :is(.input, .textarea, .choiceInput input):focus-visible { outline: none; }
 .textareaBox { position: relative; }
-.textareaBox .counter { position: absolute; right: 12px; bottom: 9px; }
-.counter { color: #71717a; font-size: 12px; line-height: 16px; pointer-events: none; }
-.fieldHelp { color: #71717a; font-size: 12px; line-height: 18px; }
+.textareaBox .counter { position: absolute; right: 10px; bottom: 8px; }
+.counter { color: #71717a; font-size: 12px; font-weight: 500; line-height: 18px; pointer-events: none; }
+.fieldHelp { color: #71717a; font-size: 12px; font-weight: 500; line-height: 18px; }
+/* 시안: '주제 제목' 만 제목과 바로 아래 안내 사이가 4px (다른 칸은 8px) */
+.titleHelp { margin-top: -4px; }
 .fieldError { color: var(--debate-danger); font-size: 12.5px; line-height: 18px; }
 /* 작품 찾기: 입력하면 아래로 후보 목록, 고른 작품은 칩(빼기 X) */
 .workSearch { position: relative; }
@@ -358,11 +363,11 @@
 .pickedWorks { display: flex; flex-wrap: nowrap; gap: 8px; }
 .pickedWorks li { display: flex; flex: none; align-items: center; box-sizing: border-box; height: 28px; border: 1px solid #27272a; border-radius: 14px; background: #efe7ff; color: #27272a; padding-left: 10px; font-size: 13px; line-height: 18px; white-space: nowrap; }
 .screen .pickedWorks button { display: grid; place-items: center; flex: none; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 13px; background: transparent; color: inherit; }
-/* 투표 선택지 두 칸 */
+/* 투표 선택지 두 칸 (시안): 이름표 63×26 · 모서리 8 · 14/600/줄 18, 입력칸 높이 28 · 테두리 1px #d4d4d8 · 바탕 없음 (화면 바탕이 비침) · 글자는 왼쪽 9px */
 .choiceRow { display: flex; align-items: center; gap: 8px; }
-.choiceTag { flex: none; display: grid; place-items: center; width: 68px; height: 30px; padding: 0; border-radius: 6px; background: #efe7ff; color: var(--debate-primary); font-size: 14px; font-weight: 700; }
+.choiceTag { flex: none; display: grid; place-items: center; width: 63px; height: 26px; padding: 0; border-radius: 8px; background: #efe7ff; color: var(--debate-primary); font-size: 14px; font-weight: 600; line-height: 18px; }
 .choiceInput { position: relative; flex: 1; min-width: 0; }
-.screen .choiceInput input { width: 100%; height: 32px; padding: 0 36px 0 12px; border: 1px solid #e4e4e7; border-radius: 8px; outline: none; background: #fff; color: var(--debate-ink); font-size: 14px; }
+.screen .choiceInput input { width: 100%; height: 28px; padding: 0 36px 0 8px; border: 1px solid #d4d4d8; border-radius: 8px; outline: none; background: transparent; color: #27272a; font-size: 12px; font-weight: 500; }
 /* 다른 칸처럼 입력 중에는 테두리가 보라 (바로 위 규칙과 우선순위가 같아서 그 뒤에 둔다) */
 .screen .choiceInput input:focus { border-color: var(--debate-primary); }
 /* 휴대폰: 아이폰은 16px 보다 작은 입력칸을 누르면 화면을 확대해서, 쳐 넣는 글씨만 16px (안내 문구 크기는 그대로).
@@ -373,9 +378,10 @@
   .composer input::placeholder { font-size: 14px; }
 }
 .screen .choiceInput button { position: absolute; top: 50%; right: 4px; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: #52525b; transform: translateY(-50%); }
-/* 아래 버튼: 임시 저장 · 주제 올리기 (켜지고 꺼지는 색은 바로 아래 2026-11-25 시안 규칙) */
-.createButtons { display: grid; grid-template-columns: 102px 1fr; gap: 8px; }
-.screen :is(.draftButton, .submitButton) { height: 44px; padding: 0 12px; border: 0; border-radius: 12px; font-size: 16px; font-weight: 600; }
+/* 아래 버튼: 임시 저장 · 주제 올리기 (켜지고 꺼지는 색은 바로 아래 2026-11-25 시안 규칙).
+   2026-11-30 피그마: 높이 40 · 임시 저장 101px · 사이 8px, 마지막 칸 ~ 버튼은 16px (칸 사이 24px 보다 8px 좁다) */
+.createButtons { display: grid; grid-template-columns: 101px 1fr; gap: 8px; margin-top: -8px; }
+.screen :is(.draftButton, .submitButton) { height: 40px; padding: 0 12px; border: 0; border-radius: 12px; font-size: 16px; font-weight: 600; line-height: 24px; }
 /* 2026-11-25 시안: 아무것도 안 쓰면 둘 다 연보라 바탕에 회색 글자로 꺼져 있고, 하나라도 쓰면 임시 저장이
    진한 연보라 바탕 · 보라 글자로, 필수 칸을 다 채우면 주제 올리기도 보라 바탕 · 흰 글자로 켜진다. 모서리는 12px */
 .screen :is(.draftButton, .submitButton):disabled { background: #efe7ff; color: #a1a1aa; }

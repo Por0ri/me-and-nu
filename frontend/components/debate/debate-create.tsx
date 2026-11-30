@@ -180,7 +180,7 @@ export function DebateCreate() {
 
       <div className={styles.field}>
         <label className={styles.label} htmlFor={`${ids}-title`}>주제 제목 <span className={styles.required} aria-hidden="true">*</span></label>
-        <p className={styles.fieldHelp} id={`${ids}-title-help`}>주제의 배경, 비교 포인트, 토론하고 싶은 관점을 간단히 적어주세요</p>
+        <p className={`${styles.fieldHelp} ${styles.titleHelp}`} id={`${ids}-title-help`}>주제의 배경, 비교 포인트, 토론하고 싶은 관점을 간단히 적어주세요</p>
         <input id={`${ids}-title`} className={styles.input} value={title} maxLength={DEBATE_RULES.titleMax} aria-required="true"
           aria-describedby={`${ids}-title-help ${ids}-title-example`}
           onChange={(event) => setTitle(event.target.value)} placeholder={`토론 주제를 입력해주세요 (최대 ${DEBATE_RULES.titleMax}자)`} />
