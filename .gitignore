@@ -31,6 +31,9 @@ Thumbs.db
 # Agent outputs
 agent/out/
 
+# Local validation outputs, deployment snapshots, backups and nested worktrees.
+/out/
+
 # Ephemeral files created while updating the shared work lists
 /catalog/.menu_work_catalog.lock
 /catalog/.agent_works.csv.*.tmp

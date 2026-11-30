@@ -1,0 +1,158 @@
+# Preparation for a new Checking stack; this file does not switch the public API.
+# Keep the existing me-nu-checking stores intact: Main still uses them.
+# Use deploy/checking-isolated/manage.py. Never merge with an existing Compose file.
+name: me-nu-checking-isolated
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-environment: &environment
+  MENU_DEPLOYMENT_ENV: checking
+  CHECKING_CAROUSEL_TEST_PREVIEW_ENABLED: "false"
+  DATABASE_URL: "postgresql+psycopg://me_nu_checking_isolated:${ISOLATED_CHECKING_POSTGRES_PASSWORD:?Use deploy/checking-isolated/.env}@postgres:5432/me_nu_checking_isolated"
+  DATABASE_ECHO: "false"
+  SESSION_BACKEND: redis
+  REDIS_URL: "redis://:${ISOLATED_CHECKING_REDIS_PASSWORD:?Use deploy/checking-isolated/.env}@redis:6379/0"
+  REDIS_KEY_PREFIX: me_nu_checking_isolated
+  REDIS_SOCKET_TIMEOUT_SECONDS: "0.5"
+  REDIS_MAX_CONNECTIONS: "10"
+  FRONTEND_ORIGINS: "https://checking.me-nu.kr,https://api.checking.me-nu.kr"
+  ENABLE_DEV_API: "false"
+  ENABLE_DEV_AUTH_BYPASS: "false"
+  SESSION_COOKIE_NAME: menu_checking_isolated_session
+  SESSION_EXPIRE_MINUTES: "30"
+  SESSION_COOKIE_SECURE: "true"
+  FORWARDED_ALLOW_IPS: ${ISOLATED_CHECKING_FORWARDED_ALLOW_IPS:-127.0.0.1}
+  OAUTH_FRONTEND_ORIGIN: "https://checking.me-nu.kr"
+  OAUTH_PUBLIC_API_ORIGIN: "https://api.checking.me-nu.kr"
+  OAUTH_STATE_TTL_SECONDS: "600"
+  KAKAO_OAUTH_ENABLED: ${ISOLATED_CHECKING_KAKAO_OAUTH_ENABLED:-false}
+  KAKAO_CLIENT_ID: ${ISOLATED_CHECKING_KAKAO_CLIENT_ID:-}
+  KAKAO_CLIENT_SECRET: ${ISOLATED_CHECKING_KAKAO_CLIENT_SECRET:-}
+  NAVER_OAUTH_ENABLED: ${ISOLATED_CHECKING_NAVER_OAUTH_ENABLED:-false}
+  NAVER_CLIENT_ID: ${ISOLATED_CHECKING_NAVER_CLIENT_ID:-}
+  NAVER_CLIENT_SECRET: ${ISOLATED_CHECKING_NAVER_CLIENT_SECRET:-}
+  # No external generation, chatbot, dictionary or evaluation connection is inherited.
+  TMDB_KEY: ""
+  LLM_KEY: ""
+  OPENAI_API_KEY: ""
+  DICT_DATABASE_URL: ""
+
+x-backend: &backend
+  # Use a reviewed Checking image containing the pinned migration; do not build
+  # from the unrelated current checkout or infer the image from a moving branch.
+  image: me-nu-backend-checking:${ISOLATED_CHECKING_IMAGE_TAG:?Set the reviewed 40-character Checking Git commit}
+  environment: *environment
+  init: true
+  read_only: true
+  tmpfs:
+    - /tmp:rw,noexec,nosuid,size=64m
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  logging: *logging
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    mem_limit: 512m
+    cpus: "0.35"
+    pids_limit: 128
+    shm_size: 128m
+    environment:
+      POSTGRES_USER: me_nu_checking_isolated
+      POSTGRES_DB: me_nu_checking_isolated
+      POSTGRES_PASSWORD: ${ISOLATED_CHECKING_POSTGRES_PASSWORD:?Use deploy/checking-isolated/.env}
+    command: [postgres, -c, shared_buffers=128MB, -c, max_connections=30]
+    volumes: [postgres-data:/var/lib/postgresql/data]
+    networks: [data]
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U me_nu_checking_isolated -d me_nu_checking_isolated"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 15s
+    logging: *logging
+
+  redis:
+    image: redis:8.2-alpine
+    restart: unless-stopped
+    mem_limit: 128m
+    cpus: "0.15"
+    pids_limit: 32
+    environment:
+      REDISCLI_AUTH: ${ISOLATED_CHECKING_REDIS_PASSWORD:?Use deploy/checking-isolated/.env}
+    command:
+      - redis-server
+      - --requirepass
+      - ${ISOLATED_CHECKING_REDIS_PASSWORD:?Use deploy/checking-isolated/.env}
+      - --appendonly
+      - "yes"
+      - --appendfsync
+      - always
+      - --maxmemory
+      - 48mb
+      - --maxmemory-policy
+      - noeviction
+    volumes: [redis-data:/data]
+    networks: [data]
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+    logging: *logging
+
+  migrate:
+    <<: *backend
+    command: [python, -m, alembic, upgrade, b7d4e2a9c601]
+    restart: "no"
+    mem_limit: 256m
+    cpus: "0.25"
+    pids_limit: 64
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [data]
+    healthcheck:
+      disable: true
+
+  api:
+    <<: *backend
+    environment:
+      <<: *environment
+      CHAT_DAILY_TOTAL_LIMIT: "100"
+      ADMIN_RECOMMENDATION_EVALUATION_PATH: ""
+      ADMIN_SERVICE_EVALUATION_PATH: ""
+    restart: unless-stopped
+    mem_limit: 512m
+    cpus: "0.50"
+    pids_limit: 128
+    # Temporary validation port; the existing Checking proxy still targets 8002.
+    ports: ["127.0.0.1:8004:8000"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    networks: [data, egress]
+    stop_grace_period: 30s
+
+volumes:
+  postgres-data:
+    name: me-nu-checking-isolated_postgres-data
+  redis-data:
+    name: me-nu-checking-isolated_redis-data
+
+networks:
+  data:
+    name: me-nu-checking-isolated_data
+    internal: true
+  egress:
+    name: me-nu-checking-isolated_egress

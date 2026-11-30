@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "validation_source_commit": "b9f26b9c3012f0ac476aea89811b86b5e432726c",
+  "release_root": "/home/ubuntu/apps/me-nu-success-only-20261127-b9f26b9",
+  "release_manifest_sha256": "af6c3115a704651282be80f5fa66ac155dd3863bf1afe8c832b66903dea6534b",
+  "artifact_root": "/home/ubuntu/me-nu-beta-20261116/artifacts",
+  "article_baseline": "/home/ubuntu/apps/me-nu-held-recovery-inactive-20261126-e4cf3e9/activation/held-resume-20261126/baseline.json",
+  "rag_baseline": [
+    {
+      "job_id": "a5867253-81b1-42be-9bb3-57865540ec67",
+      "generation_attempt_id": "5b682a62-c760-4cd5-ad5c-0894503a79ce",
+      "result_sha256": "59d55d8a177ead902c8473d8f65685bd7bdef8d2e54ac40558dbe056e0a21a7a",
+      "reason": "preexisting_published_content_7165"
+    }
+  ],
+  "resume_units": ["me-nu-success-only-resume-20261127.service"],
+  "local_release_manifest": "out/daily-success-only-deploy-20261127/release-b9f26b9/release.json",
+  "announcement_history": "out/held-recovery-watch-20261126/announced-review-passes.json",
+  "download_directory": "out/held-recovery-watch-20261126/verified-candidates-v2",
+  "ssh_target": "ubuntu@52.78.2.187",
+  "ssh_identity": "C:/Users/USER/.ssh/menu-labs/lightsail.pem",
+  "ssh_known_hosts": "C:/Users/USER/.ssh/menu-labs/known_hosts"
+}
