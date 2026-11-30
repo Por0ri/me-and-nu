@@ -221,3 +221,11 @@
 .status .button { margin-top: 20px; }
 .footer { margin-top: 24px; }
 .footer .button { width: 100%; }
+/* 당겨서 새로고침 (pull-to-refresh.tsx, 11/30 베타 피드백): 머리 아래 칸이 손가락을 따라 내려오고 (피드도 같이), 놓으면 부드럽게 돌아감 */
+.pullRefresh { display: grid; place-items: center; height: 0; overflow: hidden; transition: height 0.2s ease; }
+.pullRefresh[data-home-pull-refresh="pulling"], .pullRefresh[data-home-pull-refresh="ready"] { transition: none; }
+.pullSpinner { box-sizing: border-box; width: 28px; height: 28px; border: 3px solid rgb(112 67 180 / 20%); border-top-color: var(--home-accent); border-radius: 50%; }
+.pullRefresh[data-home-pull-refresh="ready"] .pullSpinner { border-color: var(--home-accent); border-right-color: rgb(112 67 180 / 20%); }
+.pullRefresh[data-home-pull-refresh="busy"] .pullSpinner { animation: pullSpin 0.8s linear infinite; }
+@keyframes pullSpin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .pullRefresh { transition: none; } .pullRefresh[data-home-pull-refresh="busy"] .pullSpinner { animation-duration: 2.4s; } }

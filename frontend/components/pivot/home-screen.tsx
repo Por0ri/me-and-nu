@@ -15,6 +15,7 @@ import { HomeAIButton } from "./home-ai-button";
 import { HomeAIChat } from "./home-ai-chat";
 import chatStyles from "./chat.module.css";
 import { useHomeExposure, useInteractions } from "./interaction-context";
+import { PullToRefresh } from "./pull-to-refresh";
 import { LEAVE_HOME_FOR_TALK } from "@/lib/pivot/home-feed-memory";
 
 type HomeNotice = { message: string; postId?: string };
@@ -387,7 +388,7 @@ export function HomeStatus({ state, onRetry }: { state: Exclude<HomeState, { sta
   </section>;
 }
 
-export function PivotHomeScreen({ state, demo, query, onQueryChange, onSearch, search, searchNotice, onSearchNoticeEnd, onRetry, onLoadMore, onRestart, onViewDetail, onMy, onSaved, onNotifications, bookmarks, onFirstImageReady, preparing = false }: {
+export function PivotHomeScreen({ state, demo, query, onQueryChange, onSearch, search, searchNotice, onSearchNoticeEnd, onRetry, onLoadMore, onRefresh, onRestart, onViewDetail, onMy, onSaved, onNotifications, bookmarks, onFirstImageReady, preparing = false }: {
   state: HomeState;
   demo: boolean;
   query: string;
@@ -398,6 +399,8 @@ export function PivotHomeScreen({ state, demo, query, onQueryChange, onSearch, s
   onSearchNoticeEnd?: () => void;
   onRetry: () => void;
   onLoadMore?: () => void;
+  /** 당겨서 새로고침 (피드 맨 위에서 아래로 끌어 놓기). 실패하면 알릴 문구, 아니면 null */
+  onRefresh?: () => Promise<string | null>;
   onRestart?: () => void;
   onViewDetail?: HomeDetailHandler;
   onMy?: () => void;
@@ -422,6 +425,7 @@ export function PivotHomeScreen({ state, demo, query, onQueryChange, onSearch, s
       <WorkSearchField value={query} onChange={onQueryChange} onSubmit={onSearch} notice={searchNotice} onNoticeEnd={onSearchNoticeEnd}
         search={search} active={!!search?.open} />
     </div>
+    {onRefresh ? <PullToRefresh enabled={state.status === "ready" && !preparing && !search?.open && !result} onRefresh={onRefresh} /> : null}
     {demo ? <aside className={styles.demoNotice} aria-label="시연용 피드 안내">
       <strong>시연용 예시 피드</strong>
       <p>실제 추천 결과가 아니에요. 선택한 답변과 관계없이 같은 예시를 보여드려요.</p>
