@@ -23,7 +23,7 @@ from app.models import (
     Debate, DebateMember, DebateMessage, DebateNotification, DebateSearchLog, DebateSide, DebateVote,
     DebateVoteTicket, DebateWork,
 )
-from app.models.debate import DESCRIPTION_MAX
+from app.models.debate import DEBATE_SIDES, DESCRIPTION_MAX, EXTRA_SIDES_RULE
 from app.models.notification import NOTIFICATION_TYPES
 
 PARENT = "b7d4e2a9c601"
@@ -31,6 +31,17 @@ TABLES_REVISION = "a67ddf3dc55f"
 NOTIFICATION_REVISION = "94d2da693c10"
 # 설명 칼럼을 100자로 줄이는 PostgreSQL 전용 revision (2026-11-25). SQLite 표는 TABLES_REVISION까지만 만든다.
 DESCRIPTION_REVISION = "7f843b19debf"
+# 선택지를 4개까지 받는 PostgreSQL 전용 revision (2026-11-30): 3·4번 선택지 칼럼을 더하고 진영 규칙을 a~d 로 넓힌다.
+SIDES_REVISION = "c3f7a9e1d264"
+EXTRA_SIDE_COLUMNS = ("side_c_label", "side_d_label", "side_c_count", "side_d_count")
+# SQLite 는 TABLES_REVISION 까지만 만드는데, 행을 넣고 읽는 시험은 모델 표(지금 칼럼 전체)를 쓴다. 그래서 SIDES_REVISION 이
+# 더하는 칼럼만 같은 모양으로 더해 둔다 (SQLite 는 CHECK 를 고칠 수 없어서 3·4번 규칙은 모델 표 시험에서 본다).
+SQLITE_EXTRA_SIDE_COLUMNS = (
+    "ALTER TABLE debate ADD COLUMN side_c_label VARCHAR(20)",
+    "ALTER TABLE debate ADD COLUMN side_d_label VARCHAR(20)",
+    "ALTER TABLE debate ADD COLUMN side_c_count INTEGER DEFAULT '0' NOT NULL",
+    "ALTER TABLE debate ADD COLUMN side_d_count INTEGER DEFAULT '0' NOT NULL",
+)
 DEBATE_MODELS = (
     Debate, DebateWork, DebateVote, DebateVoteTicket, DebateSide, DebateMember, DebateMessage, DebateNotification,
     DebateSearchLog,
@@ -63,8 +74,9 @@ def _config(db):
     return config
 
 
-def _prepare(db, schema_source):
-    """회원 7·8·9, 분야 1·2, 작품 100(분야 1)·200(분야 2), 알림 500(회원 7)·501(회원 8)."""
+def _prepare(db, schema_source, *, extra_side_columns=True):
+    """회원 7·8·9, 분야 1·2, 작품 100(분야 1)·200(분야 2), 알림 500(회원 7)·501(회원 8).
+    migration 이면 TABLES_REVISION 뒤에 3·4번 선택지 칼럼을 더한다 (표 모양만 비교할 때는 extra_side_columns=False)."""
     db.exec_driver_sql("PRAGMA foreign_keys = ON")
     for statement in REFERENCED_SQL:
         db.exec_driver_sql(statement)
@@ -76,6 +88,9 @@ def _prepare(db, schema_source):
         config = _config(db)
         command.stamp(config, PARENT)
         command.upgrade(config, TABLES_REVISION)
+        if extra_side_columns:
+            for statement in SQLITE_EXTRA_SIDE_COLUMNS:
+                db.exec_driver_sql(statement)
     else:
         Base.metadata.create_all(db, tables=[model.__table__ for model in DEBATE_MODELS])
 
@@ -144,15 +159,15 @@ def test_votes_sides_messages_and_works_follow_their_rules(schema_source):
             db.execute(ticket.insert().values(user_id=8, balance=-1, refilled_at=NOW))
 
         db.execute(side.insert().values(debate_id=debate_id, user_id=7, side="a"))
-        with pytest.raises(sa.exc.IntegrityError):
-            db.execute(side.insert().values(debate_id=debate_id, user_id=8, side="c"))
+        with pytest.raises(sa.exc.IntegrityError):                       # 없는 진영 (2026-11-30부터 a~d)
+            db.execute(side.insert().values(debate_id=debate_id, user_id=8, side="e"))
         with pytest.raises(sa.exc.IntegrityError):                       # 한 방에서 진영은 하나
             db.execute(side.insert().values(debate_id=debate_id, user_id=7, side="b"))
 
         db.execute(message.insert().values(debate_id=debate_id, user_id=7, side="a", body="사스케가 이겨!"))
         # 진영을 고르지 않고도 채팅할 수 있다 (진영 선택과 채팅은 별개).
         db.execute(message.insert().values(debate_id=debate_id, user_id=9, side=None, body="아직 고민 중이에요"))
-        for broken in ({"body": ""}, {"side": "c"}, {"user_id": 42}):
+        for broken in ({"body": ""}, {"side": "e"}, {"user_id": 42}):
             with pytest.raises(sa.exc.IntegrityError):
                 db.execute(message.insert().values(**{"debate_id": debate_id, "user_id": 7, "side": "a", "body": "a"} | broken))
         first, second = (
@@ -255,14 +270,26 @@ def test_migration_builds_the_same_tables_as_the_models():
     built = {}
     for schema_source in ("migration", "model"):
         with sa.create_engine("sqlite://").begin() as db:
-            _prepare(db, schema_source)
+            _prepare(db, schema_source, extra_side_columns=False)
             built[schema_source] = _structure(db)
-    # SQLite에서는 TABLES_REVISION까지만 돌린다. 그 뒤 DESCRIPTION_REVISION이 설명 칼럼만 줄인다
-    # (PostgreSQL 전용이라 아래 SQL 문장 시험과 tests/test_main_migration_postgres.py에서 확인한다).
-    columns = built["migration"]["debate"]["columns"]
+    # SQLite에서는 TABLES_REVISION까지만 돌린다. 그 뒤 DESCRIPTION_REVISION이 설명 칼럼만 줄이고, SIDES_REVISION이
+    # 3·4번 선택지 칼럼 4개를 표 끝에 더하고 규칙을 넓힌다 (둘 다 PostgreSQL 전용이라 아래 SQL 문장 시험과
+    # tests/test_main_migration_postgres.py에서 확인한다). 그 두 변경을 적용한 모양이 모델과 같아야 한다.
+    migrated = built["migration"]
+    columns = migrated["debate"]["columns"]
     position = next(index for index, column in enumerate(columns) if column[0] == "description")
     assert columns[position][1] == "VARCHAR(200)"
     columns[position] = ("description", f"VARCHAR({DESCRIPTION_MAX})", *columns[position][2:])
+    assert not any(column[0] in EXTRA_SIDE_COLUMNS for column in columns)
+    added = [column for column in built["model"]["debate"]["columns"] if column[0] in EXTRA_SIDE_COLUMNS]
+    assert [column[0] for column in built["model"]["debate"]["columns"][-4:]] == list(EXTRA_SIDE_COLUMNS), "added at the end"
+    columns.extend(added)
+    migrated["debate"]["checks"] = sorted(migrated["debate"]["checks"] + [("ck_debate_extra_sides", EXTRA_SIDES_RULE)])
+    for table, name in (("debate_side", "ck_debate_side_side"), ("debate_message", "ck_debate_message_side")):
+        checks = dict(migrated[table]["checks"])
+        assert checks[name] == "side IN ('a', 'b')"
+        checks[name] = "side IN (" + ", ".join(f"'{value}'" for value in DEBATE_SIDES) + ")"
+        migrated[table]["checks"] = sorted(checks.items())
     assert built["migration"] == built["model"]
     assert set(built["model"]) == DEBATE_TABLES
     assert built["model"]["debate_work"]["foreign_keys"] == [
@@ -371,6 +398,64 @@ def test_description_migration_cuts_long_descriptions_before_narrowing_the_colum
     # 되돌리기는 칼럼만 넓힌다. 잘린 글은 되살릴 수 없어서 데이터는 건드리지 않는다.
     assert "ALTER TABLE debate ALTER COLUMN description TYPE VARCHAR(200)" in downgrade_sql
     assert "UPDATE" not in downgrade_sql and "DELETE" not in downgrade_sql
+
+
+def test_third_and_fourth_choices_follow_their_rules():
+    """선택지 2~4개 (2026-11-30): 3·4번은 비워 둘 수 있고, 4번은 3번이 있을 때만, 이름은 넷 다 다르며, 없는 선택지의
+    인원은 0이다. 진영 · 채팅 진영에는 c · d 도 들어간다 (그 주제에 있는 선택지인지는 서비스가 본다).
+    SQLite 는 TABLES_REVISION 까지만 만들어서 모델 표로 본다 (migration 은 아래 SQL 문장 시험과 PostgreSQL 리허설)."""
+    with sa.create_engine("sqlite://").begin() as db:
+        _prepare(db, "model")
+        two = _new_debate(db)
+        row = db.execute(sa.select(debate).where(debate.c.debate_id == two)).mappings().one()
+        assert tuple(row[name] for name in EXTRA_SIDE_COLUMNS) == (None, None, 0, 0)
+        three = _new_debate(db, side_c_label="카카시")
+        four = _new_debate(db, side_c_label="카카시", side_d_label="이타치")
+        for broken in (
+            {"side_d_label": "이타치"},                               # 3번 없이 4번
+            {"side_c_label": "나루토"},                               # 1번과 같은 이름
+            {"side_c_label": "카카시", "side_d_label": "사스케"},       # 2번과 같은 이름
+            {"side_c_label": "카카시", "side_d_label": "카카시"},       # 3번과 같은 이름
+            {"side_c_label": ""},
+            {"side_c_label": "카카시", "side_d_label": ""},
+            {"side_c_count": 1},                                     # 없는 3번에 인원
+            {"side_c_label": "카카시", "side_d_count": 1},             # 없는 4번에 인원
+            {"side_c_label": "카카시", "side_c_count": -1},
+        ):
+            with pytest.raises(sa.exc.IntegrityError):
+                _new_debate(db, **broken)
+        db.execute(side.insert().values(debate_id=three, user_id=7, side="c"))
+        db.execute(side.insert().values(debate_id=four, user_id=7, side="d"))
+        db.execute(message.insert().values(debate_id=four, user_id=8, side="c", body="카카시 쪽!"))
+        with pytest.raises(sa.exc.IntegrityError):
+            db.execute(side.insert().values(debate_id=four, user_id=8, side="e"))
+
+
+def test_sides_migration_only_adds_columns_and_widens_the_side_rules(monkeypatch):
+    upgrade_sql, downgrade_sql = _offline_sql(monkeypatch, SIDES_REVISION)
+    timeout = upgrade_sql.index("SET LOCAL lock_timeout = '5s'")
+    first_column = upgrade_sql.index("ALTER TABLE debate ADD COLUMN side_c_label VARCHAR(20)")
+    assert timeout < first_column
+    for column in ("side_d_label VARCHAR(20)", "side_c_count INTEGER DEFAULT '0' NOT NULL", "side_d_count INTEGER DEFAULT '0' NOT NULL"):
+        assert f"ALTER TABLE debate ADD COLUMN {column}" in upgrade_sql, column
+    # migration 의 규칙 문장은 모델과 같다 (migration 은 모델을 가져오지 않고 같은 문장을 따로 적는다).
+    assert f"ALTER TABLE debate ADD CONSTRAINT ck_debate_extra_sides CHECK ({EXTRA_SIDES_RULE})" in upgrade_sql
+    widened = "side IN (" + ", ".join(f"'{value}'" for value in DEBATE_SIDES) + ")"
+    assert widened == "side IN ('a', 'b', 'c', 'd')"
+    for table, name in (("debate_side", "ck_debate_side_side"), ("debate_message", "ck_debate_message_side")):
+        assert upgrade_sql.index(f"ALTER TABLE {table} DROP CONSTRAINT {name}") < upgrade_sql.index(
+            f"ALTER TABLE {table} ADD CONSTRAINT {name} CHECK ({widened})")
+    # 칼럼을 더하고 규칙을 넓히기만 한다. 이 revision 전 코드(선택지 2개)도 그대로 돈다.
+    for absent in ("CREATE TABLE", "DROP COLUMN", "ALTER COLUMN", "UPDATE", "DELETE"):
+        assert absent not in upgrade_sql, absent
+
+    lock = downgrade_sql.index("LOCK TABLE debate, debate_side, debate_message IN ACCESS EXCLUSIVE MODE")
+    guard = downgrade_sql.index("RAISE EXCEPTION 'Refusing to discard debate sides c and d'")
+    narrowed = downgrade_sql.index("ALTER TABLE debate_side ADD CONSTRAINT ck_debate_side_side CHECK (side IN ('a', 'b'))")
+    dropped = downgrade_sql.index("ALTER TABLE debate DROP COLUMN side_c_label")
+    assert lock < guard < narrowed < dropped
+    assert "ALTER TABLE debate_message ADD CONSTRAINT ck_debate_message_side CHECK (side IN ('a', 'b'))" in downgrade_sql
+    assert "DROP CONSTRAINT ck_debate_extra_sides" in downgrade_sql
 
 
 def test_debate_feature_is_off_by_default_with_the_meeting_rules():

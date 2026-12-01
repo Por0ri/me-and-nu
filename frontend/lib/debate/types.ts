@@ -6,9 +6,10 @@
 
 /** voting 투표 중 → open 진행 중 → closed 종료. 7일 안에 기준 표를 못 받은 주제(expired)는 바로 삭제돼 화면에 오지 않는다. */
 export type DebateStatus = "voting" | "open" | "closed" | "expired";
-export type DebateSideKey = "a" | "b";
-/** 종료된 방의 결과. a·b 이긴 쪽, draw 동률, none 참여자 없음 */
-export type DebateResult = "a" | "b" | "draw" | "none";
+/** 선택지는 2~4개 (2026-11-30). a·b 는 늘 있고 c·d 는 그 선택지가 있는 주제에만 있다. */
+export type DebateSideKey = "a" | "b" | "c" | "d";
+/** 종료된 방의 결과. a~d 인원이 가장 많은 쪽, draw 1등이 둘 이상, none 참여자 없음 */
+export type DebateResult = DebateSideKey | "draw" | "none";
 
 export type DebateWork = { entityId: number; name: string };
 
@@ -22,6 +23,9 @@ export type DebateSummary = {
   description: string | null;
   sideA: DebateSideSummary;
   sideB: DebateSideSummary;
+  /** 3·4번 선택지. 없는 주제(선택지 2~3개)면 null. 화면은 debateSides(format.ts)로 있는 것만 꺼내 쓴다 */
+  sideC?: DebateSideSummary | null;
+  sideD?: DebateSideSummary | null;
   works: DebateWork[];
   status: DebateStatus;
   voteCount: number;
@@ -71,8 +75,8 @@ export type DebateListQuery =
 export type CreateDebateInput = {
   title: string;
   description: string;
-  sideA: string;
-  sideB: string;
+  /** 선택지 이름 2~4개 (순서대로 sideA~sideD) */
+  sides: string[];
   workIds: number[];
 };
 
@@ -83,7 +87,7 @@ export type DebateMessagePage = { items: DebateMessage[]; nextCursor: string | n
 export type DebateStreamEvent =
   /** 새 채팅. messageCount는 이 채팅까지 센 방의 채팅 수 (놓친 채팅을 다시 보낼 때는 없음) */
   | { type: "chat"; message: DebateMessage; messageCount?: number }
-  | { type: "sides"; sideA: DebateSideSummary; sideB: DebateSideSummary; participantCount: number }
+  | { type: "sides"; sideA: DebateSideSummary; sideB: DebateSideSummary; sideC?: DebateSideSummary | null; sideD?: DebateSideSummary | null; participantCount: number }
   /** 방이 끝났다. 화면이 토론을 다시 불러와 결과를 보여준다. */
   | { type: "closed" }
   /** 연결이 끊긴 동안 놓친 채팅이 너무 많다. 채팅을 새로 불러온다. */

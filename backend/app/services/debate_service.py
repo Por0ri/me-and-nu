@@ -111,22 +111,54 @@ def _is_shown(debate: Debate, now: datetime) -> bool:
     return effective_status(debate, now) != "expired" and _is_kept(debate, now)
 
 
-def _percents(a: int, b: int) -> tuple[int | None, int | None]:
-    total = a + b
+_SIDE_COUNTS = {"a": "side_a_count", "b": "side_b_count", "c": "side_c_count", "d": "side_d_count"}
+
+
+def side_labels(debate: Debate) -> dict[str, str]:
+    """이 주제의 선택지 이름을 순서대로 (a·b 는 늘 있고 c·d 는 있을 때만, 2026-11-30부터 2~4개)."""
+    labels = {"a": debate.side_a_label, "b": debate.side_b_label, "c": debate.side_c_label, "d": debate.side_d_label}
+    return {side: label for side, label in labels.items() if label is not None}
+
+
+def add_side_count(debate: Debate, side: str, delta: int) -> None:
+    """그 진영 인원을 바꾼다 (주제 줄을 잠근 채 부른다)."""
+    column = _SIDE_COUNTS[side]
+    setattr(debate, column, getattr(debate, column) + delta)
+
+
+def _percents(counts: list[int]) -> list[int | None]:
+    """진영 비율(%). 다 더하면 100 이 되게 각자 내림한 뒤, 남은 1%씩을 버린 몫이 큰 쪽부터 준다 (같으면 앞 선택지).
+    선택지가 2개면 예전 계산(A 반올림, B = 100 - A)과 같은 숫자가 나온다. 아무도 고르지 않았으면 모두 None."""
+    total = sum(counts)
     if total == 0:
-        return None, None
-    percent_a = int(a * 100 / total + 0.5)
-    return percent_a, 100 - percent_a
+        return [None] * len(counts)
+    percents = [count * 100 // total for count in counts]
+    order = sorted(range(len(counts)), key=lambda index: (-(counts[index] * 100 % total), index))
+    for index in order[:100 - sum(percents)]:
+        percents[index] += 1
+    return percents
+
+
+def side_views(debate: Debate) -> dict[str, DebateSideView]:
+    """있는 선택지마다 이름 · 인원 · 비율."""
+    labels = side_labels(debate)
+    counts = [getattr(debate, _SIDE_COUNTS[side]) for side in labels]
+    return {
+        side: DebateSideView(label=label, count=count, percent=percent)
+        for (side, label), count, percent in zip(labels.items(), counts, _percents(counts))
+    }
 
 
 def _result(debate: Debate, status: str) -> str | None:
+    """끝난 방의 결과: 진영 인원이 가장 많은 쪽, 1등이 둘 이상이면 draw, 아무도 고르지 않았으면 none."""
     if status != "closed":
         return None
-    if debate.side_a_count + debate.side_b_count == 0:
+    counts = {side: getattr(debate, _SIDE_COUNTS[side]) for side in side_labels(debate)}
+    top = max(counts.values())
+    if top == 0:
         return "none"
-    if debate.side_a_count == debate.side_b_count:
-        return "draw"
-    return "a" if debate.side_a_count > debate.side_b_count else "b"
+    leaders = [side for side, count in counts.items() if count == top]
+    return leaders[0] if len(leaders) == 1 else "draw"
 
 
 async def _summaries(db: AsyncSession, user_id: int, debates: list[Debate], now: datetime) -> list[DebateSummary]:
@@ -165,14 +197,16 @@ async def _summaries(db: AsyncSession, user_id: int, debates: list[Debate], now:
     result = []
     for debate in debates:
         status = effective_status(debate, now)
-        percent_a, percent_b = _percents(debate.side_a_count, debate.side_b_count)
+        views = side_views(debate)
         result.append(DebateSummary(
             debate_id=debate.debate_id,
             topic_id=debate.topic_id,
             title=debate.title,
             description=debate.description,
-            side_a=DebateSideView(label=debate.side_a_label, count=debate.side_a_count, percent=percent_a),
-            side_b=DebateSideView(label=debate.side_b_label, count=debate.side_b_count, percent=percent_b),
+            side_a=views["a"],
+            side_b=views["b"],
+            side_c=views.get("c"),
+            side_d=views.get("d"),
             works=works[debate.debate_id],
             status=status,
             vote_count=debate.vote_count,
@@ -180,7 +214,7 @@ async def _summaries(db: AsyncSession, user_id: int, debates: list[Debate], now:
             voting_ends_at=_aware(debate.voting_ends_at),
             opened_at=_aware(debate.opened_at),
             closes_at=_aware(debate.closes_at),
-            participant_count=debate.side_a_count + debate.side_b_count,
+            participant_count=sum(view.count for view in views.values()),
             member_count=members.get(debate.debate_id, 0),
             joined=debate.debate_id in joined,
             joined_at=_aware(joined.get(debate.debate_id)),
@@ -253,7 +287,8 @@ async def get_tickets(db: AsyncSession, user_id: int) -> VoteTicketsResponse:
 async def create_debate(db: AsyncSession, user_id: int, payload: DebateCreateRequest) -> DebateSummary:
     now = utcnow()
     banned = [field for field, text in (("title", payload.title), ("description", payload.description),
-                                        ("sideA", payload.side_a), ("sideB", payload.side_b)) if text and has_banned(text)]
+                                        ("sideA", payload.side_a), ("sideB", payload.side_b),
+                                        ("sideC", payload.side_c), ("sideD", payload.side_d)) if text and has_banned(text)]
     if banned:
         raise ApiError(422, "DEBATE_BANNED_WORD", DEBATE_BANNED_WORD,
                        [{"field": field, "code": "BANNED_WORD", "message": DEBATE_BANNED_WORD} for field in banned])
@@ -280,6 +315,8 @@ async def create_debate(db: AsyncSession, user_id: int, payload: DebateCreateReq
         description=payload.description,
         side_a_label=payload.side_a,
         side_b_label=payload.side_b,
+        side_c_label=payload.side_c,
+        side_d_label=payload.side_d,
         status="voting",
         voting_ends_at=now + timedelta(minutes=settings.debate_voting_period_minutes),
         created_at=now,
@@ -433,6 +470,12 @@ def _contains(column, text: str):
     return column.ilike(f"%{escaped}%", escape="\\")
 
 
+def _matches_text(query: str):
+    """제목이나 선택지 이름(1~4번)에 검색어가 들어간 토론. 없는 3·4번(NULL)은 맞지 않는 것으로 친다."""
+    columns = (Debate.title, Debate.side_a_label, Debate.side_b_label, Debate.side_c_label, Debate.side_d_label)
+    return or_(*(_contains(column, query) for column in columns))
+
+
 async def list_debates(
     db: AsyncSession, user_id: int, *, status: str, sort: str, topic_id: int | None,
     entity_id: int | None, q: str | None, cursor: str | None, limit: int,
@@ -445,9 +488,7 @@ async def list_debates(
     if entity_id is not None:
         statement = statement.where(exists().where(DebateWork.debate_id == Debate.debate_id, DebateWork.entity_id == entity_id))
     if query:
-        statement = statement.where(or_(
-            _contains(Debate.title, query), _contains(Debate.side_a_label, query), _contains(Debate.side_b_label, query),
-        ))
+        statement = statement.where(_matches_text(query))
     context = {"v": 1, "resource": "debates", "status": status, "sort": sort,
                "topicId": topic_id, "entityId": entity_id, "q": query.lower()}
     keyset = None
@@ -518,7 +559,7 @@ async def search(
     works = await catalog_repo.search_works(db, topic_id, query=query, after_id=None, limit=5)
     work_ids = [work.entity_id for work in works]
     linked = exists().where(DebateWork.debate_id == Debate.debate_id, DebateWork.entity_id.in_(work_ids)) if work_ids else None
-    text = or_(_contains(Debate.title, query), _contains(Debate.side_a_label, query), _contains(Debate.side_b_label, query))
+    text = _matches_text(query)
     rows = list((await db.execute(
         select(Debate).where(Debate.topic_id == topic_id, _shown(now), or_(text, linked) if linked is not None else text)
         .order_by(Debate.created_at.desc(), Debate.debate_id.desc()).limit(SEARCH_LIMIT)

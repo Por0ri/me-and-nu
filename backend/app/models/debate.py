@@ -29,7 +29,8 @@ _ID = BigInteger().with_variant(Integer(), "sqlite")
 _JSON = JSONB().with_variant(JSON(), "sqlite")
 
 DEBATE_STATUSES = ("voting", "open", "closed", "expired")
-DEBATE_SIDES = ("a", "b")
+# 선택지는 2~4개 (2026-11-30 디자인, 전에는 2개 고정). a·b 는 늘 있고 c·d 는 있을 때만, d 는 c 가 있을 때만 있다.
+DEBATE_SIDES = ("a", "b", "c", "d")
 
 TITLE_MAX = 60
 # 카드의 더보기를 없애면서 100자로 줄였다 (2026-11-25 결정, 카드에는 3줄까지 보이고 넘으면 '…'). 200자였던 칼럼과 그보다 긴 옛 설명은
@@ -49,6 +50,19 @@ def _one_of(column: str, values: tuple[str, ...]) -> str:
     return f"{column} IN ({', '.join(repr(value) for value in values)})"
 
 
+# 3·4번 선택지 규칙 (2026-11-30). 이름은 비어 있지 않고 넷 다 서로 다르며, 4번은 3번이 있을 때만 있다.
+# 없는 선택지의 진영 인원은 0이다. NULL 과의 비교는 '모름'이 되고 CHECK 는 '모름'을 통과시키므로,
+# 칼럼마다 IS NULL 을 먼저 따져서 모든 경우가 참 · 거짓으로 끝나게 한다.
+EXTRA_SIDES_RULE = (
+    "side_c_count >= 0 AND side_d_count >= 0"
+    " AND (side_c_label IS NOT NULL OR (side_d_label IS NULL AND side_c_count = 0))"
+    " AND (side_d_label IS NOT NULL OR side_d_count = 0)"
+    " AND (side_c_label IS NULL OR (side_c_label <> '' AND side_c_label <> side_a_label AND side_c_label <> side_b_label))"
+    " AND (side_d_label IS NULL OR (side_d_label <> '' AND side_d_label <> side_a_label AND side_d_label <> side_b_label"
+    " AND side_d_label <> side_c_label))"
+)
+
+
 class Debate(Base):
     """주제 후보부터 지난 토론방까지 한 줄로 관리한다."""
 
@@ -66,7 +80,7 @@ class Debate(Base):
     title: Mapped[str] = mapped_column(String(TITLE_MAX), nullable=False)
     # 간단한 설명 (선택). 카드에 전부 보인다.
     description: Mapped[str | None] = mapped_column(String(DESCRIPTION_MAX))
-    # 'A vs B'의 양쪽 이름. 예: 나루토 / 사스케, 된다 / 못 된다
+    # 1·2번 선택지 이름 (늘 있다). 예: 나루토 / 사스케, 된다 / 못 된다. 3·4번은 표 끝의 side_c · side_d 칼럼
     side_a_label: Mapped[str] = mapped_column(String(SIDE_LABEL_MAX), nullable=False)
     side_b_label: Mapped[str] = mapped_column(String(SIDE_LABEL_MAX), nullable=False)
     status: Mapped[str] = mapped_column(
@@ -87,6 +101,12 @@ class Debate(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
     )
+    # 3·4번 선택지 이름과 진영 인원 (2026-11-30, 선택지 2~4개). 이름이 비어 있으면 그 선택지가 없는 주제다.
+    # 2026-11-30 revision 이 표 끝에 더한 칼럼이라 여기서도 맨 끝에 둔다 (실제 DB 칼럼 순서와 같게).
+    side_c_label: Mapped[str | None] = mapped_column(String(SIDE_LABEL_MAX))
+    side_d_label: Mapped[str | None] = mapped_column(String(SIDE_LABEL_MAX))
+    side_c_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    side_d_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
 
     __table_args__ = (
         # debate_work가 (주제, 분야)를 함께 가리켜 다른 분야 작품이 붙지 않게 한다.
@@ -100,6 +120,7 @@ class Debate(Base):
             "title <> '' AND side_a_label <> '' AND side_b_label <> '' AND side_a_label <> side_b_label",
             name="ck_debate_text",
         ),
+        CheckConstraint(EXTRA_SIDES_RULE, name="ck_debate_extra_sides"),
         # 열린 적 없는 주제(voting, expired)에는 방 시각이 없고, 열린 방(open, closed)에는 반드시 있다.
         # closes_at IS NOT NULL을 따로 적는다. NULL과의 비교는 '모름'이 되고 CHECK는 '모름'을 통과시킨다.
         CheckConstraint(
@@ -257,7 +278,7 @@ class DebateMessage(Base):
     )
 
     __table_args__ = (
-        # NULL(진영 없음)은 CHECK를 통과한다. 값이 있으면 a·b만 된다.
+        # NULL(진영 없음)은 CHECK를 통과한다. 값이 있으면 a~d만 된다 (그 주제에 있는 선택지인지는 서비스가 본다).
         CheckConstraint(_one_of("side", DEBATE_SIDES), name="ck_debate_message_side"),
         CheckConstraint("body <> ''", name="ck_debate_message_body"),
         Index("idx_debate_message_debate_message", "debate_id", "message_id"),

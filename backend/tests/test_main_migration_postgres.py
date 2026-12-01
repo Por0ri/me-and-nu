@@ -27,8 +27,9 @@ from app.db.migration_policy import SERVICE_SCHEMA_REVISION
 
 
 BASE_REVISION = "b7d4e2a9c601"
-EXPECTED_TARGET = "7f843b19debf"
+EXPECTED_TARGET = "c3f7a9e1d264"
 Q3_RANKING_REVISION = "4dba45de1ad1"
+DESCRIPTION_REVISION = "7f843b19debf"
 BACKEND = Path(__file__).resolve().parents[1]
 DEBATE_TABLES = {
     "debate", "debate_work", "debate_vote", "debate_vote_ticket", "debate_side",
@@ -36,6 +37,7 @@ DEBATE_TABLES = {
 }
 # 4dba45de1ad1 (onboarding Q3 ranking) adds one more, empty table after the debate tables.
 # 7f843b19debf (debate description 100) adds no table; it only narrows debate.description.
+# c3f7a9e1d264 (debate choices 2~4) adds no table; it adds the third and fourth choice columns to debate.
 Q3_RANKING_TABLES = {"tap_consumption_type"}
 NEW_TABLES = DEBATE_TABLES | Q3_RANKING_TABLES
 SEEDED_TABLES = {
@@ -308,6 +310,69 @@ def test_debate_description_upgrade_cuts_old_long_descriptions_and_downgrade_onl
         assert dict(db.execute(rows).all()) == cut, "Downgrade only widens the column; cut text cannot come back"
         command.upgrade(pg.config, SERVICE_SCHEMA_REVISION)
         assert dict(db.execute(rows).all()) == cut, "Running the upgrade again changes nothing"
+
+
+def test_debate_four_sides_upgrade_keeps_two_side_topics_and_downgrade_refuses_extra_sides(migration_pg):
+    """2026-11-30: a topic takes 2~4 choices. The upgrade only adds the third and fourth choice columns at the end
+    of debate and widens the side checks, so topics saved before keep every value. The downgrade refuses while any
+    topic has a third choice, and goes back cleanly once none is left."""
+    pg = migration_pg
+    columns = text("SELECT column_name FROM information_schema.columns WHERE table_schema=:schema AND table_name='debate'")
+    extra = {"side_c_label", "side_d_label", "side_c_count", "side_d_count"}
+    old_row = text("SELECT debate_id,title,side_a_label,side_b_label,status,vote_count,side_a_count,side_b_count "
+                   "FROM debate WHERE debate_id=3001")
+    four = text("""
+        INSERT INTO debate(debate_id,topic_id,author_user_id,title,side_a_label,side_b_label,side_c_label,side_d_label,voting_ends_at)
+        VALUES (:debate_id,501,701,'네 갈래 토론','합성 A','합성 B',:c,:d,:ends)
+    """)
+
+    def refused(statement, params, constraint):
+        with pytest.raises(IntegrityError) as rejection:
+            with db.begin_nested():
+                db.execute(statement, params)
+        assert rejection.value.orig.diag.constraint_name == constraint
+
+    with pg.engine.begin() as db:
+        pg.config.attributes["connection"] = db
+        command.upgrade(pg.config, DESCRIPTION_REVISION)
+        db.execute(text("""
+            INSERT INTO debate(debate_id,topic_id,author_user_id,title,side_a_label,side_b_label,voting_ends_at,
+                status,opened_at,closes_at,vote_count,side_a_count,side_b_count)
+            VALUES (3001,501,701,'두 갈래 토론','합성 A','합성 B',:ends,'open',:ends,:ends + INTERVAL '48 hours',10,2,1)
+        """), {"ends": STAMP})
+        db.execute(text("INSERT INTO debate_side(debate_id,user_id,side) VALUES (3001,701,'a')"))
+        refused(text("INSERT INTO debate_side(debate_id,user_id,side) VALUES (3001,702,'c')"), {}, "ck_debate_side_side")
+        before = db.execute(old_row).one()
+
+        command.upgrade(pg.config, SERVICE_SCHEMA_REVISION)
+        assert db.scalar(text("SELECT version_num FROM alembic_version")) == SERVICE_SCHEMA_REVISION
+        assert extra <= set(db.scalars(columns, {"schema": pg.schema}))
+        assert db.execute(old_row).one() == before, "A two-choice topic keeps every value"
+        assert db.execute(text("SELECT side_c_label,side_d_label,side_c_count,side_d_count FROM debate WHERE debate_id=3001")).one() == (None, None, 0, 0)
+        db.execute(four, {"debate_id": 3002, "c": "합성 C", "d": "합성 D", "ends": STAMP})
+        db.execute(text("INSERT INTO debate_side(debate_id,user_id,side) VALUES (3002,701,'d')"))
+        db.execute(text("INSERT INTO debate_message(debate_id,user_id,side,body) VALUES (3002,702,'c','합성 채팅')"))
+        # 4번만 있거나, 이름이 겹치거나, 없는 선택지에 인원이 있거나, a~d 밖의 진영은 DB 가 받지 않는다.
+        refused(four, {"debate_id": 3003, "c": None, "d": "합성 D", "ends": STAMP}, "ck_debate_extra_sides")
+        refused(four, {"debate_id": 3003, "c": "합성 A", "d": None, "ends": STAMP}, "ck_debate_extra_sides")
+        refused(four, {"debate_id": 3003, "c": "합성 C", "d": "합성 C", "ends": STAMP}, "ck_debate_extra_sides")
+        refused(text("UPDATE debate SET side_c_count=1 WHERE debate_id=3001"), {}, "ck_debate_extra_sides")
+        refused(text("INSERT INTO debate_side(debate_id,user_id,side) VALUES (3002,702,'e')"), {}, "ck_debate_side_side")
+
+        with pytest.raises(Exception, match="Refusing to discard debate sides c and d"):
+            with db.begin_nested():
+                command.downgrade(pg.config, DESCRIPTION_REVISION)
+        assert db.scalar(text("SELECT version_num FROM alembic_version")) == SERVICE_SCHEMA_REVISION
+        assert db.scalar(text("SELECT side_d_label FROM debate WHERE debate_id=3002")) == "합성 D"
+
+        db.execute(text("DELETE FROM debate WHERE debate_id=3002"))
+        command.downgrade(pg.config, DESCRIPTION_REVISION)
+        assert db.scalar(text("SELECT version_num FROM alembic_version")) == DESCRIPTION_REVISION
+        assert not extra & set(db.scalars(columns, {"schema": pg.schema}))
+        assert db.execute(old_row).one() == before
+        refused(text("INSERT INTO debate_side(debate_id,user_id,side) VALUES (3001,702,'c')"), {}, "ck_debate_side_side")
+        command.upgrade(pg.config, SERVICE_SCHEMA_REVISION)
+        assert db.execute(old_row).one() == before, "Running the upgrade again changes nothing"
 
 
 @pytest.mark.parametrize("value", [

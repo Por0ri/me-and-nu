@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 
 from app.api.v1.debates.router import DebateStreamResponse, _resume_point
 from app.core.config import settings
-from app.models import DebateMessage, DebateSide, UserAccount
+from app.models import Debate, DebateMessage, DebateSide, UserAccount
 from app.schemas.debate import DebateMessageView
 from app.services import debate_hub, debate_service
 from app.services import debate_room_service as room
@@ -295,7 +295,9 @@ def test_side_is_separate_from_chat_and_can_change(debate_api):
         rows = session.execute(select(DebateSide.side, func.count()).where(DebateSide.debate_id == debate_id).group_by(DebateSide.side)).all()
     assert dict(rows) == {"b": 2}
 
-    assert side(first, debate_id, "c").status_code == 422
+    missing = side(first, debate_id, "c")  # 선택지가 2개인 주제에는 3번이 없다
+    assert missing.status_code == 422 and missing.json()["fields"][0]["field"] == "side", missing.json()
+    assert side(first, debate_id, "e").status_code == 422
     no_csrf = first.client.put(f"/api/v1/debates/{debate_id}/side", json={"side": "a"})
     assert no_csrf.status_code == 403 and no_csrf.json()["code"] == "CSRF_INVALID"
     voting = create(debate_api.member(), title="투표 중인 주제").json()["debateId"]
@@ -305,6 +307,56 @@ def test_side_is_separate_from_chat_and_can_change(debate_api):
     closed = side(first, debate_id, "a")
     assert closed.status_code == 409 and closed.json()["code"] == "DEBATE_NOT_OPEN"
     assert call(author, "GET", f"/debates/{debate_id}").json()["result"] == "b"
+
+
+def test_rooms_with_four_choices_count_every_side_and_pick_the_winner(debate_api, fast_stream):
+    """선택지 4개 주제 (2026-11-30): c · d 진영도 고르고 바꾸고 취소하며, 비율은 넷을 더해 100 이다.
+    sides 이벤트에도 3·4번이 실리고, 끝난 방의 결과는 인원이 가장 많은 쪽 (1등이 둘 이상이면 무승부)."""
+    author = debate_api.member()
+    debate_id = create(author, sideC="카카시", sideD="이타치").json()["debateId"]
+    voters = [debate_api.member() for _ in range(2)]
+    for member in (author, *voters):
+        assert call(member, "PUT", f"/debates/{debate_id}/vote").status_code == 200
+    for member in (author, *voters):
+        assert join(member, debate_id).status_code == 200
+    first, second = voters
+    thread, result = open_stream(debate_api, second, debate_id, params={"after": 0})
+    chosen = side(author, debate_id, "c").json()
+    assert (chosen["mySide"], chosen["participantCount"], chosen["sideC"], chosen["sideD"]) == (
+        "c", 1, {"label": "카카시", "count": 1, "percent": 100}, {"label": "이타치", "count": 0, "percent": 0},
+    )
+    side(first, debate_id, "d")
+    spread = side(second, debate_id, "a").json()
+    assert [spread[key]["percent"] for key in ("sideA", "sideB", "sideC", "sideD")] == [34, 0, 33, 33]
+    response = finish(thread, result)
+    last = [data for kind, _, data in events(response.text) if kind == "sides"][-1]
+    assert last == {"sideA": {"label": "나루토", "count": 1, "percent": 34}, "sideB": {"label": "사스케", "count": 0, "percent": 0},
+                    "sideC": {"label": "카카시", "count": 1, "percent": 33}, "sideD": {"label": "이타치", "count": 1, "percent": 33},
+                    "participantCount": 3}
+
+    moved = side(second, debate_id, "d").json()  # a → d 로 바꾸면 a 는 빠지고 d 가 는다
+    assert [moved[key]["count"] for key in ("sideA", "sideB", "sideC", "sideD")] == [0, 0, 1, 2]
+    cancelled = call(author, "DELETE", f"/debates/{debate_id}/side").json()
+    assert (cancelled["mySide"], cancelled["sideC"]["count"], cancelled["participantCount"]) == (None, 0, 2)
+    with Session(debate_api.engine) as session:
+        assert session.get(Debate, debate_id).side_d_count == 2
+    debate_api.clock.now = START + timedelta(hours=48)
+    assert call(author, "GET", f"/debates/{debate_id}").json()["result"] == "d"
+
+
+def test_a_three_choice_room_with_a_tie_at_the_top_ends_in_a_draw(debate_api):
+    author = debate_api.member()
+    debate_id = create(author, sideC="카카시").json()["debateId"]
+    voters = [debate_api.member() for _ in range(2)]
+    for member in (author, *voters):
+        assert call(member, "PUT", f"/debates/{debate_id}/vote").status_code == 200
+    for member in (author, *voters):
+        assert join(member, debate_id).status_code == 200
+    assert side(author, debate_id, "c").json()["sideC"]["count"] == 1
+    assert side(voters[0], debate_id, "b").status_code == 200
+    assert side(voters[1], debate_id, "d").status_code == 422  # 3개짜리 주제에는 4번이 없다
+    debate_api.clock.now = START + timedelta(hours=48)
+    assert call(author, "GET", f"/debates/{debate_id}").json()["result"] == "draw"
 
 
 def test_side_can_be_cancelled_and_counts_drop(debate_api):
@@ -448,7 +500,8 @@ def test_stream_sends_chat_and_sides_to_everyone_in_the_room(debate_api, fast_st
     assert events(response.text) == [
         ("chat", str(other["messageId"]), {**other, "isMine": False, "messageCount": 1}),
         ("sides", None, {"sideA": {"label": "나루토", "count": 1, "percent": 100},
-                         "sideB": {"label": "사스케", "count": 0, "percent": 0}, "participantCount": 1}),
+                         "sideB": {"label": "사스케", "count": 0, "percent": 0},
+                         "sideC": None, "sideD": None, "participantCount": 1}),
         ("chat", str(mine["messageId"]), {**mine, "isMine": True, "messageCount": 2}),
     ]
     assert "userId" not in response.text  # 다른 회원 번호는 보내지 않는다
@@ -562,7 +615,8 @@ def test_leaving_drops_the_member_and_side_and_rejoining_starts_fresh(debate_api
     # 진영이 취소되면 방에 있는 사람들에게 새 비율이 간다.
     response = finish(thread, result)
     assert ("sides", None, {"sideA": {"label": "나루토", "count": 0, "percent": None},
-                            "sideB": {"label": "사스케", "count": 0, "percent": None}, "participantCount": 0}) in events(response.text)
+                            "sideB": {"label": "사스케", "count": 0, "percent": None},
+                            "sideC": None, "sideD": None, "participantCount": 0}) in events(response.text)
 
     # 다시 참여하면 그때부터 새로 시작한다 (나가기 전 채팅은 안 보인다). 참여한 시각도 새로 적는다.
     debate_api.clock.now = START + timedelta(minutes=5)

@@ -231,6 +231,72 @@ def test_side_labels_take_up_to_8_characters(debate_api):
     assert (response.json()["sideA"]["label"], response.json()["sideB"]["label"]) == ("가" * 8, "우즈마키 나루토")
 
 
+def test_topics_take_two_to_four_choices(debate_api):
+    """선택지는 2~4개 (2026-11-30 디자인, 전에는 2개 고정): 3·4번은 비워 둘 수 있고(공백만 있어도 없는 것),
+    4번은 3번이 있을 때만, 이름은 넷 다 달라야 한다 (대소문자만 다른 것도 같은 이름). 3·4번도 8자까지."""
+    two = create(debate_api.member()).json()
+    assert (two["sideC"], two["sideD"]) == (None, None)
+    response = create(debate_api.member(), sideC="  카카시  ", sideD="우치하  이타치")
+    assert response.status_code == 201, response.json()
+    four = response.json()
+    assert [four[key]["label"] for key in ("sideA", "sideB", "sideC", "sideD")] == ["나루토", "사스케", "카카시", "우치하 이타치"]
+    assert four["sideD"] == {"label": "우치하 이타치", "count": 0, "percent": None}
+    three = create(debate_api.member(), sideC="카카시", sideD="   ").json()
+    assert (three["sideC"]["label"], three["sideD"]) == ("카카시", None)
+
+    other = debate_api.member()
+    for extra, field in (
+        ({"sideD": "이타치"}, None),                       # 3번 없이 4번
+        ({"sideC": "나루토"}, None),                       # 1번과 같은 이름
+        ({"sideC": "카카시", "sideD": "카카시"}, None),     # 3번과 4번이 같은 이름
+        ({"sideA": "naruto", "sideC": "NARUTO"}, None),   # 대소문자만 다른 이름
+        ({"sideC": "가" * 9}, "sideC"),
+        ({"sideE": "다섯째"}, None),                        # 5번째는 없다
+    ):
+        response = create(other, **extra)
+        assert response.status_code == 422, extra
+        assert response.json()["code"] == "VALIDATION_ERROR"
+        if field:
+            assert any(item["field"] == field for item in response.json()["fields"]), response.json()
+    # 3·4번 이름으로도 찾는다
+    found = call(other, "GET", "/debates/search", params={"topicId": 1, "q": "이타치"}).json()
+    assert [item["debateId"] for item in found["debates"]] == [four["debateId"]]
+    listed = call(other, "GET", "/debates", params={"status": "voting", "topicId": 1, "q": "카카시"}).json()
+    assert {item["debateId"] for item in listed["items"]} == {four["debateId"], three["debateId"]}
+
+
+def test_percents_add_up_to_100_and_two_choices_keep_the_old_numbers():
+    """비율은 다 더해 100 (각자 내림 → 남은 1%씩을 버린 몫이 큰 쪽부터, 같으면 앞 선택지).
+    선택지가 2개면 예전 계산(A 반올림, B = 100 - A)과 숫자가 같다."""
+    percents = debate_service._percents
+    for a, b in itertools.product(range(40), repeat=2):
+        if a + b:
+            old = int(a * 100 / (a + b) + 0.5)
+            assert percents([a, b]) == [old, 100 - old], (a, b)
+    for counts in itertools.product(range(6), repeat=4):
+        if sum(counts):
+            assert sum(percents(list(counts))) == 100, counts
+    assert percents([1, 0, 1, 1]) == [34, 0, 33, 33]
+    assert percents([1, 1, 1]) == [34, 33, 33]
+    assert percents([0, 0, 0]) == [None, None, None]
+
+
+def test_result_is_the_side_with_the_most_people_or_a_draw():
+    """끝난 방의 결과 (2026-11-30, 선택지 2~4개): 진영 인원이 가장 많은 쪽, 1등이 둘 이상이면 draw, 아무도 없으면 none."""
+    def debate(*counts):
+        values = {}
+        for index, side in enumerate("abcd"):
+            present = index < len(counts)
+            values[f"side_{side}_label"] = f"선택지 {side}" if present else None
+            values[f"side_{side}_count"] = counts[index] if present else 0
+        return SimpleNamespace(**values)
+
+    result = debate_service._result
+    assert [result(debate(*counts), "closed") for counts in ((3, 1), (1, 3, 2), (1, 1, 3, 2), (0, 1, 1, 2))] == ["a", "b", "c", "d"]
+    assert [result(debate(*counts), "closed") for counts in ((2, 2), (2, 0, 2), (1, 3, 3, 0), (0, 0, 0, 0))] == ["draw", "draw", "draw", "none"]
+    assert result(debate(3, 1), "open") is None
+
+
 def test_descriptions_keep_every_line_break(debate_api):
     """설명의 줄바꿈은 막지 않고 그대로 저장한다. 카드에는 3줄까지만 보이고 넘으면 '…'로 줄인다 (2026-11-25, 화면 CSS)."""
     description = "가" + "\n" * 98 + "나"
@@ -251,7 +317,8 @@ def test_topics_with_banned_words_are_turned_away(debate_api):
     """제목 · 설명 · 선택지에 욕설 · 선정적인 말이 있으면 올리지 않는다 (2026-11-25 사용자 결정, app/core/profanity)."""
     member = debate_api.member()
     for extra, field in (({"title": "씨발 누가 이김?"}, "title"), ({"description": "개새끼들 싸움"}, "description"),
-                         ({"side_a": "야동왕"}, "sideA"), ({"side_b": "섹스"}, "sideB")):
+                         ({"side_a": "야동왕"}, "sideA"), ({"side_b": "섹스"}, "sideB"),
+                         ({"sideC": "섹스"}, "sideC"), ({"sideC": "카카시", "sideD": "야동왕"}, "sideD")):
         response = create(member, **extra)
         assert response.status_code == 422, response.json()
         body = response.json()

@@ -10,8 +10,9 @@ from app.schemas.common import CamelModel
 
 CatalogId = Annotated[int, Field(strict=True, gt=0, le=9223372036854775807)]
 DebateStatus = Literal["voting", "open", "closed", "expired"]
-DebateSideKey = Literal["a", "b"]
-DebateResult = Literal["a", "b", "draw", "none"]
+# 선택지는 2~4개 (2026-11-30). a·b 는 늘 있고 c·d 는 그 선택지가 있는 주제에만 있다.
+DebateSideKey = Literal["a", "b", "c", "d"]
+DebateResult = Literal["a", "b", "c", "d", "draw", "none"]
 
 
 class DebateCreateRequest(CamelModel):
@@ -20,14 +21,24 @@ class DebateCreateRequest(CamelModel):
     topic_id: CatalogId
     title: str = Field(min_length=1, max_length=TITLE_MAX)
     description: str | None = Field(default=None, max_length=DESCRIPTION_MAX)
-    side_a: str = Field(min_length=1, max_length=SIDE_LABEL_INPUT_MAX, description="A 선택지 이름 (예: 나루토)")
-    side_b: str = Field(min_length=1, max_length=SIDE_LABEL_INPUT_MAX, description="B 선택지 이름 (예: 사스케)")
+    side_a: str = Field(min_length=1, max_length=SIDE_LABEL_INPUT_MAX, description="1번 선택지 이름 (예: 나루토)")
+    side_b: str = Field(min_length=1, max_length=SIDE_LABEL_INPUT_MAX, description="2번 선택지 이름 (예: 사스케)")
+    side_c: str | None = Field(default=None, max_length=SIDE_LABEL_INPUT_MAX, description="3번 선택지 이름 (선택, 2026-11-30부터 선택지 2~4개)")
+    side_d: str | None = Field(default=None, max_length=SIDE_LABEL_INPUT_MAX, description="4번 선택지 이름 (선택, 3번이 있을 때만)")
     work_ids: list[CatalogId] = Field(min_length=1, max_length=WORKS_MAX, description="관련 작품 1~2개 (필수)")
 
     @field_validator("title", "side_a", "side_b", mode="before")
     @classmethod
     def trim(cls, value: object) -> object:
         return " ".join(value.split()) if isinstance(value, str) else value
+
+    @field_validator("side_c", "side_d", mode="before")
+    @classmethod
+    def trim_extra_side(cls, value: object) -> object:
+        # 3·4번은 비워 두면 (공백만 있어도) 그 선택지가 없는 것으로 본다.
+        if isinstance(value, str):
+            return " ".join(value.split()) or None
+        return value
 
     @field_validator("description", mode="before")
     @classmethod
@@ -46,9 +57,16 @@ class DebateCreateRequest(CamelModel):
 
     @model_validator(mode="after")
     def different_sides(self) -> "DebateCreateRequest":
-        if self.side_a.casefold() == self.side_b.casefold():
-            raise ValueError("양쪽 선택지 이름이 달라야 합니다.")
+        if self.side_d is not None and self.side_c is None:
+            raise ValueError("4번 선택지는 3번 선택지를 적은 뒤에 적을 수 있습니다.")
+        labels = [label.casefold() for label in self.sides()]
+        if len(labels) != len(set(labels)):
+            raise ValueError("선택지 이름은 모두 달라야 합니다.")
         return self
+
+    def sides(self) -> list[str]:
+        """적은 선택지 이름을 순서대로 (2~4개)."""
+        return [label for label in (self.side_a, self.side_b, self.side_c, self.side_d) if label is not None]
 
 
 class DebateSideView(CamelModel):
@@ -69,6 +87,8 @@ class DebateSummary(CamelModel):
     description: str | None
     side_a: DebateSideView
     side_b: DebateSideView
+    side_c: DebateSideView | None = Field(None, description="3번 선택지. 선택지가 2개인 주제면 null")
+    side_d: DebateSideView | None = Field(None, description="4번 선택지. 선택지가 3개 이하인 주제면 null")
     works: list[DebateWorkView]
     status: DebateStatus = Field(description="저장된 상태와 지금 시각으로 계산한 상태")
     vote_count: int
@@ -81,7 +101,7 @@ class DebateSummary(CamelModel):
     joined: bool = Field(description="내가 이 토론방에 참여 중인지")
     joined_at: datetime | None = Field(description="내가 이 토론방에 참여한 시각. 참여 중이 아니면 null ('참여 중인 방'을 최근에 참여한 순서로 보여 줄 때 쓴다)")
     message_count: int
-    result: DebateResult | None = Field(description="종료된 방만: a·b 이긴 쪽, draw 동률, none 참여자 없음")
+    result: DebateResult | None = Field(description="종료된 방만: a~d 가장 많은 쪽, draw 1등이 둘 이상, none 참여자 없음")
     my_vote: bool
     my_side: DebateSideKey | None
     is_mine: bool
