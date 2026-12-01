@@ -1,5 +1,7 @@
-"""베타 추천 규칙 (11/16 · 11/17 결정): 여러 작품 글의 기준 작품 · 무게, 팬 추천 거르기, 곁들임 · 다른 작품 자리,
-같은 소재 하루 하나, 고른 작품 밖 칩 맞춤 취향, 이유 문구"""
+"""베타 추천 규칙 (11/16 · 11/17 결정, 11/30 베타 피드백): 여러 작품 글의 기준 작품 · 무게, 팬 추천 거르기, 곁들임 · 다른 작품 자리,
+같은 소재 하루 하나, 고른 작품 밖 취향 (닮은 정도 + 칩), 고른 작품 글은 작품 자체 글 먼저 · 연결 글 묶음 번갈아, 이유 문구"""
+import itertools
+import math
 import unittest
 from datetime import date
 from types import SimpleNamespace
@@ -78,25 +80,72 @@ class FeedTests(unittest.TestCase):
         self.assertTrue(np.allclose(v1.work_parts(state, {"pos": np.array([1, -1, 0])}, np.arange(3), v1.Config()), [0.2, 0.0, 1.0]))
 
 
-class TasteTests(unittest.TestCase):
-    def test_other_works_follow_chip_fit_with_a_small_popularity_tie_break(self):
-        ctx = {**CTX, "series": {}, "series_items": {}, "cw_rows": np.array([0, 1, 2, 3]),
-               "feature_col": {"g:Horror": 0, "t:Gore": 1}, "pop_norm": np.array([0.1, 0.9, 1.0, 0.5]),
-               "X": np.array([[1.0, 0.9], [1.0, 0.2], [0.0, 0.0], [1.0, 0.5]])}
-        history = ar.History(np.array([0]), np.array([1]), np.array([ar.STATUS["completed"]], dtype=np.int8),
-                             np.zeros(1, dtype=np.int8), np.zeros(1, dtype=np.int8))
-        state = v1.UserState(history, ["Horror"], ["Gore"], {}, 0, 4, 1)
+def taste_ctx(rec=None, series=None):
+    # 작품 줄 0 ~ 4 = me;nu 101 · 102 · 103 · 104 · 105 (AniList 번호 1 ~ 5). 특징 = 호러 · 고어 · 힐링
+    #   0 고른 작품 (호러 · 힐링) · 1 칩 (호러 · 고어) 만 맞음 · 2 힐링만 (특징이 닮음) · 3 특징 없음 (AniList 추천으로만 이어짐) · 4 칩 + 인기
+    X = np.array([[1.0, 0.0, 1.0], [1.0, 1.0, 0.0], [0.0, 0.0, 1.0], [0.0, 0.0, 0.0], [1.0, 0.9, 0.0]])
+    series = series or {}
+    items = {}
+    for a, s in series.items():
+        items.setdefault(s, []).append(a)
+    return {"rep_of": {101: 1, 102: 2, 103: 3, 104: 4, 105: 5}, "row": {1: 0, 2: 1, 3: 2, 4: 3, 5: 4},
+            "work_of": {1: 101, 2: 102, 3: 103, 4: 104, 5: 105}, "cw_rows": np.arange(5), "cw_pos": np.arange(5),
+            "works": CTX["works"], "series": series, "series_items": items, "X": X, "vnorm": np.linalg.norm(X, axis=1),
+            "feature_col": {"g:Horror": 0, "t:Gore": 1, "t:Iyashikei": 2}, "pop_norm": np.array([0.1, 1.0, 0.0, 0.0, 0.9]),
+            "rec": rec if rec is not None else {0: (np.array([3]), np.array([math.log1p(10)])),
+                                                3: (np.array([0]), np.array([math.log1p(10)]))}}
 
+
+def picked_state(anilist_ids, genres=("Horror",), themes=("Gore",)):
+    n = len(anilist_ids)
+    history = ar.History(np.zeros(n, dtype=np.int64), np.array(anilist_ids), np.full(n, ar.STATUS["completed"], dtype=np.int8),
+                         np.zeros(n, dtype=np.int8), np.zeros(n, dtype=np.int8))
+    return v1.UserState(history, list(genres), list(themes), {}, 0, 5, 1)
+
+
+class TasteTests(unittest.TestCase):
+    def affinity(self, ctx, state):
         def old_rank(state, ctx, cfg):
-            state.work_aff = np.array([1.0, 0.0, 0.9, 0.0], dtype=np.float32)   # 예전 v0.5: 인기작 (자리 2) 이 높음
+            state.work_aff = np.array([1.0, 0.9, 0.0, 0.0, 1.0], dtype=np.float32)   # 예전 v0.5: 인기작이 높음
         with patch.object(service.v1, "refresh_work_affinity", old_rank):
             service.work_affinity(state, ctx, v1.Config())
-        fit = np.array([0.95, 0.6, 0.0, 0.75]) / 0.95
-        expected = (fit + 0.3 * ctx["pop_norm"]) / 1.3
+
+    def test_other_works_mix_how_close_they_are_to_the_picked_work_with_chip_fit(self):   # 11/30 베타 피드백
+        ctx, state = taste_ctx(), picked_state([1])
+        self.affinity(ctx, state)
+        cos = np.array([0.0, 0.5, 2 ** -0.5, 0.0, 1 / (2 ** 0.5 * np.linalg.norm([1.0, 0.9]))])
+        sim = (np.array([0.0, 0.0, 0.0, 1.0, 0.0]) + service.SIM_FEATURES * cos / cos.max()) / (1 + service.SIM_FEATURES)
+        chip = np.array([0.5, 1.0, 0.0, 0.0, 0.95])                           # 호러 · 고어 무게 평균 ÷ 최댓값 (1.0)
+        expected = service.other_affinity(sim, chip)
         expected[0] = 1.0                                                     # 고른 작품은 그대로 1
         self.assertTrue(np.allclose(state.work_aff, expected, atol=1e-6))
-        self.assertGreater(state.work_aff[3], state.work_aff[2])              # 칩이 맞는 작품 > 칩이 없는 인기작
+        self.assertTrue(np.allclose(state.sim, [0.0, *sim[1:]]))
+        self.assertEqual(state.sim_from, [None, 101, 101, 101, 101])          # 닮은 정도를 준 고른 작품 (이유 문구)
+        self.assertEqual(state.sim_rec.tolist(), [False, False, False, True, False])
         self.assertEqual(state.chip_names, ["Horror", "Gore"])
+        popular = taste_ctx()
+        popular["pop_norm"] = np.array([0.0, 0.0, 1.0, 0.0, 0.0])            # 인기는 더 이상 안 씀
+        other = picked_state([1])
+        self.affinity(popular, other)
+        self.assertTrue(np.allclose(other.work_aff, state.work_aff))
+
+    def test_each_picked_work_counts_on_its_own_scale(self):
+        # A (줄 0) 는 추천이 많고 세며 B (줄 2) 는 하나뿐 → 더하면 B 의 이웃이 묻힘. 고른 작품마다 1등을 1 로 두고 가장 큰 값
+        rec = {0: (np.array([3, 1]), np.array([math.log1p(100), math.log1p(10)])), 2: (np.array([4]), np.array([math.log1p(1)]))}
+        ctx = taste_ctx(rec=rec)
+        sim, src, hit = service.similar_to_picked(ctx, [0, 2], exclude=[0, 2], feat_w=0.0)
+        self.assertTrue(np.allclose(sim, [0.0, math.log1p(10) / math.log1p(100), 0.0, 1.0, 1.0]))
+        self.assertEqual(src.tolist(), [-1, 0, -1, 0, 1])
+        self.assertEqual(hit.tolist(), [False, True, False, True, True])
+
+    def test_the_picked_series_is_left_out_of_the_scale(self):
+        # 고른 작품과 같은 시리즈 (줄 2 = 101 의 속편) 는 닮은 정도 0 이고 1등 기준에서도 빠짐 (빼지 않으면 속편이 늘 1등)
+        ctx = taste_ctx(rec={}, series={1: 1, 3: 1})
+        state = picked_state([1])
+        self.affinity(ctx, state)
+        self.assertEqual(float(state.sim[2]), 0.0)
+        self.assertEqual(float(state.work_aff[2]), 1.0)                      # 속편은 고른 작품처럼 1
+        self.assertAlmostEqual(float(state.sim[4]), service.SIM_FEATURES / (1 + service.SIM_FEATURES))   # 남은 1등 = 줄 4
 
 
 class ComposeTests(unittest.TestCase):
@@ -114,12 +163,14 @@ class ComposeTests(unittest.TestCase):
         return service.compose(self.order, self.feed, self.posts, [101], {"gore"}, CTX, seen=seen)
 
     def test_slots_follow_the_day_rules(self):
+        # 11/30: 곁들임 (7 · 8) 은 4 · 8번째 고정 자리 대신 고른 작품 글이 다 나온 뒤. 같은 대표 작품 (원피스) 글이 이어지면
+        # 다른 작품 자리 글이 사이에 먼저 들어감 (백엔드 spread_works 가 곁들임을 당겨 오기 전에). 다른 작품 글이 다 떨어지면 그대로 이어짐
         out = self.compose()
-        self.assertEqual([i for i, _ in out], [0, 1, 2, 7, 3, 10, 4, 8, 5, 12, 11])
-        self.assertEqual([s for _, s in out], ["pinned", "pinned", "pinned", "side", "pinned", "discover", "pinned", "side",
-                                               "pinned", "discover", "score"])
+        self.assertEqual([i for i, _ in out], [0, 10, 1, 12, 2, 11, 3, 4, 5, 7, 8])
+        self.assertEqual([s for _, s in out], ["pinned", "discover", "pinned", "discover", "pinned", "discover", "pinned", "pinned",
+                                               "pinned", "side", "side"])
         self.assertNotIn(6, [i for i, _ in out])          # 고르지 않은 작품의 팬 추천은 안 보여 줌
-        self.assertNotIn(9, [i for i, _ in out])          # 같은 소재 모음은 하루 하나
+        self.assertNotIn(9, [i for i, _ in out])          # 같은 소재 모음은 하루 하나 (곁들임 8 이 먼저)
 
     def test_fan_post_of_a_picked_work_stays_on_top(self):
         self.posts[6] = post([101, 102], anchor=0, kind="like", ty="curation")
@@ -164,9 +215,10 @@ class ComposeTests(unittest.TestCase):
              nowork("review"), nowork("news")]
         feed = service.make_feed(a, CTX)
         out = dict(service.compose(list(range(9)), feed, a, [101], set(), CTX))
-        self.assertEqual((out.get(3), 6 in out), ("pinned", False))
-        off = service.compose(list(range(9)), feed, a, [101], set(), CTX, type_run=0)   # 끄면 예전 순서 그대로
-        self.assertEqual([i for i, _ in off], [0, 1, 2, 5, 3, 4, 7, 8])
+        self.assertEqual((out.get(3), 6 in out), ("link", False))                # 11/30: 원피스 모음은 연결 글 (작품 모음)
+        off = service.compose(list(range(9)), feed, a, [101], set(), CTX, type_run=0)   # 끄면 점수 순 (같은 소재 고르기는 같음)
+        self.assertEqual([i for i, _ in off], [0, 7, 1, 8, 2, 4, 3, 5])
+        self.assertNotIn(6, [i for i, _ in off])
         # [B] 곁들임 2개 그대로 (고른 칩 소재 모음 3 이 같은 소재 4 에 뺏기지 않음)
         b = [nowork("news"), nowork("news"), nowork("news"),
              post([102, 103], anchor=None, kind="overlap", ty="curation", theme="gore", slug="gore"),
@@ -183,10 +235,18 @@ class ComposeTests(unittest.TestCase):
         self.assertEqual([i for i, _ in out], [0, 3, 2, 1, 4])
 
     def test_the_type_rule_does_not_borrow_from_another_slot(self):
-        # 고른 작품 글이 모두 캐릭터면 맨 위는 캐릭터가 이어져도 그대로 (다른 작품의 노래 글을 앞으로 당기지 않음)
-        posts = [post([101]), post([101]), post([102], ty="music")]
-        out = service.compose([2, 0, 1], service.make_feed(posts, CTX), posts, [101], set(), CTX)
+        # 고른 작품 글이 모두 캐릭터면 맨 위는 캐릭터가 이어져도 그대로 (다른 작품의 노래 글을 앞으로 당기지 않음).
+        # 고른 작품을 둘로 해서 대표 작품은 번갈아 (같은 대표 작품이 이어질 때만 다른 작품 글을 먼저 고르는 8번과 따로 봄)
+        posts = [post([101]), post([103]), post([102], ty="music")]
+        out = service.compose([2, 0, 1], service.make_feed(posts, CTX), posts, [101, 103], set(), CTX)
         self.assertEqual(out, [(0, "pinned"), (1, "pinned"), (2, "score")])
+
+    def test_the_same_main_work_lets_another_work_in_between(self):   # 11/30 8번
+        # 작품 1개만 고르면 고른 작품 글이 이어짐 → 백엔드가 뒤의 아무 다른 작품 카드를 당겨 오기 전에 다른 작품 자리 글이 먼저
+        posts = [post([101]), post([101]), post([101]), post([102], ty="music"), post([105]),
+                 post([102, 101], anchor=0, kind="artist", ty="music")]
+        out = service.compose([0, 1, 2, 5, 3, 4], service.make_feed(posts, CTX), posts, [101], set(), CTX)
+        self.assertEqual(out, [(0, "pinned"), (3, "discover"), (1, "pinned"), (4, "discover"), (2, "pinned"), (5, "side")])
 
     def test_300_lets_a_later_theme_collection_move_up(self):   # 11/25 하루 300개 (EXPERIMENTS 부록 A #47)
         # 연속 금지 없는 순서에서 121번째에 처음 나오는 소재 모음: 100개면 남길 글 (keep_theme) 에 못 들어 하루 순위에 없고,
@@ -205,6 +265,31 @@ class ComposeTests(unittest.TestCase):
         self.feed = service.make_feed(self.posts, CTX)
         self.order += [13, 14, 15]
         self.assertEqual(sum(s == "side" for _, s in self.compose()), 2)
+
+    def test_work_posts_come_before_link_posts(self):   # 11/30 베타 피드백 (진격의 거인)
+        # 점수로는 성우 · 제작사 · 가수 글이 먼저여도 작품 자체 글 (캐릭터 소개 · 가이드 · 팬 추천) 을 다 보여 준 다음 연결 글.
+        # 연결 글은 바로 앞 연결 글과 다른 묶음 먼저, 그 안에선 점수 순 (성우 → 만든 사람 → 한국 성우 → 노래)
+        posts = [post([101], kind="va", ty="people"), post([101], kind="krva", ty="people"),
+                 post([101, 102], anchor=0, kind="studio", ty="curation"), post([101], kind="artist", ty="music"),
+                 post([101], kind="intro"), post([101], kind="basic", ty="guide"),
+                 post([101, 103], anchor=0, kind="like", ty="curation")]
+        out = service.compose(list(range(7)), service.make_feed(posts, CTX), posts, [101], set(), CTX)
+        self.assertEqual([s for _, s in out], ["pinned"] * 3 + ["link"] * 4)
+        self.assertEqual([i for i, _ in out][:3], [4, 5, 6])
+        self.assertEqual([i for i, _ in out][3:], [0, 2, 1, 3])
+        self.assertEqual([service.link_group(posts[i]) for i, _ in out][3:], ["voice", "maker", "voice", "song"])
+
+    def test_a_big_link_group_is_spread_out(self):
+        # 노래 6 · 성우 2 · 만든 사람 1: 다른 묶음만 먼저 쓰면 끝에 노래가 4편 이어짐 → 같은 묶음은 최소 2편까지 연속, 고루 섞임
+        posts = [post([101], kind="artist", ty="music") for _ in range(6)]
+        posts += [post([101], kind="va", ty="people"), post([101], kind="va", ty="people"), post([101], kind="director", ty="people")]
+        out = service.compose(list(range(9)), service.make_feed(posts, CTX), posts, [101], set(), CTX)
+        groups = [service.link_group(posts[i]) for i, _ in out]
+        self.assertEqual(len(out), 9)
+        runs = [len(list(g)) for _, g in itertools.groupby(groups)]
+        self.assertLessEqual(max(runs), 2)
+        self.assertEqual(groups[-2:], ["song", "song"])                     # 남은 노래 2편은 끝에 (더 줄일 수 없음)
+        self.assertNotEqual(groups[:3], ["song", "song", "song"])
 
 
 class ExplainTests(unittest.TestCase):
@@ -247,6 +332,17 @@ class ExplainTests(unittest.TestCase):
         self.assertEqual(self.text(post([102]), parts=(0.2, 0.5, 0.1, 0.0)), "관심 있는 캐릭터 글이에요")
         news = {**post([101], ty="news"), "works": [], "anchor": None, "menu_work_id": None}
         self.assertEqual(self.text(news), "새로 올라온 글이에요")
+
+    def test_works_close_to_the_picked_work_name_it(self):   # 11/30: 닮은 정도 몫이 칩 몫보다 크면 칩 대신 고른 작품 이름
+        state = SimpleNamespace(chip_w=self.state.chip_w, chip_names=self.state.chip_names,
+                                sim=np.array([0.0, 0.9, 0.6, 0.1]), sim_from=[None, 101, 101, 101],
+                                sim_rec=np.array([False, True, False, False]), chip_fit=np.array([0.0, 0.1, 0.1, 0.9]))
+        text = lambda p: service.explain((1.0, 0.5, 0.1, 0.0), p, "discover", [101], state, CTX, self.labels)["text"]
+        self.assertEqual(text(post([102])), "‘원피스’를 좋아한 사람들이 추천한 작품이에요")   # AniList 유저 추천으로 이어짐
+        self.assertEqual(text(post([103])), "‘원피스’와 분위기가 닮은 작품이에요")           # 작품 특징만 닮음 (0.6 ≥ 0.5)
+        self.assertEqual(text(post([105])), "고른 ‘호러’ · ‘고어’ 취향에 맞는 작품이에요")   # 칩 몫이 더 큼
+        state.sim[2] = 0.4                                                                   # 특징만 조금 닮으면 닮았다고 안 씀
+        self.assertEqual(text(post([103])), "취향에 맞는 작품이에요")
 
     def test_reason_keeps_the_slot(self):
         why = service.explain((1.0, 0.5, 0.1, 0.0), post([105]), "discover", [101], self.state, CTX, self.labels)

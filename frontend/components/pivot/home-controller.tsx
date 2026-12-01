@@ -5,8 +5,10 @@ import { createHomeRequestController, type HomeCardModel, type HomeDataSource, t
 import type { KeptHomeFeed } from "@/lib/pivot/home-feed-memory";
 import type { BookmarkControls } from "@/lib/pivot/bookmark-service";
 import type { RecentSearch } from "@/lib/pivot/recent-search";
+import { ACTIVITY_BOUNDARY_EVENT, ACTIVITY_RESUME_EVENT } from "@/lib/pivot/activity";
 import { PivotHomeScreen, type HomeSearchView, type SearchNotice } from "./home-screen";
 import { scrollHomeTo } from "./home-scroll";
+import { useActivityScope } from "./interaction-context";
 import { FeedLoadingScreen } from "./feed-loading-screen";
 import styles from "./home.module.css";
 
@@ -40,7 +42,12 @@ export function HomeController({ source, onRestart, onViewDetail, onReady, resto
   const [searchNotice, setSearchNotice] = useState<SearchNotice | null>(null);
   const searching = useRef<AbortController | null>(null);
   const feedRequest = useRef<ReturnType<typeof createHomeRequestController> | null>(null);
+  // 첫 화면을 다 보여 준 뒤: 당겨서 새로고침으로 첫 카드가 바뀌어도 들어올 때의 로딩 화면 (첫 그림 기다리기) 을 다시 안 띄움.
+  // 새로 불러오기 (처음 · '다시 시도') 를 시작할 때만 처음으로 돌림
+  const entered = useRef(false);
+  const interactions = useActivityScope();
   useEffect(() => {
+    entered.current = false;
     const controller = createHomeRequestController(source, (state) => setRequest({ source, state }));
     feedRequest.current = controller;
     // 처음 한 번만 기억해 둔 피드를 쓴다. '다시 시도'(attempt 1부터)는 새로 받는다.
@@ -62,10 +69,26 @@ export function HomeController({ source, onRestart, onViewDetail, onReady, resto
   const [imageReady, setImageReady] = useState<HomeCardModel>();
   const firstImageReady = useCallback(() => setImageReady(firstCard), [firstCard]);
   const needsImage = !!firstCard?.slides.length;
-  const preparing = source.kind === "service" && !skipEntryLoading &&
+  const preparing = source.kind === "service" && !skipEntryLoading && !entered.current &&
     (state.status === "loading" || (needsImage && imageReady !== firstCard));
   useEffect(() => { if (restoreQuery !== undefined) setQuery(restoreQuery); }, [restoreQuery]);
-  useEffect(() => { if (!preparing && (state.status === "ready" || state.status === "empty")) onReady?.(); }, [state.status, preparing, onReady]);
+  useEffect(() => {
+    if (preparing || (state.status !== "ready" && state.status !== "empty")) return;
+    entered.current = true;
+    onReady?.();
+  }, [state.status, preparing, onReady]);
+  // 당겨서 새로고침 (11/30 베타 피드백): 보이는 카드의 노출을 마무리해 (BOUNDARY) 먼저 보내야 서버가 방금 본 카드를 뒤로 보냄.
+  // 기록을 못 보내도 새로고침은 함. 끝나면 남은 카드 측정을 다시 시작 (RESUME) 하고 맨 위로
+  const refresh = useCallback(async (): Promise<string | null> => {
+    const controller = feedRequest.current;
+    if (!controller) return null;
+    window.dispatchEvent(new Event(ACTIVITY_BOUNDARY_EVENT));
+    try { await interactions?.activity.flush(); } catch { /* 새로고침은 그대로 */ }
+    const result = await controller.refresh();
+    window.dispatchEvent(new Event(ACTIVITY_RESUME_EVENT));
+    if (result.status === "done") scrollHomeTo(0);
+    return result.status === "failed" ? result.message : null;
+  }, [interactions]);
 
   const typed = query.trim();
   useEffect(() => {
@@ -131,6 +154,7 @@ export function HomeController({ source, onRestart, onViewDetail, onReady, resto
         onSearch={source.search ? (value) => void run({ label: value }) : undefined} search={search}
         searchNotice={searchNotice} onSearchNoticeEnd={() => setSearchNotice(null)}
         onLoadMore={() => { if (!open && !result) void feedRequest.current?.loadMore(); }}
+        onRefresh={source.kind === "service" ? refresh : undefined}
         onRetry={() => setAttempt((value) => value + 1)} onRestart={onRestart} onViewDetail={onViewDetail} onMy={onMy} onSaved={onSaved} onNotifications={onNotifications} bookmarks={bookmarks} />
     </div>
     {preparing ? <div className={styles.entryLoading} data-home-entry-loading=""><FeedLoadingScreen /></div> : null}

@@ -72,6 +72,18 @@ class RereadTests(unittest.TestCase):
         self.assertNotIn(0, self.ranked(s, 123))
         self.assertIn(0, self.ranked(s, 124))
 
+    def test_seen_posts_are_hidden_for_14_days_too(self):   # 11/30 베타 피드백 "같은 글이 계속 보임"
+        cfg = v1.Config(logs=service.LOGS, reread_days=service.REREAD_DAYS, reseen_days=service.SEEN_DAYS)
+        # 0 = 보기만 한 글, 1 = 열고 덜 읽은 글 (load_visits 가 노출을 하나 넣음), 2 · 3 = 안 나온 글
+        s = learn([("impression", 0, None), ("impression", 1, None), ("open", 1, None), ("read", 1, 0.3)], cfg=cfg, day=100)
+        self.assertEqual(self.ranked(s, 100, cfg), [2, 3])         # 오늘 본 글도 (하루 중간 다시 계산)
+        self.assertEqual(self.ranked(s, 113, cfg), [2, 3])         # 본 날 포함 14일째까지 빠짐
+        self.assertEqual(self.ranked(s, 114, cfg), [0, 1, 2, 3])   # 15일째부터 다시 후보
+        learn([("impression", 0, None)], cfg=cfg, day=120, state=s)   # 다시 보면 그날부터 다시 14일
+        self.assertNotIn(0, self.ranked(s, 133, cfg))
+        self.assertIn(0, self.ranked(s, 134, cfg))
+        self.assertEqual(self.ranked(s, 100), [0, 1, 2, 3])        # 설정이 없으면 예전처럼 끝까지 본 글만 뺌 (글 1 은 30% 라 후보)
+
     def test_the_simulator_setting_still_hides_every_opened_post(self):
         cfg = v1.Config(logs=service.LOGS)   # reread_days 없음 = 지난 실험과 같은 규칙
         s = learn([("open", 0, None), ("read", 0, 0.5)], cfg=cfg, day=None)
