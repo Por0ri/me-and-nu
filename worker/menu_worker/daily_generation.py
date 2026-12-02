@@ -15,7 +15,11 @@ from menu_worker.daily_limits import effective_daily_attempt_limit, effective_to
 KST = timezone(timedelta(hours=9))
 MAX_DAILY_ATTEMPTS = 40
 DAILY_SUCCESS_TARGET = 20
-SAFE_DAY_STOPS = frozenset({"deadline_reached", "insufficient_time_for_new_job", "estimated_budget_reserve_unavailable"})
+# Guarded days end here without blocking tomorrow: a third paid/unknown-cost
+# failure, or provider credit exhaustion, stops new work for the KST day only.
+GUARDED_DAY_STOPS = frozenset({"daily_failure_limit_reached", "provider_credit_exhausted"})
+SAFE_DAY_STOPS = frozenset({"deadline_reached", "insufficient_time_for_new_job", "estimated_budget_reserve_unavailable",
+                            *GUARDED_DAY_STOPS})
 DAILY_COMPLETIONS = frozenset({"daily_success_target_reached", "daily_attempt_limit_reached"})
 
 
@@ -76,6 +80,21 @@ class DailyController(Controller):
         limit = effective_total_attempt_limit(self.state)
         if limit is not None and self.used_slots() >= limit:
             return "daily_attempt_limit_reached"
+        return None
+
+    def daily_stop_reason(self):
+        """Checked before every new reservation, never while a job is in flight."""
+        from menu_worker.daily_limits import cost_guard
+        guard = cost_guard(self.state["daily_policy"])
+        if guard is None:
+            return None
+        from menu_worker.rag_attempt_failure import MARKER, credit_exhausted
+        today = self.state["records"][self.state["daily_policy"]["start_record_index"]:]
+        failures = [row for row in today if row.get(MARKER) is not None]
+        if any(credit_exhausted(row) for row in failures):
+            return "provider_credit_exhausted"
+        if len(failures) >= guard["paid_failure_limit"]:
+            return "daily_failure_limit_reached"
         return None
 
     def check(self):

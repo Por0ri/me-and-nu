@@ -91,6 +91,13 @@ def totals(state):
     for row in state["records"]:
         if not row["counts_slot"]:
             continue
+        if row.get("producer") == "ani_rag" and row.get("rag_cost_incomplete") \
+                and row.get("rag_attempt_failure") is not None:
+            # A closed started failure keeps its unknown total. Only the known part
+            # is accounted here; its reserve is a daily guard charge, not a cost.
+            from menu_worker.rag_attempt_failure import closed_costs
+            known += closed_costs(row)[0]
+            continue
         if row.get("producer") == "ani_rag":
             require(not row.get("rag_cost_incomplete") and row.get("accounting_method") not in {"unknown", "reserve"}
                     and row.get("estimated_cost_usd") is not None, "rag_usage_requires_reconciliation")

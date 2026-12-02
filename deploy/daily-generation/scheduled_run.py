@@ -36,7 +36,10 @@ daily_limits = _daily_limits_module()
 
 KST = timezone(timedelta(hours=9))
 PROJECT = "menu-daily-generation"
-SAFE_STOPS = {"deadline_reached", "insufficient_time_for_new_job"}
+# Guarded stops end only that KST day: a third paid/unknown-cost RAG failure or
+# provider credit exhaustion. The next day still needs its own sealed plan.
+SAFE_STOPS = {"deadline_reached", "insufficient_time_for_new_job",
+              "daily_failure_limit_reached", "provider_credit_exhausted"}
 COMPLETIONS = {"daily_success_target_reached", "daily_attempt_limit_reached"}
 POLICY_FIELDS = {"schema_version", "purpose", "release_sha", "seed_checkpoint", "seed_sha256",
                  "routes", "max_attempts", "success_target", "target"}

@@ -541,6 +541,24 @@ class ScheduleTests(unittest.TestCase):
             self.supervisor().run(apply=True)
         self.assertEqual(len(self.calls), before)
 
+    def test_guarded_failure_stops_end_only_that_day_and_import_its_passes(self):
+        # A third paid/unknown-cost failure or credit exhaustion is a safe day stop:
+        # its reviewed passes are imported and the next KST day still runs normally.
+        for reason in ("daily_failure_limit_reached", "provider_credit_exhausted"):
+            with self.subTest(reason=reason):
+                self.attempts, self.successes, self.generation_stop = 5, 2, reason
+                imports = self.import_calls
+                result = self.supervisor().run(apply=True)
+                self.assertEqual((result["status"], result["attempts"], result["successes"]), ("complete", 5, 2))
+                self.assertEqual(self.entry()["phase"], "complete")
+                self.assertEqual(self.import_calls, imports + 1)
+                before = len(self.calls)
+                self.assertEqual(self.supervisor().run(apply=True)["status"], "already_complete")
+                self.assertEqual(len(self.calls), before)
+                self.now += timedelta(days=1)
+        self.attempts, self.successes, self.generation_stop = 20, 20, None
+        self.assertEqual(self.supervisor().run(apply=True)["successes"], 20)
+
     def test_unsupported_limits_or_unapproved_hash_are_rejected(self):
         self.policy["max_attempts"] = 41
         with self.assertRaisesRegex(scheduler.ScheduleError, "schedule_limits_changed"):
