@@ -59,6 +59,8 @@ class ScheduleTests(unittest.TestCase):
         self.attempts = 20
         self.successes = 20
         self.generation_stop = None
+        self.plan_guard = None
+        self.extra_jobs = 0
         self.import_calls = 0
 
     def supervisor(self):
@@ -88,8 +90,17 @@ class ScheduleTests(unittest.TestCase):
                 "deadline": (datetime.fromisoformat(entry["date"]).replace(tzinfo=scheduler.KST) + timedelta(days=1)).isoformat()}
             if self.changed_scope:
                 policy["routes"].append({"source_id": "unapproved", "content_type": "news", "menu_work_id": 999})
+            if "--daily-cost-limit-usd" in args:
+                # Model the Worker: the four reviewed flags are sealed as one guard.
+                value = lambda flag: args[args.index(flag) + 1]
+                policy["cost_guard"] = {"schema_version": 1, "daily_cost_limit_usd": value("--daily-cost-limit-usd"),
+                    "attempt_cost_reserve_usd": value("--attempt-cost-reserve-usd"),
+                    "unknown_cost_reserve_usd": value("--unknown-cost-reserve-usd"),
+                    "paid_failure_limit": int(value("--paid-failure-limit"))}
+            if self.plan_guard is not None:
+                policy["cost_guard"] = copy.deepcopy(self.plan_guard)
             config = {**parent["config"], "limit_mode": "daily_counts", "total_budget_usd": None,
-                      "deadline": policy["deadline"], "max_new_jobs": len(parent["records"]) + 40}
+                      "deadline": policy["deadline"], "max_new_jobs": len(parent["records"]) + 40 + self.extra_jobs}
             plan = {"config": config, "daily_policy": policy, "day_policy_sha256": scheduler.digest(policy),
                 "source_checkpoint": "/runtime/state/" + entry["source"], "source_sha256": entry["source_sha256"],
                 "checkpoint": "/runtime/state/" + entry["checkpoint"], "generation_enabled": False}
@@ -542,9 +553,10 @@ class ScheduleTests(unittest.TestCase):
         self.assertEqual(len(self.calls), before)
 
     def test_guarded_failure_stops_end_only_that_day_and_import_its_passes(self):
-        # A third paid/unknown-cost failure or credit exhaustion is a safe day stop:
-        # its reviewed passes are imported and the next KST day still runs normally.
-        for reason in ("daily_failure_limit_reached", "provider_credit_exhausted"):
+        # Failure, credit and money stops are safe day stops: their reviewed
+        # passes are imported and the next KST day still runs normally.
+        for reason in ("daily_failure_limit_reached", "provider_credit_exhausted",
+                       "daily_budget_reached", "attempt_cost_exceeded_reserve"):
             with self.subTest(reason=reason):
                 self.attempts, self.successes, self.generation_stop = 5, 2, reason
                 imports = self.import_calls
@@ -558,6 +570,41 @@ class ScheduleTests(unittest.TestCase):
                 self.now += timedelta(days=1)
         self.attempts, self.successes, self.generation_stop = 20, 20, None
         self.assertEqual(self.supervisor().run(apply=True)["successes"], 20)
+
+    GUARD = {"schema_version": 1, "daily_cost_limit_usd": "2.00", "attempt_cost_reserve_usd": "0.10",
+             "unknown_cost_reserve_usd": "0.20", "paid_failure_limit": 3}
+
+    def test_cost_guard_is_passed_to_and_sealed_in_each_new_day(self):
+        self.policy["cost_guard"] = copy.deepcopy(self.GUARD)
+        self.assertEqual(self.supervisor().run(apply=True)["status"], "complete")
+        plan_args = next(args for stage, args in self.calls if stage == "plan")
+        self.assertEqual([plan_args[plan_args.index(flag) + 1] for _, flag in scheduler.GUARD_ARGUMENTS],
+                         ["2.00", "0.10", "0.20", "3"])
+        plan = scheduler.read_json(self.state / self.entry()["directory"] / "plan.json")
+        self.assertEqual(plan["daily_policy"]["cost_guard"], self.GUARD)
+        generate_args = next(args for stage, args in self.calls if stage == "generate")
+        self.assertIn("--daily-cost-limit-usd", generate_args)
+
+    def test_cost_guard_only_on_forty_attempt_schedules_and_never_changed_by_a_plan(self):
+        for guard in ({**self.GUARD, "daily_cost_limit_usd": "2"}, {**self.GUARD, "paid_failure_limit": 0},
+                      {**self.GUARD, "attempt_cost_reserve_usd": "2.10"}, {**self.GUARD, "extra": 1}):
+            with self.subTest(guard=guard), self.assertRaisesRegex(scheduler.ScheduleError, "invalid_schedule_cost_guard"):
+                scheduler.validate_policy({**self.policy, "cost_guard": guard})
+        uncapped = {**self.policy, "schema_version": 3, "max_attempts": None, "rag": {}, "cost_guard": self.GUARD}
+        with self.assertRaisesRegex(scheduler.ScheduleError, "invalid_schedule_policy"):
+            scheduler.validate_policy(uncapped)
+        self.policy["cost_guard"] = copy.deepcopy(self.GUARD)
+        self.plan_guard = {**self.GUARD, "daily_cost_limit_usd": "20.00"}
+        with self.assertRaisesRegex(scheduler.ScheduleError, "generated_plan_cost_guard_changed"):
+            self.supervisor().run(apply=True)
+        self.assertEqual(self.entry()["phase"], "blocked")
+        self.assertNotIn("generate", [stage for stage, _ in self.calls])
+
+    def test_capped_plan_may_not_add_new_job_slots(self):
+        self.extra_jobs = 1
+        with self.assertRaisesRegex(scheduler.ScheduleError, "generated_plan_limits_changed"):
+            self.supervisor().run(apply=True)
+        self.assertNotIn("generate", [stage for stage, _ in self.calls])
 
     def test_unsupported_limits_or_unapproved_hash_are_rejected(self):
         self.policy["max_attempts"] = 41
