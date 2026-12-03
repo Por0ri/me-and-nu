@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import {
   useEffect, useRef, useState, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent, type ReactNode,
@@ -9,6 +8,7 @@ import { refillIn } from "@/lib/debate/format";
 import { DEBATE_RULES as RULES } from "@/lib/debate/rules";
 import type { DebateStatus, DebateSummary, DebateWork, VoteTickets } from "@/lib/debate/types";
 import { ClockIcon, CloseIcon, InfoIcon } from "./debate-icons";
+import { SlideLink } from "@/components/pivot/slide-link";
 import styles from "./debate.module.css";
 
 /** 프로필 사진 기능이 생기기 전까지 얼굴 자리에 닉네임 첫 글자를 보여 준다 (2026-11-25 사용자 결정, 채팅 · 카드 공통). */
@@ -121,17 +121,18 @@ function refillRule(): string {
   return `${minutes % 60 === 0 ? `${minutes / 60}시간` : `${minutes}분`}마다 1개 충전`;
 }
 
-/** 투표권 카드 (2026-11-23 시안): 남은 투표권, 충전 규칙·막대, 다음 충전. 막대가 카드 폭을 채운다.
- *  예전에 오른쪽에 있던 '내 활동' 버튼은 찾기 어려워서 아래에 떠 있는 버튼(ActivityFab)으로 옮겼다 (2026-11-25). */
+/** 투표권 카드 (2026-12 피그마 '내 투표권'): 남은 투표권, 충전 규칙·막대, 다음 충전. 막대가 카드 폭을 채운다.
+ *  예전에 오른쪽에 있던 '내 활동' 버튼은 찾기 어려워서 아래에 떠 있는 버튼(ActivityFab)으로 옮겼다 (2026-11-25).
+ *  규칙 줄의 '・'(띄어 쓰지 않은 가운뎃점)과 12px 시계(선 1.5)는 시안 그대로. */
 export function VoteTicketBox({ tickets }: { tickets: VoteTickets }) {
   const now = useNow(15_000);
   const next = refillIn(tickets.nextRefillAt, now);
   return <section className={styles.ticketBox} aria-label="내 투표권">
     <div className={styles.ticketMain}>
       <strong>내 투표권<em>{tickets.balance}/{tickets.max}</em></strong>
-      <span className={styles.ticketRule}>{refillRule()} · 최대 {tickets.max}개</span>
+      <span className={styles.ticketRule}>{refillRule()}・최대 {tickets.max}개</span>
       <ProgressBar value={Math.round((tickets.balance / tickets.max) * 100)} label="남은 투표권" />
-      <span className={styles.refillLine}><ClockIcon size={16} />{next ? `다음 투표권 +1 · ${next}` : "투표권이 가득 찼어요"}</span>
+      <span className={styles.refillLine}><ClockIcon size={12} strokeWidth={3} />{next ? `다음 투표권 +1 · ${next}` : "투표권이 가득 찼어요"}</span>
     </div>
   </section>;
 }
@@ -140,7 +141,7 @@ export function VoteTicketBox({ tickets }: { tickets: VoteTickets }) {
  *  아래 메뉴 바로 위 오른쪽에 늘 떠 있는 보라 동그라미. */
 export function ActivityFab() {
   return <div className={styles.fabLayer}>
-    <Link className={styles.activityFab} href="/pivot/debate/activity">내 활동</Link>
+    <SlideLink className={styles.activityFab} href="/pivot/debate/activity">내 활동</SlideLink>
   </div>;
 }
 
@@ -166,28 +167,29 @@ export function ConfirmDialog({ title, body, confirmLabel, cancelLabel = "취소
   </div>;
 }
 
-/** 토론방 이용 안내 창 (머리 부분 ⓘ, 2026-11-23 시안). 숫자는 규칙 값(rules.ts)을 따른다. */
+/** 토론방 이용 안내 창 (머리 부분 ⓘ, 2026-12 피그마 2857:23084 '토론방, 이렇게 이용해요!'): 주제 올리기 → 채팅방 열림 → 실시간 토론
+ *  세 단계를 화살표로 잇는다. 숫자는 규칙 값(rules.ts)을 따른다. 투표권 규칙은 주제 투표 탭의 투표권 상자가 보여 준다. */
 export function DebateGuide({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") onClose(); };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
-  const items: ReactNode[] = [
-    <>토론 주제는 업로드 후 <em>{RULES.votingDays}일 안에 {RULES.voteThreshold}표</em>를 받으면 토론방이 열려요.</>,
-    <>{RULES.votingDays}일 안에 {RULES.voteThreshold}표를 받지 못한 주제는 <em>자동으로 삭제</em>돼요.</>,
-    <>토론방은 개설 후 <em>{RULES.roomHours}시간</em> 동안 유지돼요.</>,
-    <>투표권은 <em>{refillRule()}</em>되며, <em>최대 {RULES.ticketMax}개</em>까지 보유할 수 있어요.</>,
-    <>투표를 취소하면 투표권 1개가 <em>바로 반환</em>돼요. 단, 보유 투표권이 이미 {RULES.ticketMax}개면 추가 반환되지 않아요.</>,
+  // 단계 아이콘 · 화살표 · 전구는 피그마에서 내보낸 원본 그대로 (흰 32 상자 포함, public/pivot/debate/sources.json)
+  const steps: { icon: string; text: ReactNode }[] = [
+    { icon: "/pivot/debate/guide-edit.svg", text: <>주제를 올리고<br />투표를 받아요<br />({RULES.votingDays}일)</> },
+    { icon: "/pivot/debate/guide-groups.svg", text: <>{RULES.voteThreshold}표가 모이면<br />채팅방이 열려요<br />({RULES.roomHours}시간)</> },
+    { icon: "/pivot/debate/guide-chat.svg", text: <>실시간으로<br />자유롭게<br />토론해요!</> },
   ];
   return <div className={styles.modalBackdrop} onClick={onClose}>
     <section className={styles.guide} role="dialog" aria-modal="true" aria-labelledby="debate-guide-title" onClick={(event) => event.stopPropagation()}>
-      <header className={styles.guideHead}>
-        <h2 id="debate-guide-title"><InfoIcon size={22} />토론방 이용 안내</h2>
-        <button type="button" className={styles.iconButton} aria-label="닫기" onClick={onClose} autoFocus><CloseIcon size={22} /></button>
-      </header>
-      <ol className={styles.guideList}>
-        {items.map((item, index) => <li key={index}><span className={styles.guideNumber} aria-hidden="true">{index + 1}</span><p>{item}</p></li>)}
+      <h2 id="debate-guide-title"><img src="/pivot/debate/guide-bulb.png" alt="" width={24} height={24} />토론방, 이렇게 이용해요!</h2>
+      <button type="button" className={styles.guideClose} aria-label="닫기" onClick={onClose} autoFocus><CloseIcon size={24} /></button>
+      <ol className={styles.guideSteps}>
+        {steps.map((step, index) => <li key={index}>
+          {index ? <img className={styles.guideArrow} src="/pivot/debate/guide-arrow.svg" alt="" width={24} height={24} /> : null}
+          <div className={styles.guideStep}><img src={step.icon} alt="" width={32} height={32} /><p>{step.text}</p></div>
+        </li>)}
       </ol>
     </section>
   </div>;

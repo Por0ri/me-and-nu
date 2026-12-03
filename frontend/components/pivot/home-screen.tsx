@@ -3,7 +3,6 @@
 import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { orderedHomeSlides, type HomeCardModel, type HomeDetailHandler, type HomeSlideModel, type HomeState, type HomeWorkSuggestion } from "@/lib/pivot/home";
 import type { RecentSearch } from "@/lib/pivot/recent-search";
-import { demoBookmarkNotice } from "@/lib/pivot/saved";
 import { dismissActionNotice } from "@/lib/pivot/action-notice";
 import { bookmarkPending, bookmarkValue, type BookmarkControls } from "@/lib/pivot/bookmark-service";
 import { ContentCarousel } from "./content-carousel";
@@ -27,22 +26,27 @@ export const NewNoticeContext = createContext(false);
  *  이 파일은 next/navigation 을 불러오지 않는다 (테스트가 이 파일을 그대로 읽는다). 없으면 브라우저가 새로 연다. */
 export const PivotNavigateContext = createContext<((path: string) => void) | null>(null);
 
-export function HomeHeader({ title = "홈", showMascot = true, showNotification = true, onNotice, onBack, onNotifications }: {
+export function HomeHeader({ title = "홈", showMascot = true, showNotification = true, showTitle = false, onNotice, onBack, onNotifications }: {
   title?: string; showMascot?: boolean; showNotification?: boolean; onNotice?: (message: string) => void; onNotifications?: () => void;
   /** A round back button before the logo (My Page sub-pages such as 프로필 수정, 2026-11 design). */
   onBack?: () => void;
+  /** The screen name in place of the logo, so a page entered from another reads as its end (2026-12 연주님 '추가 수정사항': 프로필 수정). */
+  showTitle?: boolean;
 } = {}) {
   const [notice, setNotice] = useState("");
   const hasNewNotice = useContext(NewNoticeContext);
+  const back = onBack ? <button type="button" className={styles.headerBack} aria-label="뒤로가기" onClick={onBack}>
+    <span><img src="/pivot/detail/back.svg" alt="" width={24} height={24} /></span>
+  </button> : null;
   return <header className={styles.header} data-home-header="">
-    <p className={styles.brand}>
-      {onBack ? <button type="button" className={styles.headerBack} aria-label="뒤로가기" onClick={onBack}>
-        <span><img src="/pivot/detail/back.svg" alt="" width={24} height={24} /></span>
-      </button> : null}
-      <img src="/pivot/home/chrome/logo.svg" alt="me;nu" width={103} height={20.5862} />
-      <span>Little discoveries<br />for a more you</span>
-    </p>
-    <h1 className={styles.srOnly} tabIndex={-1}>{title}</h1>
+    {showTitle ? <div className={`${styles.brand} ${styles.titled}`}>{back}<h1 className={styles.headerTitle} tabIndex={-1}>{title}</h1></div> : <>
+      <p className={styles.brand}>
+        {back}
+        <img src="/pivot/home/chrome/logo.svg" alt="me;nu" width={103} height={20.5862} />
+        <span>Little discoveries<br />for a more you</span>
+      </p>
+      <h1 className={styles.srOnly} tabIndex={-1}>{title}</h1>
+    </>}
     {showMascot ? <div className={styles.headerMascot} aria-hidden="true"><img src="/pivot/home/chrome/mascot.png" alt="" /></div> : null}
     {showNotification ? <button type="button" className={styles.notification} aria-label="알림" aria-description={hasNewNotice ? "오늘 온 새 알림이 있어요" : undefined} aria-disabled={!onNotifications || undefined} data-notification-navigation=""
       onClick={onNotifications ?? (() => (onNotice ?? setNotice)("알림 기능은 준비 중이에요."))}><img src="/pivot/home/chrome/notification.svg" alt="" width={24} height={24} />{hasNewNotice ? <span className={styles.notificationDot} aria-hidden="true" data-new-notice="" /> : null}</button> : null}
@@ -82,7 +86,7 @@ export function HomeNavigation({ onHome, onSaved, onTalk, onMy, active = "home",
     if (navigate) navigate("/pivot/debate"); else window.location.assign("/pivot/debate");
   }
   return <>
-    <div className={styles.bottomBar}>
+    <div className={styles.bottomBar} data-bottom-bar="">
       <nav aria-label="주요 메뉴" className={styles.navigation}>
         <button type="button" aria-current={active === "home" ? "page" : undefined} onClick={() => { if (onHome) { onHome(); return; } scrollHomeTo(0); document.querySelector<HTMLHeadingElement>("main h1")?.focus({ preventScroll: true }); }}><span>HOME</span></button>
         <button type="button" data-saved-navigation="" aria-current={active === "saved" ? "page" : undefined}
@@ -140,7 +144,7 @@ function SearchPanel({ id, query, search }: { id: string; query: string; search:
     </div>
     <ul aria-label="최근 검색">{search.recent.map((entry) => <li key={`${entry.workId ?? ""}:${entry.label}`} className={styles.recentItem}>
       <button type="button" className={styles.searchPick} onClick={() => search.onPick(entry)}>{entry.label}</button>
-      <button type="button" className={styles.recentRemove} aria-label={`최근 검색 ${entry.label} 삭제`} onClick={() => search.onRemoveRecent(entry)}><CloseIcon /></button>
+      <button type="button" className={styles.recentRemove} aria-label={`최근 검색 ${entry.label} 삭제`} onClick={() => search.onRemoveRecent(entry)}><CloseIcon size={24} /></button>
     </li>)}</ul>
   </div> : null;
 }
@@ -156,7 +160,7 @@ export function WorkSearchField({ value, onChange, onSubmit, notice, onNoticeEnd
     <label htmlFor={id} className={styles.srOnly}>작품 이름</label>
     <div className={styles.searchRow}>
       {search && active ? <button type="button" className={styles.searchBack} aria-label="검색 나가기" onClick={search.onBack}>
-        <img src="/pivot/detail/back.svg" alt="" width={20} height={20} />
+        <img src="/pivot/detail/back.svg" alt="" width={24} height={24} />
       </button> : null}
       <div className={styles.searchInput}>
         <img src="/pivot/home/chrome/search.svg" alt="" width={16} height={16} />
@@ -183,12 +187,12 @@ export function WorkSearchField({ value, onChange, onSubmit, notice, onNoticeEnd
   </div>;
 }
 
-/** 검색 결과가 없을 때 (홈 · 토론방 검색 공용) */
+/** 검색 결과가 없을 때 (홈 · 토론방 검색 공용). 마스코트는 피그마가 126×67 로 잘라 둔 그림의 원본 (2026-12). */
 export function SearchEmpty({ label }: { label: string }) {
   return <div className={styles.searchEmpty}>
     <img className={styles.searchEmptyMascot} src="/pivot/home/search/empty-mascot@1x.png"
       srcSet="/pivot/home/search/empty-mascot@1x.png 1x, /pivot/home/search/empty-mascot@2x.png 2x, /pivot/home/search/empty-mascot@3x.png 3x"
-      alt="" width={115} height={69} />
+      alt="" width={126} height={67} />
     <div className={styles.searchEmptyCard} role="status">
       <div className={styles.searchEmptyBody}>
         <p className={styles.searchEmptyTitle}>‘{label}’ 검색어에 대한 결과가 없어요</p>
@@ -249,7 +253,10 @@ export function HomeCard({ card, demo, onViewDetail, bookmarks, notice, onNotice
   const liking = canLike && interactions.reactions.isPending(target, "like");
   async function toggleLike() {
     if (!canLike || liking) return;
-    try { await interactions.reactions.toggleLike(target, card, "home_feed"); setActionNotice(interactions.reactions.value(target, card).liked ? "좋아요를 눌렀어요." : "좋아요를 취소했어요."); }
+    // 좋아요 · 저장은 아이콘이 바로 채워져서 따로 안내하지 않는다 (2026-12 디자이너, 시연 포함). 실패 안내만 남기고,
+    // 다시 누르면 남아 있던 실패 안내를 먼저 지운다.
+    setActionNotice("");
+    try { await interactions.reactions.toggleLike(target, card, "home_feed"); }
     catch (error) { setActionNotice(error instanceof Error ? error.message : "좋아요를 저장하지 못했어요."); }
   }
   function recordSlide(index: number) {
@@ -261,13 +268,10 @@ export function HomeCard({ card, demo, onViewDetail, bookmarks, notice, onNotice
   const saving = canBookmark && bookmarkPending(bookmarks, target);
   async function toggleBookmark() {
     if (!canBookmark || !bookmarks || saving) return;
-    if (bookmarks.kind === "demo") {
-      bookmarks.toggle(target); setActionNotice(demoBookmarkNotice(saved)); return;
-    }
-    setActionNotice(saved ? "저장을 취소하고 있어요." : "저장하고 있어요.");
+    setActionNotice("");
+    if (bookmarks.kind === "demo") { bookmarks.toggle(target); return; }
     try {
-      const nowSaved = await bookmarks.toggle(target, card.saved);
-      setActionNotice(nowSaved ? "저장했어요." : "저장을 취소했어요.");
+      await bookmarks.toggle(target, card.saved);
     } catch (error) {
       setActionNotice(error instanceof Error ? error.message : "저장하지 못했어요. 다시 시도해 주세요.");
     }
@@ -321,18 +325,15 @@ export function HomeCard({ card, demo, onViewDetail, bookmarks, notice, onNotice
           <button type="button" className={styles.slideButton} aria-label="다음 슬라이드" aria-controls={`${id}-track`}
             disabled={current === slides.length - 1} onClick={() => goTo(current + 1)}>다음</button>
         </div>
-        <div className={styles.indicators} role="group" aria-label={`${card.title} 슬라이드 위치`}>
-          {slides.map((slide, index) => <button key={slide.id} type="button" className={styles.indicator}
-            aria-label={`${index + 1}번 슬라이드 보기`} aria-current={current === index ? "true" : undefined}
-            aria-controls={`${id}-track`} onClick={() => goTo(index)}><span /></button>)}
-        </div>
+        {/* 페이지 숫자 옆 점은 지웠다 (2026-12 디자이너 슬랙 ⑥: 카드 안 요소가 너무 많음). 숫자 · 넘기기 · 이전/다음으로 위치를 안다. */}
         <p id={`${id}-help`} className={styles.srOnly}>좌우로 넘기거나 방향키·이전·다음 버튼으로 탐색하세요. 위아래로 스크롤하면 다른 게시물이 이어져요.</p>
       </div>
     </> : <p className={styles.noSlides} role="status">아직 표시할 슬라이드가 없어요.</p>}
     <div className={styles.actions} role="group" aria-label={`${card.title} 반응 기능`}>
-      {([['share', '공유'], ['like', '좋아요'], ['save', '저장']] as const).map(([icon, label]) =>
-        <button key={icon} type="button" aria-label={label} aria-disabled={(icon === "save" && canBookmark) || (icon === "like" && canLike) ? undefined : true}
-          aria-pressed={icon === "save" && canBookmark ? saved : icon === "like" && canLike ? reaction?.liked === true : undefined}
+      {([['share', '공유'], ['like', '좋아요'], ['save', '저장']] as const).map(([icon, label]) => {
+        const pressed = icon === "save" && canBookmark ? saved : icon === "like" && canLike ? reaction?.liked === true : undefined;
+        return <button key={icon} type="button" aria-label={label} aria-disabled={(icon === "save" && canBookmark) || (icon === "like" && canLike) ? undefined : true}
+          aria-pressed={pressed}
           aria-busy={(icon === "save" && saving) || (icon === "like" && liking) || undefined} disabled={(icon === "save" && saving) || (icon === "like" && liking)}
           data-demo-bookmark={icon === "save" && canBookmark && demo ? card.detailContentId : undefined}
           data-service-bookmark={icon === "save" && canBookmark && !demo ? card.detailContentId : undefined}
@@ -341,10 +342,13 @@ export function HomeCard({ card, demo, onViewDetail, bookmarks, notice, onNotice
             else if (icon === "like" && canLike) { void toggleLike(); }
             else setActionNotice(`${label} 기능은 준비 중이에요. 아직 반영되지 않아요.`);
           }}>
-          <span className={icon === "share" ? undefined : styles.actionCircle} data-bookmarked={icon === "save" && canBookmark ? saved : undefined} data-liked={icon === "like" && canLike ? reaction?.liked === true : undefined}><img src={`/pivot/home/chrome/${icon}.svg`} alt="" width={icon === "share" ? 28 : 24} height={icon === "share" ? 28 : 24} /></span>
-        </button>)}
+          {/* Pressed keeps the grey circle and fills the icon (2026-12 '추가 수정사항' 3297:24218). */}
+          <span className={icon === "share" ? undefined : styles.actionCircle}><img src={`/pivot/home/chrome/${icon}${pressed ? "-on" : ""}.svg`} alt="" width={icon === "share" ? 28 : 24} height={icon === "share" ? 28 : 24} /></span>
+        </button>;
+      })}
     </div>
-    {actionNotice ? <p role="status" className={styles.actionNotice}>{actionNotice}</p> : null}
+    {/* 카드 안 흰 상자 대신 앱 공용 안내 토스트 (화면 아래, 마스코트 위 12px) */}
+    {actionNotice ? <p role="status" className={styles.pendingNotice}>{actionNotice}</p> : null}
     <div className={styles.detail}>
       <button type="button" className={styles.detailButton} data-home-detail={card.detailContentId}
         aria-label={`${card.title} 자세히 보기`} aria-describedby={!onViewDetail ? `${id}-detail-help` : undefined}

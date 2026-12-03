@@ -1,0 +1,49 @@
+{
+  "fileKey": "iLGLjporSKRHdHBdhsKEvV",
+  "page": "범수님",
+  "exportedWith": "local development plugin (Downloads/figma-menu-dump v2), 2026-12-02",
+  "assets": [
+    {
+      "path": "/pivot/debate/guide-bulb.png",
+      "nodeId": "3349:29802",
+      "note": "Figma PNG export at 3x (72x72), shown at 24x24",
+      "sha256": "97a5ad5282d7d9f35fe894b11929a3477410f6378aa3db1d9d81688ad8d0eeb5"
+    },
+    {
+      "path": "/pivot/debate/guide-edit.svg",
+      "nodeId": "3349:29806",
+      "sha256": "4a48be4d3a8e0a8398ce9adf991eaab9e156a4ce719220afd891373ee7c1a979"
+    },
+    {
+      "path": "/pivot/debate/guide-arrow.svg",
+      "nodeId": "3349:29809",
+      "sha256": "61e3a21134adf20a030d86b06fe18f89815b2c3eee675c2ee92016f679434baf"
+    },
+    {
+      "path": "/pivot/debate/guide-groups.svg",
+      "nodeId": "3349:29812",
+      "sha256": "e86e19ec8d1b68d72458e649d0b2cc8b507a282859f53711955897bffd06f2e1"
+    },
+    {
+      "path": "/pivot/debate/guide-chat.svg",
+      "nodeId": "3349:29818",
+      "sha256": "d2ca23d28b8df63f96f3b4daca5012dd0442f21b62512731d1793110701cb90a"
+    },
+    {
+      "path": "/pivot/debate/empty-mascot@1x.png",
+      "nodeId": "2787:14199",
+      "sha256": "6c1f9ebf3e1bfa709ddda6f580f228e4c0d0a502480838fadd75b28886748a8c"
+    },
+    {
+      "path": "/pivot/debate/empty-mascot@2x.png",
+      "nodeId": "2787:14199",
+      "sha256": "0379e1071653d4534a64c578276e061ae7244bddd779155da257ce1e205114fa"
+    },
+    {
+      "path": "/pivot/debate/empty-mascot@3x.png",
+      "nodeId": "2787:14199",
+      "note": "Figma PNG export at 3x of the 195x104 crop; 1x/2x resized with Lanczos",
+      "sha256": "0089c19cde97f0017c5d05c0374702764d2ea9bb66d1a6e0b022a99a297a75e1"
+    }
+  ]
+}

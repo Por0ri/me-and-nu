@@ -76,7 +76,11 @@ async function verify(browser, width, height) {
     await input.fill('가'.repeat(501)); assert.equal(await submit.isDisabled(), true); await screen.getByRole('alert').waitFor();
     await fill('애니 말고 다른 관심분야는 언제 열리나요?', '버그/오류 신고');
     assert.equal(await screen.getByLabel('서비스 문의', { exact: true }).isChecked(), false);
-    assert.equal(await screen.locator('img[src="/pivot/inquiry/check.svg"]').evaluate(img => img.getBoundingClientRect().width), 18);
+    // 2026-12 mock: every type has a 16px circle; only the chosen one is purple with the check.
+    const circles = await screen.locator('input[name="inquiryType"] + span i').evaluateAll(items => items.map(i => {
+      const cs = getComputedStyle(i), r = i.getBoundingClientRect(); return { width: r.width, border: cs.borderColor, check: cs.backgroundImage.includes('/pivot/inquiry/check.svg') };
+    }));
+    assert.deepEqual(circles, [{ width: 16, border: 'rgb(185, 185, 193)', check: false }, { width: 16, border: 'rgb(156, 121, 230)', check: true }]);
     await input.blur();
     await page.screenshot({ path: path.join(output, `filled-${width}.png`), fullPage: true });
     step = 'single flight and receipt'; hold = true; const before = posts.length;

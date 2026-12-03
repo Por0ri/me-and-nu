@@ -306,29 +306,27 @@ async function run(browser, width) {
     await moveTo(expected[0]); await expectSlide(expected[0], 2);
     checks.push('real HOME→TALK→HOME route unmount/remount retains all 123 IDs, deep scroll, TALK focus and multiple offscreen slide indices without another feed request');
 
-    step = 'detail-talk-history-return';
+    step = 'detail-after-talk-return';
     await blur(); await moveTo(deepId); await expectSlide(deepId, 2);
     const deepDetailButton = card(deepId).locator('[data-home-detail]');
     await deepDetailButton.scrollIntoViewIfNeeded(); await deepDetailButton.focus();
     const beforeDetailTalk = await sample('before-detail-talk');
     await deepDetailButton.click(); await detail.waitFor();
-    const detailUrl = page.url();
-    await enterTalk(detail);
-    await page.goBack();
-    await page.waitForURL(detailUrl); await detail.waitFor();
-    assert.deepEqual(await slotIds(), expected, 'history return to DETAIL keeps the complete cached feed');
-    assert.equal(feedRequestCount(), requestsBeforeTalk, 'history return to DETAIL reuses loaded pages');
+    // Detail has no bottom bar since 2026-12 (designer request), so the former DETAIL → TALK → browser Back → DETAIL
+    // hop is impossible (HOME → TALK → HOME is covered above). Keep the DETAIL round trip on the TALK-restored feed.
+    assert.deepEqual(await slotIds(), expected, 'DETAIL keeps the complete cached feed');
+    assert.equal(feedRequestCount(), requestsBeforeTalk, 'DETAIL reuses loaded pages');
     await detail.getByRole('button', { name: '뒤로가기', exact: true }).click();
     await page.waitForFunction(({ top, id }) => Math.abs(document.querySelector('[data-home-state]').scrollTop - top) < 2
       && document.activeElement === document.querySelector(`[data-home-post="${id}"] [data-home-detail]`), { top: beforeDetailTalk.top, id: deepId });
-    await expectSlide(deepId, 2); await sample('detail-talk-history-home-return');
+    await expectSlide(deepId, 2); await sample('detail-after-talk-home-return');
     await blur(); await moveTo(rememberedId); await expectSlide(rememberedId, 4);
-    await sample('detail-talk-retains-offscreen-index');
+    await sample('detail-after-talk-retains-offscreen-index');
     await Promise.all(pendingFeeds);
     assert.equal(feedRequestCount(), requestsBeforeTalk);
     assert.equal(feeds.length, 7);
-    assert.ok(debateFixtures.length >= 2, 'both real TALK visits received only the empty synthetic list');
-    checks.push('DETAIL→TALK→browser back→DETAIL→HOME restores the opener focus, exact scroll and cached slide positions with bounded cards and no feed refetch');
+    assert.ok(debateFixtures.length >= 1, 'the real TALK visit received only the empty synthetic list');
+    checks.push('DETAIL→HOME on the TALK-restored feed restores the opener focus, exact scroll and cached slide positions with bounded cards and no feed refetch');
 
     step = 'hidden-home-resize';
     const rotatedId = expected[100];

@@ -33,10 +33,12 @@ function InquiryReceivedDialog({ onClose }: { onClose: () => void }) {
   </dialog>;
 }
 
-export function InquiryScreen({ state, demo, available, onChange, onSubmit, onMy, onHome, onSaved, onNotifications,
+export function InquiryScreen({ state, demo, available, onChange, onSubmit, onMy, onBack, onHome, onSaved, onNotifications,
   tabs, history, historyVisible = false, onReceived }: {
   state: InquiryState; demo: boolean; available: boolean; onChange: (draft: Partial<InquiryDraft>) => void;
   onSubmit: () => void; onMy: () => void; onHome: () => void; onSaved: () => void; onNotifications?: () => void;
+  /** 머리줄 뒤로 (없으면 onMy). 하단바 MY · 접수 창 닫기와 나눠서 뒤로만 밀기 효과를 준다. */
+  onBack?: () => void;
   tabs?: ReactNode; history?: ReactNode; historyVisible?: boolean; onReceived?: () => void;
 }) {
   const screen = useRef<HTMLElement>(null);
@@ -45,7 +47,8 @@ export function InquiryScreen({ state, demo, available, onChange, onSubmit, onMy
   const locked = busy || state.status === "received" || state.status === "unavailable";
   const length = inquiryLength(state.detail);
   return <main ref={screen} className={`${homeStyles.screen} ${styles.screen}`} data-inquiry-state={state.status} data-inquiry-mode={demo ? "demo" : "service"}>
-    <HomeHeader title="문의 및 신고" showMascot={false} onBack={onMy} onNotifications={onNotifications} />
+    {/* 2026-12 디자이너 슬랙 ③ (12/3 사용자 OK): 안쪽 화면은 로고 대신 뒤로 + 화면 이름 */}
+    <HomeHeader title="문의 및 신고" showTitle showMascot={false} onBack={onBack ?? onMy} onNotifications={onNotifications} />
     {tabs}
     {historyVisible ? history : <form className={styles.form} onSubmit={event => { event.preventDefault(); onSubmit(); }} aria-busy={busy}>
       <h2 className={styles.intro}>문의 유형을 선택하고 세부 내용을 작성해주세요</h2>
@@ -56,7 +59,7 @@ export function InquiryScreen({ state, demo, available, onChange, onSubmit, onMy
           <div className={styles.options}>
             {inquiryTypes.map(type => <label key={type.value} className={styles.option}>
               <input type="radio" name="inquiryType" value={type.value} checked={state.inquiryType === type.value} required onChange={() => onChange({ inquiryType: type.value })} />
-              <span className={styles.optionBody}>{type.label}{state.inquiryType === type.value ? <img src="/pivot/inquiry/check.svg" alt="" width={18} height={18} /> : null}</span>
+              <span className={styles.optionBody}>{type.label}<i aria-hidden="true" /></span>
             </label>)}
           </div>
         </fieldset>

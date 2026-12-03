@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+// 머리줄 뒤로 = 오른쪽으로 빠지는 효과, 알림함 = 밀려 들어오는 효과 (2026-12 디자이너 슬랙 ④, lib/pivot/page-slide.ts)
+import { inboxShown, myPageShown, slideBack, slideForward } from "@/lib/pivot/page-slide";
 import { ApiError, type Session } from "@/lib/api";
 import { loadManagedInterest, type ManagedInterest } from "@/lib/pivot/interest-manage";
 import { isActiveSession } from "@/lib/pivot/services";
@@ -48,7 +50,7 @@ export function InterestManageRoute() {
   const state = owner && result?.owner === owner && result.attempt === attempt ? result.state : null;
   if (state?.status === "ready" || state?.status === "empty") {
     return <InterestScreen selected={state.status === "ready"} onToggle={() => {}} onNext={() => {}} busy={false}
-      manage={{ onBack: () => router.replace(MY_PAGE), onNotifications: () => router.push("/pivot/home?view=notifications&from=interests") }} />;
+      manage={{ onBack: () => slideBack(() => router.replace(MY_PAGE), myPageShown), onNotifications: () => slideForward(() => router.push("/pivot/home?view=notifications&from=interests"), inboxShown) }} />;
   }
   const loading = session.status === "loading" || (!!owner && !state);
   const failed = state?.status === "error" || session.status === "error";

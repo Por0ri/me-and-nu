@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+// 머리줄 뒤로 = 오른쪽으로 빠지는 효과, 알림함 = 밀려 들어오는 효과 (2026-12 디자이너 슬랙 ④, lib/pivot/page-slide.ts)
+import { inboxShown, myPageShown, slideBack, slideForward } from "@/lib/pivot/page-slide";
 import { ApiError } from "@/lib/api";
 import { isBannedNicknameError, NICKNAME_BANNED_MESSAGE, NICKNAME_RULE, NICKNAME_TAKEN_MESSAGE } from "@/lib/pivot/onboarding-service";
 import { checkMyNickname, loadEditableProfile, saveMyNickname, type EditableProfile } from "@/lib/pivot/profile-edit";
@@ -53,7 +55,7 @@ export function ProfileEditRoute() {
       if (mounted.current) setSaving(false);
     }
   }
-  if (active && profile) return <ProfileEditScreen profile={profile} onBack={() => router.replace(MY_PAGE)} onNotifications={() => router.push(INBOX)} onSave={(nickname) => void save(nickname)}
+  if (active && profile) return <ProfileEditScreen profile={profile} onBack={() => slideBack(() => router.replace(MY_PAGE), myPageShown)} onNotifications={() => slideForward(() => router.push(INBOX), inboxShown)} onSave={(nickname) => void save(nickname)}
     onType={() => setMessage("")} saving={saving} message={message} check={checkMyNickname} />;
   if (session.status === "loading" || (active && !failed)) return <PivotFrame decorated={false}>{null}</PivotFrame>;
   return <PivotFrame>

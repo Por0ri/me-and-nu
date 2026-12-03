@@ -146,7 +146,9 @@ async function verify(browser, width) {
         assert.equal(original.color, 'rgb(199, 172, 251)'); assert.equal(original.size, '11px'); assert.equal(original.weight, '500');
         await track.focus(); await page.keyboard.press('End'); await pause(100); assert.equal(await track.evaluate(el => Math.round(el.scrollLeft / el.clientWidth)), 1);
         await page.keyboard.press('Home'); await pause(100); assert.equal(await track.evaluate(el => Math.round(el.scrollLeft / el.clientWidth)), 0);
-        await carousel.getByRole('button', { name: '2번 슬라이드 보기' }).click(); await pause(100); assert.equal(await track.evaluate(el => Math.round(el.scrollLeft / el.clientWidth)), 1);
+        // The page dots were removed in 2026-12 per the designer; the focus-revealed next button covers the control path.
+        await carousel.getByRole('button', { name: '다음 슬라이드', exact: true }).focus(); await page.keyboard.press('Enter');
+        await pause(100); assert.equal(await track.evaluate(el => Math.round(el.scrollLeft / el.clientWidth)), 1);
         comparisons.push({ scope, imageKind, ...original, pages: 2 });
       }
     }

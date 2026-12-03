@@ -1,8 +1,10 @@
 "use client";
 // My Page taste edit (temporary, 2026-11 user test): the onboarding Q1~Q3 screens opened with the saved answers.
 import Link from "next/link";
-import { useEffect, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+// Q1 뒤로 · 나가기 = 오른쪽으로 빠지는 효과 (2026-12 디자이너 슬랙 ④, lib/pivot/page-slide.ts)
+import { myPageShown, slideBack } from "@/lib/pivot/page-slide";
 import { ApiError, type Session } from "@/lib/api";
 import { buildSelectionDraft, initialOnboardingState, isStateComplete, type OnboardingState } from "@/lib/pivot/onboarding";
 import { isActiveSession } from "@/lib/pivot/services";
@@ -74,6 +76,10 @@ export function TasteEditRoute() {
   // Back from Q1 leaves without saving.
   const leaving = ready && state.step === "interest";
   useEffect(() => { if (leaving) router.replace(MY_PAGE); }, [leaving, router]);
+  // Q1 에서 뒤로 = 마이페이지로 빠지는 효과 (2026-12 디자이너 슬랙 ④). 단계를 먼저 바꾸면 (위 leaving) 다른 화면이
+  // 한 번 그려진 뒤라 그 화면이 빠져나가 보여서, exitStep="q1" 로 단계를 바꾸지 않고 (busy 도 없이) 바로 나간다.
+  // leaving 은 다른 길로 interest 가 될 때를 위한 그물로 남긴다.
+  const leave = useCallback(() => slideBack(() => router.replace(MY_PAGE), myPageShown), [router]);
 
   async function save() {
     if (lock.current || !isStateComplete(state)) return;
@@ -113,6 +119,6 @@ export function TasteEditRoute() {
   if (state.step === "result") return <TasteEditResult state={state} saving={saving} error={error} onSave={() => void save()}
     onEdit={() => { setError(""); dispatch({ type: "edit-again" }); }} />;
   // 2026-11 design feedback: like signup, the questions start with the progress row (no me;nu logo or bell on top).
-  return <OnboardingFlow state={state} dispatch={dispatch} mode="service" catalog={tasteCatalog} copy={tasteQuestionCopy(hints)} onExit={() => router.replace(MY_PAGE)}
+  return <OnboardingFlow state={state} dispatch={dispatch} mode="service" catalog={tasteCatalog} copy={tasteQuestionCopy(hints)} onExit={leave} exitStep="q1"
     submission={{ submitting: saving, error, onSubmit: () => void save() }} />;
 }

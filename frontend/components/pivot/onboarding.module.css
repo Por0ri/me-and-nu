@@ -83,7 +83,8 @@
 .resultDecorations { position: absolute; inset: 0; pointer-events: none; z-index: -1; }
 .topDecoration { position: absolute; left: -235px; top: -237px; }
 .sideDecoration { position: absolute; left: calc(100% - 110px); top: 153px; }
-.resultBody { position: relative; margin: 156px 24px 0; }
+/* 결과 제목 위치: 시안 (3436:16195 · 2001:13425) 의 y 115 - 상태 표시줄 45 = 70 (예전 156 은 첫 구현 값, 2026-12 시안대로) */
+.resultBody { position: relative; margin: 70px 24px 0; }
 .resultBody h1 { font-size: 24px; line-height: 34px; font-weight: 700; text-align: center; }
 .frame .resultMode { position: absolute; top: -29px; left: 0; right: 0; color: #7043b4; font-size: 11px; line-height: 18px; text-align: center; }
 .resultMascot { position: relative; width: 195px; height: 104px; overflow: hidden; margin: 32px auto 0; }
@@ -99,9 +100,14 @@
 .summaryChips { display: flex; gap: 8px; min-width: 0; margin: 0; padding: 0 8px 0 0; list-style: none; overflow-x: auto; scrollbar-width: none; }
 .summaryChips::-webkit-scrollbar { display: none; }
 .answerTag { flex: none; padding: 5px 10px; border-radius: 28px; background: #decfff; color: #27272a; font-size: 13px; line-height: 18px; font-weight: 500; white-space: nowrap; }
+.frame .resultHint { margin-top: 16px; color: #71717a; font-size: 14px; line-height: 20px; text-align: center; word-break: keep-all; }
 .frame .connectionNotice { font-size: 12px; line-height: 18px; color: #71717a; margin-top: 16px; text-align: center; }
 .frame .homeFeedback { font-size: 13px; line-height: 20px; margin-top: 10px; color: #7043b4; text-align: center; }
 .homeFeedback:empty { display: none; }
+/* 온보딩 결과: 주요 버튼 아래 '다시 선택하기' 글자가 16px 아래 (버튼 칸 위아래 12px 라 4px) · 화면 아래 56px (12 + 44) */
+/* 글자 14/20 은 시안 값. 공용 '.root button { font: inherit }' 가 줄 높이를 24 로 덮어서 버튼이 48 이 되던 것을 여기서 되돌림 */
+.resultActions .reselect { margin: 4px 0 0; font-size: 14px; line-height: 20px; }
+.resultActions { padding-bottom: max(44px, env(safe-area-inset-bottom)); }
 .reselect { display: block; width: 100%; min-height: 44px; margin: 0 0 4px; padding: 12px 8px; border: 0; background: transparent; color: #71717a; text-decoration: underline; text-underline-position: under; font-size: 14px; line-height: 20px; }
 .restart { display: block; border: 0; padding: 10px; min-height: 44px; margin: 8px auto 0; background: transparent; color: #7043b4; text-decoration: underline; font-size: 14px; }
 /* Sizes and colours measured from the design: logo 77px down (same as the question screens, status bar included). */
@@ -218,5 +224,5 @@
   .interestBody h1 { font-size: 28px; line-height: 38px; }
   .questionBody h1 { font-size: 22px; line-height: 32px; }
   .actions { padding-bottom: max(28px, env(safe-area-inset-bottom)); }
-  .resultBody { margin-top: 112px; }
+  .resultActions { padding-bottom: max(16px, env(safe-area-inset-bottom)); }
 }

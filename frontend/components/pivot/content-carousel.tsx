@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 import { API_UNAUTHORIZED_EVENT } from "@/lib/api";
 import { orderedHomeSlides, type HomeSlideModel } from "@/lib/pivot/home";
 import homeStyles from "./home.module.css";
@@ -101,18 +101,15 @@ function SlideFigure({ slide, enabled, focusable, home = false, onFirstImageRead
   slide: HomeSlideModel; enabled: boolean; focusable: boolean; home?: boolean;
   onFirstImageReady?: () => void;
 }) {
-  const box = slide.layout?.textOverlayBox;
-  const overlay = !!box && !!slide.titleLines;
-  const region: CSSProperties | undefined = box && !home ? {
-    left: `${box.x * 100}%`, top: `max(56px, ${box.y * 100}%)`, width: `${box.width * 100}%`, height: `${box.height * 100}%`,
-    maxHeight: `max(0px, calc(100% - max(56px, ${box.y * 100}%) - 12px))`,
-  } : undefined;
+  // The server still marks which slides carry copy (textOverlayBox), but home and detail both place it
+  // bottom-left over the scrim as the mocks draw it (2026-12 '추가 수정사항': detail too, not at the server box).
+  const overlay = !!slide.layout?.textOverlayBox && !!slide.titleLines;
   return <figure className={styles.stage}>
     <HomeEntryImage onReady={onFirstImageReady}>
       <SlideImage key={slide.image?.src ?? "missing"} slide={slide} enabled={enabled} />
     </HomeEntryImage>
-    {home && overlay ? <div className={styles.previewScrim} aria-hidden="true" /> : null}
-    {overlay ? <figcaption className={styles.overlay} style={region} tabIndex={!home && focusable ? 0 : -1}
+    {overlay ? <div className={styles.previewScrim} aria-hidden="true" /> : null}
+    {overlay ? <figcaption className={styles.overlay} tabIndex={!home && focusable ? 0 : -1}
       aria-label={home ? "카드 미리보기" : "카드 본문"} data-slide-overlay="" data-carousel-overlay="">
       {slide.eyebrow ? <p className={styles.eyebrow}>{slide.eyebrow}</p> : null}
       <h3 className={styles.title}>{home ? slide.titleLines!.join("\n") : slide.titleLines!.map((line, lineIndex) => <span key={lineIndex}>{line}</span>)}</h3>
@@ -230,10 +227,7 @@ export function ContentCarousel({ slides: sourceSlides, title, labelledBy, scope
       </p>
       <button type="button" className={`${homeStyles.slideButton} ${styles.slideButton}`} aria-label="다음 슬라이드" aria-controls={`${id}-track`} disabled={current === slides.length - 1} onClick={() => goTo(current + 1)}>다음</button>
     </div>
-    <div className={`${homeStyles.indicators} ${styles.indicators}`} role="group" aria-label={`${title} 슬라이드 위치`}>
-      {slides.map((slide, index) => <button type="button" className={homeStyles.indicator} key={slide.id} aria-label={`${index + 1}번 슬라이드 보기`}
-        aria-current={current === index ? "true" : undefined} aria-controls={`${id}-track`} onClick={() => goTo(index)}><span /></button>)}
-    </div>
+    {/* 페이지 숫자 옆 점은 홈 · 상세 모두 지웠다 (2026-12 디자이너 슬랙 ⑥). 숫자 · 넘기기 · 이전/다음 · 방향키로 위치를 안다. */}
     <p className={styles.srOnly} id={`${id}-help`}>좌우로 넘기거나 방향키·이전·다음 버튼으로 탐색하세요. {scope === "home" ? "카드는 미리보기예요. 상세 본문은 자세히 보기에서 읽을 수 있어요." : "상세 본문과 출처는 카드뉴스 아래에서 확인할 수 있어요."}</p>
   </div>;
 }

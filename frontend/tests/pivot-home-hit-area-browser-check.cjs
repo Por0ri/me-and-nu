@@ -50,8 +50,9 @@ async function settled(page, track) {
   throw new Error('Native scroll did not settle: ' + JSON.stringify(last));
 }
 async function selectSlide(page, post, index) {
-  await post.getByRole('button', { name: `${index + 1}번 슬라이드 보기`, exact: true }).click();
+  // The page dots (N번 슬라이드 보기) were removed in 2026-12 per the designer; scroll the track to the slide instead.
   const track = post.locator('[data-home-track]');
+  await track.evaluate((e, index) => e.scrollTo({ left: index * e.clientWidth }), index);
   await page.waitForFunction(({ id, index }) => {
     const e = document.getElementById(id); return Math.abs(e.scrollLeft - index * e.clientWidth) < 1;
   }, { id: await track.getAttribute('id'), index });
@@ -339,13 +340,13 @@ async function aiChecks(page, posts, cdp) {
             const detailControl = measured.controls.find(c => c.label.endsWith(' 자세히 보기'));
             assert.deepEqual([detailControl.rect.width, detailControl.rect.height], [88, 44]);
             near(measured.card.bottom - measured.visual.detail.bottom, 12, 'Detail face bottom inset');
-            if (viewport.width === 375) {
-              near(measured.card.width, 327, 'Figma card width'); near(measured.card.height, 408, 'Figma card height');
-              near(measured.card.height - measured.visual.reactionStart, 146, 'Reaction stack top reserve');
-              near(measured.card.height - measured.visual.reactionEnd, 48, 'Reaction stack bottom inset');
-              near(measured.card.height - measured.visual.detailStart, 36, 'Detail face top inset');
-              assert.ok(Math.abs(measured.visual.gap - 12) < .1, 'Figma visual gap remains 12px');
-            }
+            // 2026-12 '추가 수정사항': the reactions hang 12px above 자세히 보기 on every card size, not only at 375px
+            // (the old 64% top floated them up on wider phones).
+            near(measured.card.height - measured.visual.reactionStart, 146, 'Reaction stack top reserve');
+            near(measured.card.height - measured.visual.reactionEnd, 48, 'Reaction stack bottom inset');
+            near(measured.card.height - measured.visual.detailStart, 36, 'Detail face top inset');
+            assert.ok(Math.abs(measured.visual.gap - 12) < .1, 'Figma visual gap remains 12px');
+            if (viewport.width === 375) { near(measured.card.width, 327, 'Figma card width'); near(measured.card.height, 408, 'Figma card height'); }
             assert.ok(measured.points.every(p => p.bookmark), 'Bookmark center, edges and corners must hit the bookmark');
             assert.deepEqual([measured.controls.find(c => c.label === '저장').rect.width, measured.controls.find(c => c.label === '저장').rect.height], [44, 35]);
             await toggleAt(page, bookmark);

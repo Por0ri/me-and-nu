@@ -47,41 +47,45 @@
 /* Figma 1828:11797/11798: 247px including 10px padding, anchored bottom-left.
    Sharing a grid row lets the five-stop scrim follow the actual copy height:
    136px for two title/body lines, 156px for the three-line body (1828:12130).
-   Agent PNGs may already contain a scrim; do not add another full-card shade. */
-.carousel[data-content-carousel="home"] .stage { display: grid; grid-template-rows: minmax(0, 1fr) auto; }
-.carousel[data-content-carousel="home"] .image { position: absolute; inset: 0; }
+   Agent PNGs may already contain a scrim; do not add another full-card shade.
+   2026-12 '추가 수정사항' (3297:24821): 상세 카드도 같은 틀 (글자가 카드 아래 10px 에 붙고 같은 그라데이션).
+   예전 상세는 서버가 준 글자 상자 자리에 얹어서 글자가 카드 아래에서 60px 가까이 떠 있었다. 줄 자르기는 홈만. */
+.carousel:is([data-content-carousel="home"], [data-content-carousel="detail"]) .stage { display: grid; grid-template-rows: minmax(0, 1fr) auto; }
+.carousel:is([data-content-carousel="home"], [data-content-carousel="detail"]) .image { position: absolute; inset: 0; }
 .previewScrim { position: relative; grid-area: 2 / 1; pointer-events: none; background: linear-gradient(180deg, rgb(0 0 0 / 1%) 0%, rgb(0 0 0 / 10%) 20.673%, rgb(0 0 0 / 40%) 51.442%, rgb(0 0 0 / 80%) 79.327%, #000 100%); }
-.carousel[data-content-carousel="home"] .overlay { position: relative; grid-area: 2 / 1; align-self: end; margin: 10px; width: min(227px, calc(100% - 100px)); overflow: clip; }
+.carousel:is([data-content-carousel="home"], [data-content-carousel="detail"]) .overlay { position: relative; grid-area: 2 / 1; align-self: end; margin: 10px; width: min(227px, calc(100% - 100px)); overflow: clip; }
 .carousel[data-content-carousel="home"] :is(.title, .copy) { white-space: pre-line; }
 .carousel[data-content-carousel="home"] :is(.eyebrow, .title, .copy p) { display: -webkit-box; -webkit-box-orient: vertical; overflow: clip; }
 .carousel[data-content-carousel="home"] .eyebrow { -webkit-line-clamp: 1; }
 .carousel[data-content-carousel="home"] .title { -webkit-line-clamp: 3; }
 .carousel[data-content-carousel="home"] .copy p { -webkit-line-clamp: 3; }
-.carousel[data-content-carousel="home"] .stage:has([data-carousel-image-state="error"]) { display: flex; }
-.carousel[data-content-carousel="home"] .stage:has([data-carousel-image-state="error"]) .overlay { margin: 0 var(--error-right) var(--error-bottom) 12px; right: auto; bottom: auto; }
+.carousel:is([data-content-carousel="home"], [data-content-carousel="detail"]) .stage:has([data-carousel-image-state="error"]) { display: flex; }
+.carousel:is([data-content-carousel="home"], [data-content-carousel="detail"]) .stage:has([data-carousel-image-state="error"]) .overlay { margin: 0 var(--error-right) var(--error-bottom) 12px; right: auto; bottom: auto; }
+/* 상세의 불러오는 중 · 실패 글자 줄은 예전처럼 카드 폭을 다 쓴다. */
+.carousel[data-content-carousel="detail"] .stage:is(:has([data-carousel-image-state="loading"]), :has([data-carousel-image-state="error"])) .overlay { align-self: stretch; }
 /* Keep PR #24's separate error/status row and retry target free of the scrim. */
 .stage:has([data-carousel-image-state="error"]) .previewScrim,
 .stage:has([data-carousel-image-state="loading"]) .previewScrim { display: none; }
 /* Keep existing navigation available without covering the final bottom copy. */
 .carousel .position { top: 12px; bottom: auto; }
-.carousel .indicators { top: 0; bottom: auto; }
 .carousel:has(:focus-visible) .slideButton { opacity: 1; pointer-events: auto; }
 @media (hover: hover) and (pointer: fine) { .carousel:hover .slideButton { opacity: 1; pointer-events: auto; } }
 .carousel .slideButton:disabled { pointer-events: none; }
 .carousel[data-content-carousel="detail"] .track { cursor: grab; }
 .track[data-dragging="true"] { scroll-snap-type: none; scroll-behavior: auto; cursor: grabbing; user-select: none; }
 
-/* Detail only: reserve a top control row. The image-relative copy remains a
-   non-scrollable preview; the article body is rendered below the carousel. */
-.carousel[data-content-carousel="detail"] .overlay { overflow: clip; display: flow-root; }
-.carousel[data-content-carousel="detail"] .legacyCaption { max-height: calc(100% - 76px); overflow: clip; }
-.carousel[data-content-carousel="detail"] .slideButton { align-self: flex-start; top: 0; }
-.carousel[data-content-carousel="detail"] .position { left: 48px; }
-.carousel[data-content-carousel="detail"] .indicators { left: 92px; right: 48px; }
-/* Loading and failure guidance/retry occupy their own row below navigation. */
+/* Detail only. The copy remains a non-scrollable preview; the article body is rendered below the carousel.
+   2026-12 디자이너 슬랙 ⑤: 페이지 숫자는 홈처럼 맨 왼쪽 위 (12, 12), PC 이전 · 다음 버튼은 홈 카드처럼 카드 가운데 높이
+   (상세 카드엔 오른쪽 반응 버튼 줄이 없어서 홈처럼 위로 올리지 않는다). 그래서 위 44px 버튼 칸이 없어졌다.
+   상세 글자는 줄을 자르지 않고 숫자 상자 아래까지만 자란다
+   (카드 높이 = 폭 × 1632/1308 = 124.77cqw, 빼는 52px = 숫자 상자 아래 끝 32 + 틈 10 + 아래 여백 10). */
+.carousel[data-content-carousel="detail"] .overlay { overflow: clip; display: flow-root; max-height: calc(124.77cqw - 52px); }
+.carousel[data-content-carousel="detail"] .legacyCaption { max-height: calc(100% - 62px); overflow: clip; }
+.carousel[data-content-carousel="detail"] .slideButton { top: 0; }
+/* Loading and failure guidance/retry occupy their own row below the counter. */
 .carousel[data-content-carousel="detail"] .stage:has([data-carousel-image-state="loading"]) { display: flex; flex-direction: column; background: #efe7ff; }
 .carousel[data-content-carousel="detail"] .stage:has([data-carousel-image-state="loading"]) .imageFrame { position: static; flex: none; }
-.carousel[data-content-carousel="detail"] .imageState { position: static; padding: 56px 12px 12px; }
+.carousel[data-content-carousel="detail"] .imageState { position: static; padding: 44px 12px 12px; }
 .carousel[data-content-carousel="detail"] .stage:has([data-carousel-image-state="loading"]) .overlay {
   position: relative; flex: 1; min-height: 0; margin: 0 12px 12px;
   left: auto !important; top: auto !important; width: auto !important; height: auto !important;

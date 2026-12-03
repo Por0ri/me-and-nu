@@ -1,13 +1,33 @@
-/* My Page 프로필 수정 (2026-11 design). The card and the nickname box are the onboarding .profileField ones;
-   these rules only place them and fill in what onboarding scopes to its own frame. */
+/* My Page 프로필 수정: 2026-11 design → 2026-12 연주님 '추가 수정사항' 3297:24123 (the screen name in the header,
+   a photo row). The card and the nickname box are the onboarding .profileField ones; these rules only place them and
+   fill in what onboarding scopes to its own frame. */
 .screen { padding-bottom: 40px; }
-.content { display: flex; flex-direction: column; padding-top: 16px; }
+/* Mock header: 8px above and below the 28px title; the 12px under it keeps the heading at y=101 as before. */
+.screen > header { height: 44px; }
+.content { display: flex; flex-direction: column; padding-top: 12px; }
 .title { margin: 0; color: #27272a; font-size: 16px; font-weight: 600; line-height: 24px; }
-.content > .card { margin-top: 12px; padding-top: 16px; }
-.who .name { margin: 0; color: #27272a; font-size: 16px; font-weight: 600; line-height: 24px; overflow-wrap: anywhere; }
-.who .email { margin: 4px 0 0; color: #71717a; font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }
-.divider { height: 1px; margin: 16px -8px 29px; border: 0; background: #d4d4d8; }
-.card p[role="alert"] { margin-top: 10px; color: #ff0000; font-size: 15px; line-height: 22px; }
+/* Mock card: no line, r8, 0 0 4px #e0bafb, 10/12px padding plus 12px under the nickname box. */
+.content > .card { margin-top: 12px; padding: 10px 12px 22px; border: 0; border-radius: 8px; box-shadow: 0 0 4px #e0bafb; }
+/* Photo row: 12px padding, 80px circle, 16px, then name/email and the photo button; a 1px #d4d4d8 line under it. */
+.profile { display: flex; align-items: center; gap: 16px; padding: 12px; border-bottom: 1px solid #d4d4d8; }
+.avatar { flex: none; display: grid; place-items: center; width: 80px; height: 80px; border-radius: 50%; background: #efe7ff; color: #52525b; font-size: 24px; font-weight: 500; line-height: 36px; }
+.who { flex: 1; min-width: 0; }
+.who .name { margin: 0; color: #27272a; font-size: 20px; font-weight: 700; line-height: 28px; overflow-wrap: anywhere; }
+.who .email { margin: 0; color: #71717a; font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }
+/* The mock's 30px button (1px #9c79e6 line, 6/12px padding, 10px after the camera) sits in a 44px touch target;
+   the 5px/-7px margins keep the mock's 12px gap under the email and the 115px row. */
+.photo { display: grid; align-items: center; width: fit-content; min-height: 44px; margin: 5px 0 -7px; padding: 0; border: 0; background: transparent; cursor: pointer; }
+.photo > span { display: flex; align-items: center; gap: 10px; padding: 6px 12px; border: 1px solid #9c79e6; border-radius: 8px; background: white; color: #9c79e6; font-size: 12px; font-weight: 600; line-height: 16px; white-space: nowrap; }
+.photo img { flex: none; display: block; max-width: none; }
+.photo:focus-visible { outline: none; }
+.photo:focus-visible > span { outline: 2px solid #7043b4; outline-offset: 2px; }
+/* Nickname box 279px wide (12px in from the row), 28px under the line. */
+.nickname { margin-top: 28px; padding-inline: 12px; }
+/* Mock box: 16/600/24 text 8px inside the line, the n/20 count 11/500/16 8px from the right. */
+.content .card input { padding: 0 44px 0 8px; font-size: 16px; line-height: 24px; }
+.content .card input + span { right: 9px; font-size: 11px; font-weight: 500; line-height: 16px; }
+/* 닉네임 안내 (중복 등, 2026-12 피그마 3349:25789): 도움말 12px 아래 400 14/20 #ff0000 */
+.card p[role="alert"] { margin-top: 12px; color: #ff0000; font-size: 14px; font-weight: 400; line-height: 20px; }
 /* The design keeps the same light border while typing. */
 .card input:focus-visible { outline: none; }
-.actions { margin-top: 42px; }
+.actions { margin-top: 40px; }

@@ -103,7 +103,7 @@ test('Superseded requests and cancellation ignore late identities', async () => 
 test('Ready Demo renders accessible switches, all menus, a single MY selection, and disclosure', async () => {
   const html = render(await mockMyPageSource.load(options()));
   assert.match(html, /미뉴님/); assert.match(html, /demo\*\*\*@example.com/);
-  for (const label of ['프로필 수정', '내 활동', '관심분야 관리', '문의 및 신고', '이용약관', '개인정보처리방침', '로그아웃', '회원탈퇴']) assert.ok(html.includes(label), label);
+  for (const label of ['프로필 수정', '내 활동', '관심분야 관리', '문의 및 신고', '이용약관', '개인정보 처리방침', '로그아웃', '회원탈퇴']) assert.ok(html.includes(label), label);
   assert.equal((html.match(/role="switch"/g) || []).length, 2);
   assert.equal((html.match(/aria-current="page"/g) || []).length, 1);
   assert.match(html, /aria-current="page"[^>]*><span>MY/);

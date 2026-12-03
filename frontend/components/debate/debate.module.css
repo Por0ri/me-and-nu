@@ -22,6 +22,8 @@
   --home-muted: #71717a;
   --home-line: #e4e4e7;
   --home-accent: var(--pivot-primary, #7043b4);
+  /* 머리 부분 높이: 첫 화면은 홈과 같은 40px, 화면 이름을 쓰는 안쪽 화면은 시안대로 44px (아래 .homeHeader[data-titled]) */
+  --debate-header: 40px;
   position: relative;
   width: 100%;
   max-width: 430px;
@@ -58,6 +60,9 @@
 /* 첫 화면·내 활동 머리 부분: 홈 머리 부분(home.module.css .header, 높이 40px)을 감싸 위에 붙여 둔다.
    홈의 .stickyHeader 와 같은 여백이라 홈과 토론방을 오가도 로고·알림이 같은 자리에 있다. */
 .homeHeader { position: sticky; top: 0; z-index: 5; margin-inline: -24px; padding: env(safe-area-inset-top, 0px) 24px 0; background: var(--debate-bg); }
+/* 안쪽 화면(채팅방 · 주제 올리기 · 내 활동, 2026-12 피그마): 로고 대신 뒤로가기 + 화면 이름, 머리 높이 44px (위아래 8 + 28) */
+.homeHeader[data-titled] > header { height: 44px; }
+.screen:has(.homeHeader[data-titled]) { --debate-header: 44px; }
 .headerTitle { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; }
 .headerTitle h1 { overflow: hidden; font-size: 17px; font-weight: 700; line-height: 24px; white-space: nowrap; text-overflow: ellipsis; }
 .logo { display: block; flex: none; }
@@ -76,15 +81,18 @@
 .liveDot[data-state="stopped"] { color: var(--debate-danger); }
 .liveDot:not([data-state="live"])::before { animation: none; }
 
-/* 탭 (2026-11-23 시안): 글씨 16px, 첫 탭은 왼쪽(24px)·가운데 탭은 가운데·끝 탭은 오른쪽 끝에 맞춘다.
-   고른 탭의 밑줄(#825abd, 2px)은 글자보다 양쪽 6px 길다. 탭 줄 높이 48px. data-spread 면 탭 사이를 똑같이 벌린다. */
-.tabs { position: sticky; top: calc(40px + env(safe-area-inset-top, 0px)); z-index: 4; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0 -24px; padding: 0 24px; border-bottom: 1px solid #f3eaf8; background: var(--debate-bg); }
+/* 탭 (2026-12 피그마 토론방 교체): 글씨 16/24, 고른 탭은 600 #52525b · 나머지 400 #71717a. 첫 탭은 왼쪽(24px)·가운데 탭은 가운데·끝 탭은 오른쪽 끝.
+   고른 탭의 밑줄(#52525b, 2px)은 글자보다 양쪽 5px 길고 구분선(#efe7ff) 위에 겹친다. data-spread 면 탭 사이를 똑같이 벌린다.
+   시안의 탭 줄은 머리(44) 아래 45px (글자 위 10px). 첫 화면은 머리가 40px 이라 탭을 4px 키우고 글자를 4px 내려서 탭 밑선 · 아래 내용이 시안과 같은 자리 */
+.tabs { position: sticky; top: calc(var(--debate-header) + env(safe-area-inset-top, 0px)); z-index: 4; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0 -24px; padding: 0 24px; border-bottom: 1px solid #efe7ff; background: var(--debate-bg); }
 .tabs[data-spread] { display: flex; justify-content: space-between; }
-.screen .tab { position: relative; justify-self: center; height: 48px; margin-inline: -6px; padding: 0 6px; border: 0; background: transparent; color: var(--debate-muted); font-size: 16px; line-height: 22px; white-space: nowrap; }
+.screen .tab { position: relative; justify-self: center; height: calc(88px - var(--debate-header)); margin-inline: -5px; padding: calc(44px - var(--debate-header)) 5px 0; border: 0; background: transparent; color: #71717a; font-size: 16px; font-weight: 400; line-height: 24px; white-space: nowrap; }
+/* 내 활동 탭은 시안에서 글자가 1px 더 아래 (위 11px) */
+.screen .tabs[data-spread] .tab { padding-top: 2px; }
 .screen .tab:first-child { justify-self: start; }
 .screen .tab:last-child { justify-self: end; }
-.screen .tab[aria-selected="true"] { color: var(--debate-primary); font-weight: 700; }
-.tab[aria-selected="true"]::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; border-radius: 2px; background: #825abd; }
+.screen .tab[aria-selected="true"] { color: #52525b; font-weight: 600; }
+.tab[aria-selected="true"]::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: #52525b; }
 /* 아주 좁은 폰(360px 미만)에서는 '내 활동' 탭 세 개(16px 이면 글자 폭 합이 약 273px)가 서로 붙어서 조금 작게 쓴다 */
 @media (max-width: 359px) { .screen .tabs[data-spread] .tab { font-size: 14px; } }
 
@@ -97,17 +105,23 @@
 .screen .searchArea input:focus-visible { outline: none; }
 .screen[data-search-open] :is(.homeHeader, .tabs) { z-index: 7; }
 .searchArea + .stack { padding-top: 0; }
-/* 검색 결과 (시안): "‘나루토’ 검색 결과 · 검색 결과 닫기" 줄은 홈과 같은 글씨, 간격은 시안대로 검색창 아래에 붙여 둔다 */
-.resultsHead { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 40px; margin-bottom: 6px; }
-.resultsHead h2 { min-width: 0; color: var(--home-muted); font-size: 14px; font-weight: 500; line-height: 22px; }
-.resultsHead h2 strong { color: var(--home-ink); font-size: 16px; font-weight: 700; }
-.screen .resultsHead button { flex: none; padding: 10px 0; border: 0; background: transparent; color: var(--home-accent); font-size: 14px; font-weight: 600; line-height: 20px; }
+/* 검색 결과 줄은 검색창 바로 아래 (2026-12 피그마 2809:11338: 다른 때의 4px 띄움 없음) */
+.searchArea:has(+ .results) > [role="search"] { margin-bottom: 0; }
+/* 검색 결과 (2026-12 피그마 2809:11338): 검색창 바로 아래 높이 50 줄 (홈 검색 결과 줄과 같은 값, 검색창 · 목록 · 결과 없음은 홈 검색 부품 공용). "‘나루토’" 600 18/26 #27272a → 8 → "검색 결과" 600 16/24 #52525b,
+   오른쪽 "검색 결과 닫기" 600 16/24 보라. 카드는 그 줄 바로 아래 */
+.resultsHead { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 50px; }
+.resultsHead h2 { min-width: 0; color: #52525b; font-size: 16px; font-weight: 600; line-height: 24px; }
+.resultsHead h2 strong { margin-right: 4px; color: #27272a; font-size: 18px; font-weight: 600; line-height: 26px; }
+.screen .resultsHead button { flex: none; padding: 13px 0; border: 0; background: transparent; color: var(--home-accent); font-size: 16px; font-weight: 600; line-height: 24px; }
 .results .stack { padding-top: 0; }
 
 /* 주제 카드 (실시간 토론방·주제 투표·지난 토론방·내 활동, 2026-11-23 시안 값 · 글씨는 시안 문장 폭으로 잼):
-   안쪽 여백 12px, 테두리 #decfff (2026-11-27 피그마), 모서리 12px. 칩 20px(11px) → 제목 16px → 설명 12px 3줄까지 → 양쪽 선택지 → 작성자 줄 24px(10px) → 버튼 28px(12px) */
+   안쪽 여백 12px, 테두리 #decfff (2026-11-27 피그마), 모서리 12px. 칩 20px(11px) → 제목 16px → 설명 12px 3줄까지 → 양쪽 선택지 → 작성자 줄 24px(10px) → 버튼 28px(12px).
+   실시간 토론방 카드(참여 중인 방 · 검색 결과 포함)는 테두리가 더 옅은 #efe7ff (2026-12 피그마) */
 .topicCard { display: flex; flex-direction: column; padding: 12px; border: 1px solid #decfff; border-radius: 12px; background: #fff; color: inherit; text-decoration: none; }
-.topicCard > .chips { margin-bottom: 3px; }
+.topicCard[data-kind="live"] { border-color: #efe7ff; }
+/* 칩 ~ 제목 2px (2026-12 피그마) */
+.topicCard > .chips { margin-bottom: 2px; }
 /* 글씨 값 (2026-11-27 피그마 속성): 작품 알약 Overline 500 11/16 #7043b4 · 주제 H4 600 16/24 #27272a · 설명 Caption 400 12/18 ·
    얼굴 글자 Caption 2 500 12/18 · 닉네임 Overline 500 11/16 ·
    참여 인원 · 남은 시간 500 10/16 (색은 셋 다 #52525b) · 버튼 700 12/24 #fafafa */
@@ -117,50 +131,57 @@
    줄 끝은 피그마처럼 글자 단위로 끊는다 (word-break: normal, 영어 단어는 안 쪼갬). 토론방 화면 기본값은 단어째로 넘기는 keep-all (2026-11-27 디자인 의견) */
 .topicDescription { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; margin-top: 2px; color: #52525b; font-size: 12px; line-height: 18px; white-space: pre-line; word-break: normal; overflow-wrap: anywhere; }
 .topicMeta { display: flex; align-items: center; gap: 8px; min-height: 24px; margin-top: 4px; color: #52525b; font-size: 10px; line-height: 16px; }
-.topicCard > :is(.fillButton, .softFillButton, .cardButtons) { margin-top: 10px; }
-/* 주제 투표 카드는 표 수·막대가 있어 작성자 줄 위아래가 조금 더 넓다 (시안) */
-.topicMeta:has(.voteMini) { margin-top: 8px; }
-.topicMeta:has(.voteMini) + :is(.fillButton, .softFillButton) { margin-top: 12px; }
+.topicCard > :is(.lineButton, .cardButtons) { margin-top: 10px; }
+/* 주제 투표 카드는 표 수·막대(높이 27)가 있어 작성자 줄 위아래가 10px, 표 수 ~ 남은 날 4px (2026-12 피그마) */
+.topicMeta:has(.voteMini) { gap: 4px; margin-top: 10px; }
 /* 올린 사람: 닉네임 · 얼굴 첫 글자 색은 #52525b, 닉네임 11px · 줄 16px (2026-11-27 피그마) */
 .author { display: inline-flex; align-items: center; gap: 8px; min-width: 0; margin-right: auto; color: #52525b; font-size: 11px; font-weight: 500; line-height: 16px; }
 /* 얼굴: 프로필 사진 기능 전까지 연보라 동그라미에 닉네임 첫 글자 (2026-11-25, 글자색은 닉네임과 같게). 바탕 #efe7ff (2026-11-30 피그마) */
 .authorFace { flex: none; display: grid; place-items: center; width: 24px; height: 24px; overflow: hidden; border-radius: 50%; background: #efe7ff; font-size: 12px; font-weight: 500; line-height: 18px; }
 /* 닉네임 굵기를 직접 정한다: <b> 기본값이 '부모보다 한 단계 더 굵게'라 그대로 두면 시안보다 진하게 나온다 */
 .author b { overflow: hidden; font-weight: 500; white-space: nowrap; text-overflow: ellipsis; }
-/* 카드 버튼: 알약 모양, 높이 28px, 글씨 12px (2026-11-23 시안) */
-.screen :is(.fillButton, .softFillButton) { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; height: 28px; padding: 0 12px; border: 0; border-radius: 999px; font-size: 12px; font-weight: 700; line-height: 24px; text-decoration: none; }
-.screen .fillButton { background: var(--debate-accent); color: #fafafa; }
-.screen .softFillButton { background: var(--debate-pill); color: var(--debate-primary); }
-.fillButton:disabled, .softFillButton:disabled { opacity: .55; }
-/* 참여한 방의 버튼 두 개 (방 나가기 · 다시 입장하기). 다시 입장하기는 '토론 참여하기'(.fillButton)와 같은 진한 바탕에 흰 글씨
-   (2026-11-23 사용자 결정: 시안의 진보라 글씨 #7043b4 대신, 버튼끼리 맞추고 잘 보이게) */
-.cardButtons { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-/* 방 나가기는 연보라 바탕에 회색 글씨 (2026-11-25 시안). '주제 투표하기' 같은 다른 연보라 버튼은 보라 글씨 그대로 */
-.screen .cardButtons > .softFillButton { color: var(--debate-muted); }
-/* 한 번 더 묻는 창 (2026-11-23 시안: 방 나가기). 제목 20px, 본문 16px 두 줄, 버튼 높이 40px */
-.confirm { display: flex; flex-direction: column; width: min(100%, 327px); padding: 22px 20px 20px; border-radius: 16px; background: #fff; text-align: center; box-shadow: 0 16px 40px #0004; }
-.confirm h2 { color: #27272a; font-size: 20px; font-weight: 700; line-height: 26px; }
-.confirm p { margin-top: 10px; color: #52525b; font-size: 16px; line-height: 23px; white-space: pre-line; }
-.confirmButtons { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 16px; }
-.screen :is(.confirmCancel, .confirmOk) { height: 40px; padding: 0 12px; border: 0; border-radius: 12px; font-size: 16px; font-weight: 600; }
-.screen .confirmCancel { background: var(--debate-pill); color: #52525b; }
-.screen .confirmOk { background: var(--debate-primary); color: #fff; }
+/* 카드 버튼 (2026-12 피그마 토론방 교체): 흰 바탕에 1px 테두리, 높이 28 · 모서리 8 · 글씨 700 12/24.
+   보라 #9c79e6 (토론 참여하기 · 다시 입장하기 · 주제 투표하기 · 투표 결과 확인하기), 방 나가기는 회색 #71717a,
+   투표 완료는 옅은 회색 (테두리 #b9b9c1 · 글씨 · 체크 16 #a1a1aa, 사이 4).
+   11/23 의 '다시 입장하기는 진한 바탕에 흰 글씨' 결정은 새 시안으로 바꿨다 (2026-12-02 사용자 OK). */
+.screen .lineButton { display: flex; align-items: center; justify-content: center; gap: 4px; width: 100%; height: 28px; padding: 0 12px; border: 1px solid #9c79e6; border-radius: 8px; background: transparent; color: #9c79e6; font-size: 12px; font-weight: 700; line-height: 24px; text-decoration: none; }
+.screen .lineButton[data-tone="muted"] { border-color: #71717a; color: #71717a; }
+.screen .lineButton[aria-pressed="true"] { border-color: #b9b9c1; color: #a1a1aa; }
+.lineButton:disabled { opacity: .55; }
+/* 참여한 방의 버튼 두 개 (방 나가기 · 다시 입장하기), 사이 10px (2026-12 피그마) */
+.cardButtons { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+/* 한 번 더 묻는 창 (2026-12 피그마: 방 나가기 · 임시 저장 · 주제 올리기 · 투표 취소 모두 같은 틀).
+   흰 상자 327 · 모서리 12 · 안쪽 20, 제목 700 20/28 #27272a → 12 → 본문 400 16/24 #52525b → 12 → 버튼 높이 40 · 모서리 12 · 사이 12 (600 16/24).
+   취소는 연보라 #efe7ff 에 회색 #71717a, 확인은 #7043b4 에 #fafafa. 그림자 없이 뒤만 50% 검게 */
+.confirm { display: flex; flex-direction: column; width: min(100%, 327px); padding: 20px; border-radius: 12px; background: #fff; text-align: center; }
+.confirm h2 { color: #27272a; font-size: 20px; font-weight: 700; line-height: 28px; }
+.confirm p { margin-top: 12px; color: #52525b; font-size: 16px; line-height: 24px; white-space: pre-line; }
+.confirmButtons { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
+.screen :is(.confirmCancel, .confirmOk) { height: 40px; padding: 0 12px; border: 0; border-radius: 12px; font-size: 16px; font-weight: 600; line-height: 24px; }
+.screen .confirmCancel { background: var(--debate-pill); color: #71717a; }
+.screen .confirmOk { background: var(--debate-primary); color: #fafafa; }
 /* 지난 토론방: 제목을 눌러도 결과 창이 뜬다 (버튼이지만 제목처럼 보이게) */
 .screen .titleButton { display: block; width: 100%; padding: 0; border: 0; background: transparent; color: inherit; text-align: left; }
-/* 지난 토론방 결과 창 (2026-11-23 시안): 칩·닫기, 제목, 설명 전체, 작성자, 진영 비율 막대, 총 N명 투표 */
-.resultDialog { display: flex; flex-direction: column; width: min(100%, 327px); max-height: calc(100svh - 48px); overflow-y: auto; padding: 14px 16px 16px; border-radius: 16px; background: #fff; box-shadow: 0 16px 40px #0004; }
-.screen .dialogClose { display: grid; place-items: center; flex: none; width: 32px; height: 32px; margin: -4px -6px -4px 0; padding: 0; border: 0; border-radius: 50%; background: transparent; color: #52525b; }
-/* 내가 올린 주제 카드의 '투표 중' 표시 (시안: 오른쪽 끝 연보라 작은 상자) */
-.statusPill { flex: none; display: inline-flex; align-items: center; height: 24px; margin-left: auto; padding: 0 8px; border-radius: 6px; background: #ebe3ff; color: var(--debate-primary); font-size: 12px; font-weight: 700; }
-/* 주제 카드의 표 수: "6/10표" 아래 막대 (시안: 막대 폭 약 120px) */
+/* 지난 토론방 결과 창 (2026-12 피그마 2846:20687): 토론 카드와 같은 흰 상자 (모서리 12 · 안쪽 12 · 테두리 #decfff, 그림자 없음).
+   칩 줄 오른쪽 끝에 닫기 X 20 #71717a, 제목, 설명 3줄, 작성자, 진영 비율, 총 N명 투표 */
+.resultDialog { display: flex; flex-direction: column; width: min(100%, 327px); max-height: calc(100svh - 48px); overflow-y: auto; padding: 12px; border: 1px solid #decfff; border-radius: 12px; background: #fff; }
+.screen .dialogClose { display: grid; place-items: center; flex: none; width: 32px; height: 32px; margin: -6px -6px -6px 0; padding: 0; border: 0; border-radius: 50%; background: transparent; color: #71717a; }
+/* 내가 올린 주제 카드의 '투표 중' 표시 (2026-12 피그마: 오른쪽 끝 연보라 상자 높이 28 · 모서리 8 · 좌우 12, 700 12/24 #7043b4) */
+.statusPill { flex: none; display: inline-flex; align-items: center; height: 28px; margin-left: auto; padding: 0 12px; border-radius: 8px; background: #efe7ff; color: var(--debate-primary); font-size: 12px; font-weight: 700; line-height: 24px; }
+/* 주제 카드의 표 수 (2026-12 피그마): "6/10표" 600 11/135% #7043b4 → 4 → 막대 120 × 8 (#e4e4e7 · 채움 #9c79e6) */
 .voteMini { display: flex; flex-direction: column; gap: 4px; width: 120px; }
-.voteMini b { color: var(--debate-primary); font-size: 11px; line-height: 15px; }
+.voteMini b { color: var(--debate-primary); font-size: 11px; font-weight: 600; line-height: 15px; }
+.voteMini .progress { height: 8px; background: #e4e4e7; }
+/* 내가 올린 주제 카드의 막대 바탕은 연보라 #decfff (2026-12 피그마 3349:26548) */
+.topicMeta[data-mine] .voteMini .progress { background: #decfff; }
 .voteMini .progressFill { background: var(--debate-accent); }
 /* 세로로 쌓는 틀 안의 막대는 늘어나지 않게(늘면 높이가 0이 된다) 너비만 채운다. */
 .voteMini .progress, .ticketMain .progress { flex: none; width: 100%; }
 
 /* 검색창 아래 목록: 카드 사이 8px (시안) */
 .stack { display: flex; flex-direction: column; gap: 8px; padding-top: 16px; }
+/* 내 활동 '참여 중인 방'의 방 카드는 탭 8px 아래부터 (2026-12 피그마 2857:22666). 빈 화면은 다른 탭과 같은 자리 */
+.stack[data-list="joined"]:has(> article) { padding-top: 8px; }
 
 /* 카드 공통 */
 .cardTitle { font-size: 16px; font-weight: 700; line-height: 23px; }
@@ -170,8 +191,8 @@
 .badge[data-tone="gray"] { background: #f1f1f4; color: #52525b; }
 .badge[data-tone="danger"] { background: #fdecec; color: var(--debate-danger); }
 .chips { display: flex; flex-wrap: nowrap; gap: 6px; }
-/* 작품 칩 (시안: 높이 20px, 글씨 11px, 바탕 #decfff) */
-.chip { flex: none; display: inline-flex; align-items: center; gap: 4px; height: 20px; white-space: nowrap; padding: 0 12px; border-radius: 999px; background: #decfff; color: var(--debate-primary); font-size: 11px; font-weight: 500; line-height: 16px; }
+/* 작품 칩 (2026-12 피그마: 높이 20px, 500 11/16, 바탕 #efe7ff · 글씨 #52525b, 모든 카드 · 채팅방 · 결과 창 같음) */
+.chip { flex: none; display: inline-flex; align-items: center; gap: 4px; height: 20px; white-space: nowrap; padding: 0 12px; border-radius: 999px; background: #efe7ff; color: #52525b; font-size: 11px; font-weight: 500; line-height: 16px; }
 /* 작품 칩 줄 (2026-11-25 사용자 요청): 이름이 길어도 칩을 두 줄로 접거나 위아래로 쌓지 않고 가로 한 줄로 늘어놓는다.
    넘치는 부분은 줄을 옆으로 밀어서 본다. 폰은 손가락으로, 컴퓨터는 마우스로 끌어서 민다 (useSwipeRow). 스크롤바는 숨긴다 */
 .swipe { min-width: 0; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: none; }
@@ -188,7 +209,8 @@
 .softButton[aria-pressed="true"] { background: var(--debate-primary); color: #fff; }
 .softButton:disabled { opacity: .5; }
 .screen .ghostButton { height: 44px; border: 1px solid var(--debate-line); background: #fff; color: var(--debate-ink); }
-.screen .dangerText { align-self: center; height: 36px; background: transparent; color: var(--debate-muted); font-size: 13px; font-weight: 500; text-decoration: underline; text-underline-offset: 2px; }
+/* '내 주제 삭제하기' (2026-12 피그마): 500 12/18 #71717a, 카드 40px 아래 가운데 (누르는 칸 36 · 목록 간격 8 → 위 23) */
+.screen .dangerText { align-self: center; height: 36px; margin-top: 23px; background: transparent; color: #71717a; font-size: 12px; font-weight: 500; line-height: 18px; text-decoration: underline; text-underline-offset: 2px; }
 .buttonRow { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 
 
@@ -197,15 +219,17 @@
 .progress { flex: 1; height: 7px; overflow: hidden; border-radius: 999px; background: #decfff; }
 .progressFill { height: 100%; border-radius: inherit; background: linear-gradient(90deg, #8f6ad6, var(--debate-primary)); transition: width .3s ease; }
 
-/* 주제 투표 탭의 투표권 카드 (2026-11-23 시안: 오른쪽 위에 내 활동 버튼, 막대는 버튼 왼쪽 칸 폭).
-   내 활동 화면에서는 버튼 없이 막대가 카드 폭을 채운다. 카드 아래는 목록보다 8px 더 띄운다. */
-.ticketBox { display: flex; align-items: flex-start; gap: 13px; margin-bottom: 8px; padding: 12px; border-radius: 12px; background: #f4eefe; }
-.ticketMain { display: flex; flex: 1; flex-direction: column; gap: 6px; min-width: 0; }
-.ticketMain strong { color: #27272a; font-size: 17px; font-weight: 700; line-height: 24px; }
-.ticketMain strong em { margin-left: 6px; color: var(--debate-primary); font-style: normal; }
-.ticketRule { color: #3f3f46; font-size: 13px; line-height: 18px; }
+/* 투표권 상자 (주제 투표 탭 · 내 활동, 2026-12 피그마 '내 투표권'): 위 #decfff → 아래 흰색, 모서리 12 · 안쪽 10 · 그림자 2 2 10 #e0bafb 40%.
+   '내 투표권 2/3' (600 16/24, 숫자는 보라 33px 칸 가운데 · 줄 28) → 4 → 규칙 500 12/18 #52525b → 8 → 막대 높이 7 (#e4e4e7 · 채움 #9c79e6 · 모서리 5)
+   → 8 → 시계 12 + 다음 충전 500 11/16 #71717a. 카드 아래는 목록보다 8px 더 띄운다 (합 16) */
+.ticketBox { margin-bottom: 8px; padding: 10px; border-radius: 12px; background: linear-gradient(#decfff, #fff); box-shadow: 2px 2px 10px rgb(224 186 251 / 40%); }
+.ticketMain { display: flex; flex-direction: column; min-width: 0; }
+.ticketMain strong { display: flex; align-items: center; gap: 4px; height: 28px; color: #27272a; font-size: 16px; font-weight: 600; line-height: 24px; }
+.ticketMain strong em { min-width: 33px; color: var(--debate-primary); font-style: normal; text-align: center; }
+.ticketRule { margin-top: 4px; color: #52525b; font-size: 12px; font-weight: 500; line-height: 18px; }
+.ticketMain .progress { height: 7px; margin-top: 8px; border-radius: 5px; background: #e4e4e7; }
 .ticketMain .progressFill { background: var(--debate-accent); }
-.refillLine { display: inline-flex; align-items: center; gap: 4px; color: var(--debate-muted); font-size: 12px; line-height: 17px; }
+.refillLine { display: inline-flex; align-items: center; gap: 4px; margin-top: 8px; color: #71717a; font-size: 11px; font-weight: 500; line-height: 16px; }
 /* 내 활동 바로가기 (2026-11-25 시안): 토론방 첫 화면 세 탭에서 아래 메뉴 16px 위, 오른쪽에 늘 떠 있는 56px 보라 동그라미.
    앱 칸(최대 430px) 안에서 카드 오른쪽 끝보다 10px 안쪽. 예전 투표권 상자 안 '내 활동' 버튼은 찾기 어려워서 없앴다 */
 .fabLayer { position: fixed; z-index: 7; left: 50%; bottom: calc(58px + 16px + env(safe-area-inset-bottom)); width: min(100%, 430px); height: 56px; transform: translateX(-50%); pointer-events: none; }
@@ -214,17 +238,21 @@
 /* 마지막 카드를 바로가기 위로 끝까지 올려 볼 수 있게 아래 여백을 늘린다 (아래 메뉴 58 + 16 + 동그라미 56 + 8) */
 .screen[data-nav] { padding-bottom: calc(138px + env(safe-area-inset-bottom)); }
 
-/* 토론방 이용 안내 창 (머리 부분 ⓘ) */
-.modalBackdrop { position: fixed; z-index: 25; inset: 0; display: grid; place-items: center; padding: 24px; background: rgb(24 24 27 / 50%); }
-.guide { width: min(100%, 340px); max-height: calc(100svh - 48px); overflow-y: auto; border-radius: 16px; background: #fff; box-shadow: 0 16px 40px #0004; }
-.guideHead { position: relative; display: flex; align-items: center; justify-content: center; padding: 16px 48px; background: var(--debate-pill); }
-.guideHead h2 { display: flex; align-items: center; gap: 8px; color: var(--debate-primary); font-size: 18px; font-weight: 700; line-height: 24px; }
-.guideHead .iconButton { position: absolute; top: 50%; right: 8px; transform: translateY(-50%); color: #52525b; }
-.guideList { display: flex; flex-direction: column; gap: 8px; padding: 14px; }
-.guideList li { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border-radius: 10px; background: #f8f4ff; }
-.guideNumber { display: grid; place-items: center; flex: none; width: 20px; height: 20px; margin-top: 1px; border-radius: 50%; background: var(--debate-accent); color: #fff; font-size: 11px; font-weight: 700; }
-.guideList p { color: var(--debate-ink); font-size: 13.5px; line-height: 20px; }
-.guideList em { color: var(--debate-primary); font-style: normal; font-weight: 600; }
+/* 창 뒤 (2026-12 피그마 'shadow'): 검정 50% */
+.modalBackdrop { position: fixed; z-index: 25; inset: 0; display: grid; place-items: center; padding: 24px; background: rgb(0 0 0 / 50%); }
+/* 토론방 이용 안내 창 (머리 부분 ⓘ, 2026-12 피그마 2857:23084 '토론방, 이렇게 이용해요!'): 연보라 #f7f2ff 상자 327 · 모서리 12 · 안쪽 위아래 16 좌우 12.
+   제목 줄(전구 24 + 4 + 600 16/24 #27272a) → 16 → 세 단계 (흰 32 상자 · 모서리 8 안의 보라 아이콘 → 8 → 400 14/20 #27272a 가운데 석 줄),
+   단계 사이에 보라 오른쪽 화살표 24. 닫기 X 24 #71717a 는 오른쪽 위 (위 16 · 오른쪽 12) */
+.guide { position: relative; display: flex; flex-direction: column; gap: 16px; width: min(100%, 327px); max-height: calc(100svh - 48px); overflow-y: auto; padding: 16px 12px; border-radius: 12px; background: #f7f2ff; }
+.guide h2 { display: flex; align-items: center; gap: 4px; padding-right: 28px; color: #27272a; font-size: 16px; font-weight: 600; line-height: 24px; }
+.guide h2 img { flex: none; display: block; }
+.screen .guideClose { position: absolute; top: 8px; right: 4px; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: #71717a; }
+.guideSteps { display: flex; align-items: center; justify-content: space-between; }
+.guideSteps li { display: flex; align-items: center; gap: 7px; }
+.guideArrow { flex: none; display: block; }
+.guideStep { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.guideStep img { display: block; }
+.guideStep p { color: #27272a; font-size: 14px; font-weight: 400; line-height: 20px; text-align: center; white-space: nowrap; }
 
 /* 안내문 */
 .note { display: flex; align-items: flex-start; gap: 8px; padding: 11px 13px; border-radius: 12px; background: var(--debate-soft); color: #3f3f46; font-size: 12.5px; line-height: 19px; }
@@ -244,13 +272,13 @@
 
 /* 채팅방 (2026-11-30 피그마 속성 값, 노드 2794:7550 투표 후 · 2762:14853 투표 전 · 2785:12824 접음).
    위 토론 카드는 머리 부분 아래에 붙어 있고('투표창 접기/펼치기'), 채팅은 그 아래로 흐른다.
-   카드 위 18px: 머리 부분(40px)이 시안(44px)보다 낮아서, 시안처럼 뒤로가기 동그라미 아래 ~ 카드가 24px 이 되게 한다. 카드 아래 16px, 밑 선 #e4e4e7 */
-.roomPanel { position: sticky; top: calc(40px + env(safe-area-inset-top, 0px)); z-index: 4; margin-inline: -24px; padding: 18px 24px 16px; border-bottom: 1px solid #e4e4e7; background: var(--debate-bg); }
+   카드 위아래 16px (머리 부분이 시안과 같은 44px 이 된 2026-12 부터 시안 값 그대로), 밑 선 #e4e4e7 */
+.roomPanel { position: sticky; top: calc(var(--debate-header) + env(safe-area-inset-top, 0px)); z-index: 4; margin-inline: -24px; padding: 16px 24px 16px; border-bottom: 1px solid #e4e4e7; background: var(--debate-bg); }
 .roomPanelCard { display: flex; flex-direction: column; padding: 12px; border: 1px solid #decfff; border-radius: 12px; background: #fff; }
 .roomTop { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 2px; }
 .roomTop .chips { min-width: 0; }
-/* '투표창 접기 · 펼치기' (피그마 Overline): 500 11/16 · 높이 20, 글자 끝이 카드 안쪽 끝에서 12px 로 펼쳤을 때와 접었을 때 같은 자리 */
-.screen .foldButton { flex: none; height: 20px; padding: 2px 12px; border: 0; background: transparent; color: var(--debate-primary); font-size: 11px; font-weight: 500; line-height: 16px; }
+/* '투표창 접기 · 펼치기' (피그마 Overline): 500 11/16 #52525b (2026-12, 보라에서 회색) · 높이 20, 글자 끝이 카드 안쪽 끝에서 12px 로 펼쳤을 때와 접었을 때 같은 자리 */
+.screen .foldButton { flex: none; height: 20px; padding: 2px 12px; border: 0; background: transparent; color: #52525b; font-size: 11px; font-weight: 500; line-height: 16px; }
 /* 채팅방 위 토론 카드를 펼쳤을 때의 설명도 같은 규칙 (3줄까지, 넘으면 '…', 글자색 #52525b, 글자 단위 줄 끊기) */
 .roomDescription { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; margin-top: 2px; color: #52525b; font-size: 12px; line-height: 18px; white-space: pre-line; word-break: normal; }
 /* 참여 인원 · 남은 시간 (피그마 '채팅방 정보'): 아이콘 ~ 글자 4, 참여 인원 ~ 구분선 4, 구분선 ~ 남은 시간 2 */
@@ -260,24 +288,30 @@
    카드 안쪽 12px · 제목 ~ 정보 줄 4px 은 펼쳤을 때와 같다 */
 .roomPanel[data-collapsed] .topicMeta { min-height: 20px; }
 .roomPanel[data-collapsed] .foldButton { margin-left: auto; }
-/* 진영 투표 (피그마): 고르기 전에는 선택지마다 한 줄 버튼(높이 30 · 바탕 #f7f2ff · 테두리 #c7acfb · 동그라미 체크 16 · 14/400/20)을 8px 사이로 쌓고,
-   고른 뒤에는 보라 테두리 상자 안에 선택지마다 '이름 54%'(14/400/20)와 막대(높이 12)를 4px 사이로 쌓는다. 선택지가 늘면 아래로 길어진다.
-   작성자 줄 ~ 투표 10px, 투표 ~ '총 N명 투표' 10px */
+/* 진영 투표 (2026-12 피그마 2762:14853 · 2794:7550 · 2846:20687). 작성자 줄 ~ 투표 10px, 투표 ~ '총 N명 투표' 10px.
+   고르기 전: 선택지마다 한 줄 (높이 34 · 바탕 #f7f2ff · 모서리 8 · 안쪽 8/12, 테두리 없음) 왼쪽에 이름 500 12/18 #27272a,
+   오른쪽에 빈 동그라미 16 (테두리 1px #b9b9c1). 줄 사이 8px. */
 .poll { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
 .sideChoices { display: flex; flex-direction: column; gap: 8px; }
-/* 선택지 이름은 8자까지 받지만 예전 주제는 12자까지 있어서, 길면 줄을 바꾸고 버튼이 그만큼 커진다 */
-.screen .sideChoice { display: flex; align-items: center; justify-content: center; gap: 8px; min-width: 0; min-height: 30px; padding: 4px 8px; border: 1px solid #c7acfb; border-radius: 8px; background: #f7f2ff; color: #27272a; font-size: 14px; font-weight: 400; line-height: 20px; }
-.sideChoice svg { flex: none; color: #c7acfb; }
-.sideChoice span { min-width: 0; overflow-wrap: anywhere; text-align: center; }
+/* 선택지 이름은 8자까지 받지만 예전 주제는 12자까지 있어서, 길면 줄을 바꾸고 줄이 그만큼 커진다 */
+.screen .sideChoice { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; min-height: 34px; padding: 8px 12px; border: 0; border-radius: 8px; background: #f7f2ff; color: #27272a; font-size: 12px; font-weight: 500; line-height: 18px; text-align: left; }
+.sideChoice span { min-width: 0; overflow-wrap: anywhere; }
+.sideChoice i { flex: none; width: 16px; height: 16px; border: 1px solid #b9b9c1; border-radius: 50%; }
 .sideChoice:disabled { opacity: .6; }
-.pollResult { display: flex; flex-direction: column; gap: 4px; padding: 4px 8px; border: 1px solid var(--debate-primary); border-radius: 8px; background: #efe7ff; }
-.pollLabel { display: flex; align-items: center; gap: 4px; min-width: 0; color: #27272a; font-size: 14px; font-weight: 400; line-height: 20px; }
+/* 고른 뒤 · 지난 토론방 결과: 연보라 상자 (#f7f2ff · 모서리 8 · 안쪽 4/8, 테두리 없음) 안에 선택지마다 '이름 54%' → 4 → 막대 12 (모서리 4), 선택지 사이 8.
+   가장 많이 받은 쪽은 600 12/16 · 막대 #decfff 에 진보라 #7043b4, 나머지는 500 12/18 · 막대 #e4e4e7 에 회색 #a1a1aa.
+   내가 고른 쪽은 퍼센트 4px 옆에 체크 동그라미 12 (CheckSmallIcon) */
+.pollResult { display: flex; flex-direction: column; gap: 8px; padding: 4px 8px; border-radius: 8px; background: #f7f2ff; }
+.pollOption { display: flex; flex-direction: column; gap: 4px; }
+.pollLabel { display: flex; align-items: center; gap: 4px; min-width: 0; color: #27272a; font-size: 12px; font-weight: 500; line-height: 18px; }
+.pollOption[data-lead] .pollLabel { font-weight: 600; line-height: 16px; }
 .pollLabel span { min-width: 0; overflow-wrap: anywhere; }
-.pollLabel b { flex: none; font-weight: 400; }
-/* 내가 고른 쪽은 보라 글씨 (시안에 없는 작은 표시) */
-.pollLabel[data-mine] { color: var(--debate-primary); }
-.pollBar { display: block; height: 12px; overflow: hidden; border-radius: 999px; background: #decfff; }
-.pollBar > span { display: block; height: 100%; border-radius: inherit; background: var(--debate-primary); transition: width .3s ease; }
+.pollLabel b { flex: none; font-weight: inherit; }
+.pollLabel svg { flex: none; }
+.pollBar { display: block; height: 12px; overflow: hidden; border-radius: 4px; background: #e4e4e7; }
+.pollBar > span { display: block; height: 100%; border-radius: inherit; background: #a1a1aa; transition: width .3s ease; }
+.pollOption[data-lead] .pollBar { background: #decfff; }
+.pollOption[data-lead] .pollBar > span { background: #7043b4; }
 /* '총 N명 투표' · '투표 취소' (피그마 Overline2): 500 10/16 #52525b. '투표 취소'는 글자 자리는 그대로 두고 누르는 자리만 위아래로 4px 넓힌다 */
 .pollFoot { display: flex; align-items: center; justify-content: space-between; min-height: 16px; color: #52525b; font-size: 10px; font-weight: 500; line-height: 16px; }
 .screen .pollFoot button { margin: -4px 0; padding: 4px 0; border: 0; background: transparent; color: #52525b; font-size: 10px; font-weight: 500; line-height: 16px; }
@@ -327,17 +361,19 @@
 /* 토론방 채팅: 아이폰에서 키보드를 연 채 화면 끝을 넘겨 끌면 튕기면서 입력창이 키보드에서 떨어져 보여서, 이 화면만 튕김을 끈다.
    (갤럭시는 이 화면에서 당겨서 새로 고침이 꺼짐 — 실시간 채팅이라 필요 없음, 2026-11-26) */
 :global(html):has(.screen[data-composer]), :global(body):has(.screen[data-composer]) { overscroll-behavior-y: none; }
-/* 도배 막기 창 (시안): 두 줄 굵은 제목, 회색 설명, 연보라 알약 안내, 꽉 찬 확인 버튼 */
-.rateDialog h2 { display: flex; flex-direction: column; gap: 2px; }
-.rateDialog h2 span { font-size: 18px; line-height: 26px; }
-.confirm .rateRule { display: flex; align-items: center; justify-content: center; gap: 6px; align-self: center; margin-top: 14px; padding: 8px 14px; border-radius: 999px; background: #efe7ff; color: var(--debate-primary); font-size: 14px; font-weight: 600; line-height: 20px; white-space: normal; }
-.screen .rateDialog .confirmOk { width: 100%; height: 44px; margin-top: 18px; }
+/* 도배 막기 창 (2026-12 피그마 2857:22883): 굵은 제목 두 줄 (700 20/28 · 600 18/26) → 8 → 회색 설명 → 12 →
+   연보라 알약 (높이 34 · 안쪽 8/12 · 시계 16 + 4 + 600 12/18 보라) → 12 → 꽉 찬 확인 버튼 높이 40 */
+.rateDialog h2 { display: flex; flex-direction: column; }
+.rateDialog h2 span { font-size: 18px; font-weight: 600; line-height: 26px; }
+.confirm.rateDialog h2 + p { margin-top: 8px; }
+.confirm .rateRule { display: flex; align-items: center; justify-content: center; gap: 4px; align-self: center; margin-top: 12px; padding: 8px 12px; border-radius: 999px; background: #efe7ff; color: var(--debate-primary); font-size: 12px; font-weight: 600; line-height: 18px; white-space: normal; }
+.screen .rateDialog .confirmOk { width: 100%; height: 40px; margin-top: 12px; }
 
 /* 주제 올리기 (2026-11-30 피그마 속성 값, 노드 3161:21940): 칸 제목 16/600/줄 24 (필수 * 는 보통 굵기 보라), 회색 안내 12/500/줄 18,
    흰 입력칸 (모서리 8 · 테두리 0.6px #d4d4d8, 입력 중 1px 보라 · 글자는 칸 왼쪽에서 11px). 칸 사이 24px, 마지막 칸 ~ 버튼 16px, 버튼 아래 20px.
    작품은 목록에서 찾아 1~2개 고르고, 선택지 칸은 연보라 '선택지 1·2' 이름표와 지우기 X. 아래 임시 저장·주제 올리기.
-   맨 위 10px: 홈 머리 부분(40px)이 시안(44px)보다 낮아서, 시안처럼 뒤로가기 동그라미 아래 ~ 첫 제목이 16px 이 되게 한다. */
-.createForm { display: flex; flex-direction: column; gap: 24px; padding-top: 10px; }
+   맨 위 8px: 머리 부분(44px, 2026-12) 아래 시안 값 그대로. */
+.createForm { display: flex; flex-direction: column; gap: 24px; padding-top: 8px; }
 .screen:has(.createForm) { padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px)); }
 .field { display: flex; flex-direction: column; gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
 .label { display: flex; align-items: center; gap: 4px; padding: 0; color: #27272a; font-size: 16px; font-weight: 600; line-height: 24px; }
@@ -360,8 +396,10 @@
 .fieldError { color: var(--debate-danger); font-size: 12.5px; line-height: 18px; }
 /* 작품 찾기: 입력하면 아래로 후보 목록, 고른 작품은 칩(빼기 X) */
 .workSearch { position: relative; }
-.workOptions { position: absolute; z-index: 3; top: calc(100% + 4px); left: 0; right: 0; display: flex; flex-direction: column; padding: 4px; border: 1px solid #e4e4e7; border-radius: 8px; background: #fff; box-shadow: 0 6px 18px rgb(0 0 0 / 8%); }
-.screen .workOptions button { display: block; width: 100%; padding: 10px 12px; border: 0; border-radius: 6px; background: transparent; color: #27272a; font-size: 14px; line-height: 20px; text-align: left; }
+/* 작품 후보 목록 (2026-12 피그마 3040:23510): 입력칸 6px 아래, 1px #d4d4d8 테두리 · 모서리 8 · 그림자 0 4 16 25%,
+   후보마다 높이 34 흰 줄 (안쪽 8/11, 500 12/18 #27272a), 줄 사이 틈 없음 */
+.workOptions { position: absolute; z-index: 3; top: calc(100% + 6px); left: 0; right: 0; display: flex; flex-direction: column; overflow: hidden; padding: 0; border: 1px solid #d4d4d8; border-radius: 8px; background: #fff; box-shadow: 0 4px 16px rgb(0 0 0 / 25%); }
+.screen .workOptions button { display: block; width: 100%; padding: 8px 11px; border: 0; border-radius: 0; background: transparent; color: #27272a; font-size: 12px; font-weight: 500; line-height: 18px; text-align: left; }
 .screen .workOptions button:is(:hover, :focus-visible) { background: #f5f1fe; }
 /* 고른 작품 칩: 온보딩 작품 칩(onboarding.module.css .selectedWorks)과 같은 모양 (2026-11-25 시안).
    진한 1px 테두리, 연보라 바탕, 보통 굵기 글씨, 오른쪽에 굵은 X. 줄은 한 줄이고 넘치면 옆으로 민다 (.swipe) */
@@ -382,7 +420,8 @@
   .screen .textarea { font-size: 16px; line-height: 22px; }
   .composer input::placeholder { font-size: 14px; }
 }
-.screen .choiceInput button { position: absolute; top: 50%; right: 4px; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: #52525b; transform: translateY(-50%); }
+/* 선택지 X (2026-12 피그마 'close' 16 #71717a): 그림 오른쪽 끝이 칸 안쪽 8px (테두리 포함 9) */
+.screen .choiceInput button { position: absolute; top: 50%; right: 3px; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: #71717a; transform: translateY(-50%); }
 /* '선택지 추가' (2026-11-30 피그마 3161:21848, Caption 3): 600 12/16 #9c79e6, 글자 바로 아래 1px 밑줄, 가운데.
    마지막 선택지 ~ 16px (칸 사이 8 + 8), 아래 버튼까지 16px. 누르는 자리만 보이지 않게 넓힌다 */
 .screen .choiceAdd { position: relative; align-self: center; margin-top: 8px; padding: 0; border: 0; border-bottom: 1px solid #9c79e6; border-radius: 0; background: transparent; color: #9c79e6; font-size: 12px; font-weight: 600; line-height: 16px; }
@@ -397,20 +436,26 @@
 .screen .draftButton:enabled { background: #c7acfb; color: var(--debate-primary); }
 .screen .submitButton:enabled { background: var(--debate-primary); color: #fff; }
 
-/* 안내 띠 (지난 토론방·내가 올린 주제, 2026-11-23 시안): 연보라 바탕, 굵은 제목 한 줄과 회색 설명 */
-.banner { display: flex; flex-direction: column; gap: 4px; padding: 12px 24px; border-radius: 12px; background: #f4eefe; }
-.banner h2 { color: #27272a; font-size: 16px; font-weight: 700; line-height: 22px; }
-.banner p { color: #71717a; font-size: 12px; line-height: 20px; }
-/* 내 활동 빈 화면 (2026-11-23 시안): 큰 제목, 안내 상자 위로 빼꼼 나온 마스코트, 두 줄 안내·규칙 점 목록, 큰 버튼 */
-.emptyState { display: flex; flex-direction: column; align-items: center; padding-top: 28px; text-align: center; }
-.emptyState h2 { color: #3f3f46; font-size: 22px; font-weight: 700; line-height: 32px; }
-.emptyMascot { display: block; width: 168px; height: 101px; margin-top: 36px; margin-bottom: -1px; pointer-events: none; user-select: none; }
-.emptyBox { display: flex; flex-direction: column; width: 100%; padding: 14px 20px 14px; border-radius: 12px; background: #efe7ff; }
+/* 안내 띠 (지난 토론방·내가 올린 주제, 2026-12 피그마): 모서리 12 · 안쪽 8/24, 제목 600 16/24 #27272a → 4 → 설명 500 12/18 #71717a.
+   바탕은 내 활동 #f7f2ff, 지난 토론방은 #decfff 50% */
+.banner { display: flex; flex-direction: column; gap: 4px; padding: 8px 24px; border-radius: 12px; background: #f7f2ff; }
+/* 지난 토론방 띠는 시안에서 검색창 아래 8px (다른 탭 4px 보다 4px 더). 띠 아래 카드까지는 두 띠 모두 16px (목록 간격 8 + 8) */
+.banner[data-tone="past"] { margin-top: 4px; background: rgb(222 207 255 / 50%); }
+.banner + .topicCard { margin-top: 8px; }
+.banner h2 { color: #27272a; font-size: 16px; font-weight: 600; line-height: 24px; }
+.banner p { color: #71717a; font-size: 12px; font-weight: 500; line-height: 18px; }
+/* 내 활동 빈 화면 (2026-12 피그마 2762:15131 · 2857:22579): 탭 52px 아래 큰 제목 700 24/34 #3f3f46 → 32 → 안내 상자 위로 빼꼼 나온 마스코트,
+   상자 (#efe7ff · 모서리 8 · 안쪽 12/8) 안에 두 줄 안내 600 16/24 → 12 → 규칙 점 목록 (500 12/18 #52525b, 줄 사이 2, 강조 600 #583199) → 56 → 큰 버튼 */
+.emptyState { display: flex; flex-direction: column; align-items: center; padding-top: 36px; text-align: center; }
+.emptyState h2 { color: #3f3f46; font-size: 24px; font-weight: 700; line-height: 34px; }
+/* 마스코트는 피그마가 195×104 로 잘라 둔 원본 그림 (public/pivot/debate/empty-mascot@1x~3x), 아래 상자에 바로 붙는다 */
+.emptyMascot { display: block; width: 195px; height: 104px; margin-top: 32px; pointer-events: none; user-select: none; }
+.emptyBox { display: flex; flex-direction: column; width: 100%; padding: 12px 8px; border-radius: 8px; background: #efe7ff; }
 .emptyLead { color: #3f3f46; font-size: 16px; font-weight: 600; line-height: 24px; }
-/* 규칙 목록은 왼쪽 정렬한 덩어리를 상자 가운데에 둔다. 강조 부분은 진보라 굵게 */
-.emptyRules { align-self: center; margin-top: 10px; color: #52525b; font-size: 12px; line-height: 21px; text-align: left; }
-.emptyRules li::before { content: "•"; margin-right: 6px; }
-.emptyRules em { color: var(--debate-primary); font-style: normal; font-weight: 700; }
+/* 규칙 목록은 왼쪽 정렬한 덩어리를 상자 가운데에 둔다. 강조 부분은 진보라 #583199 600 */
+.emptyRules { display: flex; flex-direction: column; gap: 2px; align-self: center; margin-top: 12px; color: #52525b; font-size: 12px; font-weight: 500; line-height: 18px; text-align: left; }
+.emptyRules li::before { content: "•"; margin-right: 4px; }
+.emptyRules em { color: #583199; font-style: normal; font-weight: 600; }
 .screen .bigButton { display: flex; align-items: center; justify-content: center; width: 100%; height: 52px; margin-top: 56px; border-radius: 999px; background: var(--debate-primary); color: #fff; font-size: 16px; font-weight: 600; text-decoration: none; }
 .stack > .bigButton { margin-top: 16px; }
 

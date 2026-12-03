@@ -159,7 +159,11 @@ async function verify(browser, width) {
     await page.locator('[data-saved-content]').first().click(); await detail.waitFor();
     await detail.getByRole('button', { name: '저장', exact: true }).click();
     await page.waitForFunction(() => document.querySelector('[data-detail-state="ready"] button[aria-label="저장"]')?.getAttribute('aria-pressed') === 'false');
-    await detail.getByRole('button', { name: 'HOME', exact: true }).click();
+    // Detail has no bottom bar since 2026-12 (designer request): go back to SAVE first, then use its HOME.
+    // The list may already be empty after the removal above, so do not require the ready state here.
+    await detail.getByRole('button', { name: '뒤로가기', exact: true }).click();
+    const savedScreen = page.locator('[data-saved-state]:visible'); await savedScreen.waitFor();
+    await savedScreen.getByRole('button', { name: 'HOME', exact: true }).click();
     assert.equal(await cards.nth(20).locator('[data-service-bookmark]').getAttribute('aria-pressed'), 'false');
     await home.getByRole('button', { name: 'MY', exact: true }).click();
     await page.locator('[data-my-state="ready"]:visible').waitFor();

@@ -59,7 +59,8 @@ test('Home preview renders every page and all source text with accessible contro
   assert.match(html, /data-home-track=""/);
   assert.match(html, /data-home-position=""/);
   assert.match(html, /aria-label="이전 슬라이드"[^>]*disabled=""/);
-  assert.equal((html.match(/aria-current="true"/g) || []).length, 1);
+  // 2026-12 디자이너 슬랙 ⑥: 페이지 숫자 옆 점 (N번 슬라이드 보기 버튼) 은 지웠다.
+  assert.doesNotMatch(html, /aria-current="true"|슬라이드 보기|슬라이드 위치/);
   assert.equal((html.match(/inert=""/g) || []).length, 9);
 });
 
@@ -76,7 +77,8 @@ test('Carousel buttons and keyboard use native horizontal scroll; observation do
   render();
   all().find(node => node.props?.['data-carousel-track'] === '').props.onScroll({ currentTarget: { clientWidth: 350, scrollLeft: 350 } });
   render(); assert.equal(writes.length, 0);
-  assert.equal(all().find(node => node.props?.['aria-current'] === 'true').props['aria-label'], '2번 슬라이드 보기');
+  const position = all().find(node => node.props?.['data-carousel-position'] === '');
+  assert.match(React.Children.toArray(position.props.children).filter(child => typeof child !== 'object').join(''), /^2 \/ \d+$/);
   all().find(node => node.props?.['aria-label'] === '다음 슬라이드').props.onClick();
   assert.equal(writes.at(-1).left, 700);
   const track = all().find(node => node.props?.['data-carousel-track'] === ''), target = {}; let prevented = 0;
@@ -138,8 +140,9 @@ test('Detail cover reuses ordered carousel pages with protected images and origi
   assert.equal((html.match(/data-content-cover=/g) || []).length, 1);
   assert.equal((html.match(/data-carousel-overlay=/g) || []).length, 10);
   assert.match(html, /제목 1/); assert.match(html, /본문 1/);
-  const region = html.match(/style="left:([^;]+);top:[^;]+;width:([^;]+);height:([^;]+);/);
-  assert.ok(region); [6, 88, 36].forEach((value, index) => assert.ok(Math.abs(parseFloat(region[index + 1]) - value) < 0.00001));
+  // 2026-12: detail copy sits bottom-left over the scrim like home (CSS), not at the server's box.
+  assert.doesNotMatch(html, /<figcaption[^>]*style=/);
+  assert.equal((html.match(/class="previewScrim"/g) || []).length, 10);
   assert.match(html, /상세 본문과 출처는 카드뉴스 아래/);
   assert.doesNotMatch(html, /슬라이드 추가 원문/);
   assert.doesNotMatch(html, /본문 안에서 위아래로 스크롤/);

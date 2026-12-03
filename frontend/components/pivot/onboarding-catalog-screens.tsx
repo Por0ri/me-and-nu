@@ -14,7 +14,7 @@ import styles from "./onboarding.module.css";
 export type MyQuestionHeaderProps = { onNotifications: () => void };
 export function MyQuestionHeader({ onNotifications }: MyQuestionHeaderProps) {
   return <div className={styles.myHeader} data-my-question-header="">
-    <HomeHeader title="내 피드 취향 조정하기" showMascot={false} onNotifications={onNotifications} />
+    <HomeHeader title="내 피드 취향 조정하기" showTitle showMascot={false} onNotifications={onNotifications} />
   </div>;
 }
 

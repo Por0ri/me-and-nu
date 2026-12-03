@@ -10,13 +10,13 @@ import { DEBATE_RULES } from "@/lib/debate/rules";
 import type { DebateConnection, DebateMessage, DebateSideKey, DebateSummary } from "@/lib/debate/types";
 import { SideResult } from "./debate-cards";
 import { DebateHomeHeader, DebateScreen, DebateState, errorText, useToast, type ShowToast } from "./debate-chrome";
-import { ChatIcon, CircleCheckIcon, ClockIcon, SendIcon, TrophyIcon, UsersIcon } from "./debate-icons";
+import { ChatIcon, ClockIcon, SendIcon, TrophyIcon, UsersIcon } from "./debate-icons";
 import { AuthorLine, Badge, DebateGuide, InfoNote, WorkChips, nicknameInitial, useNow } from "./debate-parts";
 import styles from "./debate.module.css";
 
 type Update = (change: (current: DebateSummary) => DebateSummary) => void;
 
-/** 토론방·주제 화면의 머리 부분: 내 활동처럼 둥근 뒤로가기 + 로고, 오른쪽에 이용 안내(ⓘ)와 알림 */
+/** 토론방·주제 화면의 머리 부분: 내 활동처럼 둥근 뒤로가기 + 화면 이름 (2026-12 시안, 로고 대신), 오른쪽에 이용 안내(ⓘ)와 알림 */
 function RoomHeader({ title, back }: { title: string; back: string }) {
   const router = useRouter();
   const [guideOpen, setGuideOpen] = useState(false);
@@ -100,8 +100,8 @@ export function RoomPanel({ debate, now, collapsed, onToggle, children }: {
   </section>;
 }
 
-/** 진영 투표 (2026-11-30 피그마): 고르기 전에는 선택지마다 한 줄 버튼을 아래로 쌓고, 고른 뒤에는 선택지마다 비율 막대와 '투표 취소'.
- *  진영은 채팅과 별개라 언제든 고르고 취소할 수 있다. 총 N명은 진영을 고른 사람 수. */
+/** 진영 투표 (2026-12 피그마 2762:14853 · 2794:7550): 고르기 전에는 선택지마다 한 줄 (왼쪽 이름 · 오른쪽 빈 동그라미)을 아래로 쌓고,
+ *  고른 뒤에는 선택지마다 비율 막대와 '투표 취소'. 진영은 채팅과 별개라 언제든 고르고 취소할 수 있다. 총 N명은 진영을 고른 사람 수. */
 function SidePoll({ debate, busy, onPick, onCancel }: {
   debate: DebateSummary; busy: boolean; onPick: (side: DebateSideKey) => void; onCancel: () => void;
 }) {
@@ -110,14 +110,14 @@ function SidePoll({ debate, busy, onPick, onCancel }: {
     return <div className={styles.poll}>
       <div className={styles.sideChoices} role="group" aria-label="투표하기">
         {debateSides(debate).map((side) => <button key={side.key} type="button" className={styles.sideChoice} disabled={busy} onClick={() => onPick(side.key)}>
-          <CircleCheckIcon size={16} /><span>{side.label}</span>
+          <span>{side.label}</span><i aria-hidden="true" />
         </button>)}
       </div>
       <p className={styles.pollFoot}>{total}</p>
     </div>;
   }
   return <div className={styles.poll}>
-    {/* 내가 고른 쪽은 보라 글씨 (시안에 없는 작은 표시) */}
+    {/* 내가 고른 쪽은 퍼센트 옆 작은 보라 체크 동그라미 (2026-12 피그마) */}
     <SideResult debate={debate} mine={debate.mySide} />
     <p className={styles.pollFoot}>{total}<button type="button" disabled={busy} onClick={onCancel}>투표 취소</button></p>
   </div>;
@@ -144,7 +144,7 @@ function RateLimitDialog({ onClose }: { onClose: () => void }) {
       aria-describedby="debate-rate-body" onClick={(event) => event.stopPropagation()}>
       <h2 id="debate-rate-title">잠시만요!<span>너무 빠르게 연속으로 메시지를 보냈어요.</span></h2>
       <p id="debate-rate-body">{"채팅 도배는 다른 사용자의\n대화 참여를 방해할 수 있어요."}</p>
-      <p className={styles.rateRule}><ClockIcon size={18} />{DEBATE_RULES.messageRateWindowSeconds}초에 {DEBATE_RULES.messageRateCount}개 이하로 메시지를 보내주세요.</p>
+      <p className={styles.rateRule}><ClockIcon size={16} />{DEBATE_RULES.messageRateWindowSeconds}초에 {DEBATE_RULES.messageRateCount}개 이하로 메시지를 보내주세요.</p>
       <button type="button" className={styles.confirmOk} onClick={onClose} autoFocus>확인</button>
     </section>
   </div>;
@@ -428,7 +428,7 @@ function OpenRoom({ debate, onChange, update, showToast, toast }: {
   const closeRateLimit = useCallback(() => setRateLimited(false), []);
 
   return <DebateScreen composer label={debate.title}>
-    <RoomHeader title={debate.title} back="/pivot/debate" />
+    <RoomHeader title="토론방" back="/pivot/debate" />
     <RoomPanel debate={debate} now={now} collapsed={collapsed} onToggle={() => setCollapsed((value) => !value)}>
       <SidePoll debate={debate} busy={choosing} onPick={(side) => void pickSide(side)} onCancel={() => void cancelMySide()} />
     </RoomPanel>

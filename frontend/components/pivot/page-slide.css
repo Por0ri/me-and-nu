@@ -1,0 +1,22 @@
+/* 화면 넘김 (lib/pivot/page-slide.ts, 2026-12 디자이너 슬랙 ④). 피그마 Move in / Move out 처럼 아래 화면은 그대로 두고
+   위 화면만 오른쪽에서 들어오거나 오른쪽으로 빠진다. 화면 전체 사진 두 장을 움직여서 고정 하단바 · 머리줄도 같이 움직인다.
+   CSS 모듈에 두면 ::view-transition-old(root) 의 root 가 모듈 이름표 (.root) 로 바뀌어 버려서, 이 규칙만 일반 CSS 로 둔다
+   (app/pivot/layout.tsx 가 불러온다). html 에 data-pivot-slide 가 붙는 동안 (page-slide.ts) 에만 걸린다. */
+html[data-pivot-slide]::view-transition-old(root),
+html[data-pivot-slide]::view-transition-new(root) {
+  mix-blend-mode: normal;
+  animation-duration: 250ms;
+  animation-timing-function: cubic-bezier(.2, .8, .2, 1);
+  animation-fill-mode: both;
+}
+html[data-pivot-slide="forward"]::view-transition-old(root) { animation-name: pivot-slide-stay; }
+html[data-pivot-slide="forward"]::view-transition-new(root) { animation-name: pivot-slide-in; box-shadow: -6px 0 18px rgb(0 0 0 / 8%); }
+html[data-pivot-slide="back"]::view-transition-old(root) { z-index: 1; animation-name: pivot-slide-out; box-shadow: -6px 0 18px rgb(0 0 0 / 8%); }
+html[data-pivot-slide="back"]::view-transition-new(root) { animation-name: pivot-slide-stay; }
+@keyframes pivot-slide-in { from { transform: translateX(100%); } to { transform: none; } }
+@keyframes pivot-slide-out { from { transform: none; } to { transform: translateX(100%); } }
+@keyframes pivot-slide-stay { from { transform: none; } to { transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  html[data-pivot-slide]::view-transition-old(root),
+  html[data-pivot-slide]::view-transition-new(root) { animation: none; }
+}

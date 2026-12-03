@@ -5,6 +5,7 @@ import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } 
 // 새 알림 여부는 pivot 공통 틀(NewNoticeProvider)이 채우고, 홈 머리 부분과 같은 값을 쓴다. 하단바도 홈과 같은 부품이다.
 import { HomeNavigation, NewNoticeContext } from "@/components/pivot/home-screen";
 import { DEBATE_DATA_SOURCE } from "@/lib/debate/client";
+import { inboxShown, slideBack, slideForward } from "@/lib/pivot/page-slide";
 import { CheckCircleIcon, ChevronLeftIcon, InfoIcon } from "./debate-icons";
 import homeStyles from "@/components/pivot/home.module.css";
 import styles from "./debate.module.css";
@@ -28,30 +29,35 @@ export function DebateScreen({ children, nav = false, composer = false, label, s
   </main>;
 }
 
-/** 토론방 첫 화면·내 활동의 머리 부분 (2026-11-23 시안). 홈 머리 부분 스타일(home.module.css)을 그대로 써서
- *  홈과 토론방을 오가도 로고·알림이 같은 자리·모양이다. 오른쪽에 이용 안내(ⓘ)와 알림,
- *  back 이 있으면 로고 앞에 둥근 뒤로가기 (홈의 프로필 수정 화면과 같은 모양). */
+/** 토론방 머리 부분. 홈 머리 부분 스타일(home.module.css)을 그대로 써서 홈과 토론방을 오가도 로고·알림이 같은 자리·모양이다.
+ *  오른쪽에 이용 안내(ⓘ)와 알림. 첫 화면은 로고 (2026-11-23 시안).
+ *  back 이 있는 안쪽 화면(채팅방 · 주제 올리기 · 내 활동)은 로고 대신 둥근 뒤로가기 + 화면 이름, 높이 44px
+ *  (2026-12 피그마 토론방 교체, 2026-12-02 사용자 OK: 프로필 수정 화면과 같은 모양). */
 export function DebateHomeHeader({ onGuide, back, title = "토론방" }: { onGuide: () => void; back?: () => void; title?: string }) {
   // 홈 머리 부분과 같은 기준으로, 새 알림이 있을 때만 점을 보여준다.
   const hasNewNotice = useContext(NewNoticeContext);
   const router = useRouter();
-  return <div className={styles.homeHeader}>
+  return <div className={styles.homeHeader} data-titled={back ? "" : undefined}>
     <header className={homeStyles.header}>
-      <p className={homeStyles.brand}>
-        {back ? <button type="button" className={homeStyles.headerBack} aria-label="뒤로가기" onClick={back}>
+      {back ? <div className={`${homeStyles.brand} ${homeStyles.titled}`}>
+        <button type="button" className={homeStyles.headerBack} aria-label="뒤로가기" onClick={() => slideBack(back)}>
           <span><img src="/pivot/detail/back.svg" alt="" width={24} height={24} /></span>
-        </button> : null}
-        <img src="/pivot/home/chrome/logo.svg" alt="me;nu" width={103} height={20.5862} />
-        <span>Little discoveries<br />for a more you</span>
-      </p>
-      <h1 className={homeStyles.srOnly}>{title}</h1>
+        </button>
+        <h1 className={homeStyles.headerTitle}>{title}</h1>
+      </div> : <>
+        <p className={homeStyles.brand}>
+          <img src="/pivot/home/chrome/logo.svg" alt="me;nu" width={103} height={20.5862} />
+          <span>Little discoveries<br />for a more you</span>
+        </p>
+        <h1 className={homeStyles.srOnly}>{title}</h1>
+      </>}
       <div className={styles.headerActions}>
         <button type="button" className={homeStyles.notification} aria-label="토론방 이용 안내" onClick={onGuide}><InfoIcon size={24} /></button>
         {/* from=debate: 알림함에서 뒤로가기를 누르면 HOME 이 아니라 들어오기 전 토론방 화면으로 돌아간다.
             링크가 아니라 버튼: 새 탭으로 열면 돌아갈 앞 기록이 없어서 (프로필 · 관심 화면의 알림 버튼과 같은 방식) */}
         <button type="button" className={homeStyles.notification} aria-label="알림"
           aria-description={hasNewNotice ? "오늘 온 새 알림이 있어요" : undefined}
-          onClick={() => router.push("/pivot/home?view=notifications&from=debate")}>
+          onClick={() => slideForward(() => router.push("/pivot/home?view=notifications&from=debate"), inboxShown)}>
           <img src="/pivot/home/chrome/notification.svg" alt="" width={24} height={24} />
           {hasNewNotice ? <span className={homeStyles.notificationDot} aria-hidden="true" /> : null}
         </button>

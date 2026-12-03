@@ -11,8 +11,8 @@ import { HomeHeader, HomeNavigation } from "./home-screen";
 import homeStyles from "./home.module.css";
 import styles from "./my-page.module.css";
 
-function Chevron({ muted = false, last = false }: { muted?: boolean; last?: boolean }) {
-  return <img src={`/pivot/my/chevron${muted ? "-muted" : ""}${last ? "-last" : ""}.svg`} alt="" width={16} height={24} />;
+function Chevron({ last = false }: { last?: boolean }) {
+  return <img src={`/pivot/my/chevron${last ? "-last" : ""}.svg`} alt="" width={16} height={24} />;
 }
 // The 내 정보 rows that open their own pages; Demo keeps the pending notice.
 const TASTE_EDIT = "내 피드 취향 조정하기";
@@ -143,6 +143,8 @@ export function PivotMyPageScreen({ state, demo, notificationScope, notification
     <div className={styles.content}>
       {profile ? <>
         <section className={`${styles.card} ${styles.profile}`} aria-label={demo ? "시연용 가상 프로필" : "프로필"}>
+          {/* No profile photo yet (the mock's photo editor comes later): the nickname's first letter fills the circle. */}
+          <span className={styles.avatar} aria-hidden="true">{Array.from(profile.nickname)[0] ?? ""}</span>
           <div><p className={styles.nickname}>{profile.nickname}님</p><p className={styles.email}>{profile.maskedEmail}</p></div>
           <button type="button" className={styles.edit} onClick={() => !demo ? onNavigate("/pivot/profile") : pending("프로필 수정")}><span>프로필 수정<Chevron /></span></button>
         </section>
@@ -152,7 +154,7 @@ export function PivotMyPageScreen({ state, demo, notificationScope, notification
         </MenuSection>
         <MyNotificationSettings demo={demo} scope={notificationScope} source={notificationSource} />
         <MenuSection title="이용 안내">
-          {["문의 및 신고", "이용약관", "개인정보처리방침"].map((label, index) => <button key={label} type="button" className={styles.row}
+          {["문의 및 신고", "이용약관", "개인정보 처리방침"].map((label, index) => <button key={label} type="button" className={styles.row}
             aria-haspopup={index ? "dialog" : undefined}
             onClick={() => index === 1 ? openPolicy("terms") : index === 2 ? openPolicy("privacy") : onInquiry ? onInquiry() : pending(label)}>{label}<Chevron last={index === 2} /></button>)}
         </MenuSection>
@@ -165,7 +167,7 @@ export function PivotMyPageScreen({ state, demo, notificationScope, notification
               else if (label === "로그아웃" && onLogout) confirmLogout();
               else if (label === "회원탈퇴" && onWithdraw) { setNotice(""); setWithdrawalDialog(true); }
               else pending(label);
-            }}>{label}<Chevron muted last={index === 1} /></button>)}
+            }}>{label}<Chevron last={index === 1} /></button>)}
         </MenuSection>
         {demo ? <p id="my-demo-help" className={styles.help}>시연용 가상 프로필이에요. 알림 선택은 이 화면에서만 적용되며, 화면을 떠나거나 새로고침하면 초기화돼요.</p> : null}
       </> : <section className={homeStyles.status} aria-label="My Page 연결 상태">
@@ -175,7 +177,7 @@ export function PivotMyPageScreen({ state, demo, notificationScope, notification
       </section>}
       {!profile && !demo && onLogout ? <MenuSection>
         <button type="button" className={`${styles.row} ${styles.account}`} disabled={loggingOut} aria-busy={loggingOut || undefined}
-          onClick={confirmLogout}>로그아웃<Chevron muted last /></button>
+          onClick={confirmLogout}>로그아웃<Chevron last /></button>
       </MenuSection> : null}
     </div>
     <HomeNavigation active="my" onHome={onHome} onSaved={onSaved} hideAI onNotice={setNotice} />

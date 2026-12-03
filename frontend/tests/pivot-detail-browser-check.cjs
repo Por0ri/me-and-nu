@@ -85,19 +85,20 @@ async function capture(page, name) {
           await page.goForward(); await detailReady(page);
           assert.equal(await page.getByRole('button', { name: '더 볼래요', exact: true }).getAttribute('aria-pressed'), 'false');
           await page.reload(); await detailReady(page);
-          await page.locator('[data-detail-state]').getByRole('button', { name: 'HOME', exact: true }).click();
+          // Detail has no HOME tab since 2026-12 (no bottom bar); 뒤로가기 takes the same return path after a refresh.
+          await page.locator('[data-detail-state]').getByRole('button', { name: '뒤로가기', exact: true }).click();
           await page.waitForFunction(id => document.activeElement?.dataset.homeDetail === id, 'demo-content-discovery');
           assert.equal(await page.getByRole('searchbox').inputValue(), '하이큐');
           assert.deepEqual(await tracks.evaluateAll(items => items.map(e => Math.round(e.scrollLeft / e.clientWidth))), before.tracks);
           assert.ok(Math.abs(await page.evaluate(() => scrollY) - before.y) < 2);
           await page.reload(); await home.waitFor();
           await page.waitForFunction(id => document.activeElement?.dataset.homeDetail === id, 'demo-content-discovery');
-          // Every canonical ID, fresh direct URL, refresh and safe HOME fallback.
+          // Every canonical ID, fresh direct URL, refresh and safe Back-to-HOME fallback.
           for (const id of ['story', 'discovery', 'reading']) {
             await page.goto(`${base}/pivot/demo?view=detail&postId=demo-home-${id}&contentId=demo-content-${id}`);
             await detailReady(page); assert.equal(await page.locator('[data-detail-content]').getAttribute('data-detail-content'), 'demo-content-' + id);
             await page.reload(); await detailReady(page);
-            await page.locator('[data-detail-state]').getByRole('button', { name: 'HOME', exact: true }).click();
+            await page.locator('[data-detail-state]').getByRole('button', { name: '뒤로가기', exact: true }).click();
             await home.waitFor({ state: 'visible' }); assert.match(page.url(), /view=home/);
             await page.waitForFunction(() => document.activeElement === document.querySelector('[data-home-state] h1'));
           }
@@ -118,7 +119,8 @@ async function capture(page, name) {
           assert.ok(await page.evaluate(() => document.documentElement.scrollHeight > innerHeight * 1.5), 'Long article extends beyond a viewport');
           await page.evaluate(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }));
           const feedback = await page.getByRole('button', { name: '더 볼래요', exact: true }).boundingBox();
-          assert.ok(feedback.y + feedback.height < viewport.height - 60, 'Feedback is reachable above the bottom controls');
+          // No bottom bar since 2026-12: the lowest fixed control is the AI mascot, 34px above the bottom and 48px tall.
+          assert.ok(feedback.y + feedback.height < viewport.height - 82, 'Feedback is reachable above the AI mascot');
           // Deliberately corrupt an image response without a network/404 error.
           await context.route('**/pivot/home/slide-1.png', route => route.fulfill({ status: 200, contentType: 'image/png', body: 'invalid-image' }));
           await page.reload(); await page.getByRole('img', { name: '대표 이미지 준비 중' }).waitFor();

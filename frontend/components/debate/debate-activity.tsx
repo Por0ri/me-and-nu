@@ -10,6 +10,7 @@ import { LiveCard, VoteCard, useRoomActions, useVoteActions } from "./debate-car
 import { DebateHomeHeader, DebateScreen, DebateState, DebateTabs, errorText, useLoad, useToast, type ShowToast } from "./debate-chrome";
 import { ConfirmDialog, DebateGuide, VoteTicketBox, useNow } from "./debate-parts";
 import styles from "./debate.module.css";
+import { SlideLink } from "@/components/pivot/slide-link";
 
 /* 내 활동 (2026-11-23 시안 3장): 내가 올린 주제 · 내가 투표한 주제 · 참여 중인 방. 하단바 없이 머리 부분에 뒤로가기.
    내가 올린 주제가 가장 중요해서 첫 탭이고, 탭을 정하지 않고 들어오면 이 탭이 열린다 (2026-11-25 사용자 요청). */
@@ -49,20 +50,22 @@ export function DebateActivity({ initialTab, created }: { initialTab: DebateActi
 }
 
 /** 빈 화면 (시안): 큰 제목, 안내 상자 위로 빼꼼 나온 마스코트, 두 줄 안내와 규칙 점 목록, 큰 버튼.
- *  마스코트는 홈 '검색 결과 없음'과 같은 그림(위쪽만 잘라 둔 1x·2x·3x)을 크게 쓴다. */
+ *  마스코트는 피그마가 195×104 로 잘라 둔 그림을 내보낸 원본 (1x·2x·3x, 2026-12). */
 function ActivityEmpty({ title, lead, rules, action }: {
   title: ReactNode; lead: ReactNode; rules: ReactNode[]; action: { label: string; href: string };
 }) {
   return <section className={styles.emptyState} aria-label="안내">
     <h2>{title}</h2>
-    <img className={styles.emptyMascot} src="/pivot/home/search/empty-mascot@3x.png"
-      srcSet="/pivot/home/search/empty-mascot@1x.png 115w, /pivot/home/search/empty-mascot@2x.png 230w, /pivot/home/search/empty-mascot@3x.png 345w"
-      sizes="168px" alt="" width={168} height={101} draggable={false} />
+    <img className={styles.emptyMascot} src="/pivot/debate/empty-mascot@1x.png"
+      srcSet="/pivot/debate/empty-mascot@1x.png 1x, /pivot/debate/empty-mascot@2x.png 2x, /pivot/debate/empty-mascot@3x.png 3x"
+      alt="" width={195} height={104} draggable={false} />
     <div className={styles.emptyBox}>
       <p className={styles.emptyLead}>{lead}</p>
       <ul className={styles.emptyRules}>{rules.map((rule, index) => <li key={index}>{rule}</li>)}</ul>
     </div>
-    <Link className={styles.bigButton} href={action.href}>{action.label}</Link>
+    {/* 주제 올리기는 더 깊은 화면이라 밀려 들어오고, 목록으로 올라가는 두 버튼은 효과 없이 (2026-12 디자이너 슬랙 ④) */}
+    {action.href === "/pivot/debate/new" ? <SlideLink className={styles.bigButton} href={action.href}>{action.label}</SlideLink>
+      : <Link className={styles.bigButton} href={action.href}>{action.label}</Link>}
   </section>;
 }
 
@@ -202,7 +205,8 @@ function JoinedTab({ showToast }: { showToast: ShowToast }) {
     : rows.filter((row) => row.debateId !== next.debateId)), showToast);
   const now = useNow();
   const rooms = state.data;
-  return <div className={styles.stack}>
+  // 방 카드는 탭 바로 8px 아래부터 (2026-12 피그마 2857:22666, 다른 탭은 16px)
+  return <div className={styles.stack} data-list="joined">
     <DebateState loading={state.loading && rooms.length === 0} error={state.error} onRetry={retry} />
     {!state.loading && !state.error && rooms.length === 0 ? <ActivityEmpty title={<>참여한 토론방을<br />여기서 확인할 수 있어요!</>}
       lead={<>토론방에 입장해서 다른 사용자들과<br />의견을 주고받아 보세요</>}

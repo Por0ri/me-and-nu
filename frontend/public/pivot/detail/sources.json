@@ -41,6 +41,13 @@
       "sha256": "9df856b212d4f296341308ea5e7b13d6c42b38ba62b1df7de8aae2b2d7d48067",
       "node": "1206:3144",
       "name": "ai-expanded"
+    },
+    {
+      "path": "/pivot/detail/toast-check.svg",
+      "sha256": "8f0f0d7f8129616ccfc5290571ed048be45f089b073b62194a3ab0dc3d210672",
+      "node": "3349:29923 (Frame 599 > check)",
+      "name": "toast-check",
+      "note": "2026-12 추가 수정사항 토스트 (더 볼래요 · 그만 볼래요). 플러그인 덤프에 아이콘 모양이 없어서 20px #7043b4 동그라미 + /pivot/inquiry/check.svg 의 체크 (#fafafa, 1.5배) 로 그림."
     }
   ],
   "fileKey": "iLGLjporSKRHdHBdhsKEvV",

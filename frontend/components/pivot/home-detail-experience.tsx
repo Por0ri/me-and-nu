@@ -27,6 +27,7 @@ import { createDemoNotificationInbox, newPostTarget, type InboxNotification, typ
 import { NotificationInbox } from "./notification-inbox";
 import { NewNoticeContext } from "./home-screen";
 import { RESTORE_HOME_TRACKS, type HomeTrackRestore } from "./windowed-home-feed";
+import { inboxShown, myPageShown, screenLoaded, shown, slideBack, slideForward } from "@/lib/pivot/page-slide";
 
 const noSubscribe = () => () => {};
 const noSnapshot = () => 0;
@@ -223,9 +224,19 @@ export function HomeDetailExperience({ homeSource, detailSource, mySource = pend
       pivotDetailSaved: readSavedReturn(window.history.state?.pivotDetailSaved, window.location.pathname, homeSource.kind),
     };
   }
+  // 2026-12 디자이너 슬랙 ④: 더 깊은 화면 (상세 · 내 활동 · 문의 · 알림함) 은 오른쪽에서 밀려 들어오고, 앱 안 뒤로 버튼이면
+  // 오른쪽으로 빠진다 (lib/pivot/page-slide.ts). 하단바 HOME · SAVE 로 옮길 때와 브라우저 · 아이폰 밀어서 뒤로는 효과 없음.
+  // 상세는 글을 다 불러올 때까지 잠깐 (최대 0.45초) 기다렸다 밀어서, 대개 '불러오는 중' 대신 글이 밀려 들어온다.
+  function detailSettled() {
+    const state = detail.current?.querySelector("[data-detail-state]")?.getAttribute("data-detail-state");
+    return !!state && state !== "loading";
+  }
   function openDetail(target: HomeDetailTarget) {
     interactions?.activity.remember(target);
     detailReturn.current = null;
+    slideForward(() => pushDetail(target), detailSettled);
+  }
+  function pushDetail(target: HomeDetailTarget) {
     if (activityOpen) {
       activityReturn.current = { scrollY: window.scrollY, contentId: target.contentId };
       window.history.pushState({ ...storedSnapshots(), pivotDetailBack: true }, "", `${detailHref(window.location.pathname, target)}&from=activity&activityTab=${selectedActivityTab}`);
@@ -271,7 +282,7 @@ export function HomeDetailExperience({ homeSource, detailSource, mySource = pend
     window.history.pushState({ ...history, pivotMyBack: next === "my" && atHome, pivotSavedBack: next === "saved" && atHome }, "", `${window.location.pathname}?${query}`);
   }
   function openMy() { openSection("my"); }
-  function openSaved() { if (detailOpen && detailFromSaved) backFromDetail(); else openSection("saved"); }
+  function openSaved() { if (detailOpen && detailFromSaved) popDetail(); else openSection("saved"); }  // 탭 이동은 효과 없음
   function inboxHref(unread: boolean, id?: number) {
     const query = new URLSearchParams({ view: "notifications" });
     if (unread) query.set("unread", "1");
@@ -279,7 +290,8 @@ export function HomeDetailExperience({ homeSource, detailSource, mySource = pend
     if (inboxFromOtherRoute) query.set("from", params.get("from")!);
     return `${window.location.pathname}?${query}`;
   }
-  function openInbox() {
+  function openInbox() { slideForward(pushInbox, inboxShown); }
+  function pushInbox() {
     if (detailOpen || myOpen || savedOpen || activityOpen || inquiryOpen) {
       // From SAVE, MY, activity or inquiry, back from the inbox pops this entry and returns there.
       window.history.pushState({ ...storedSnapshots(), pivotInboxBack: true }, "", inboxHref(false));
@@ -296,18 +308,27 @@ export function HomeDetailExperience({ homeSource, detailSource, mySource = pend
     if (unread !== unreadOnly) window.history.replaceState(inboxHistory(), "", inboxHref(unread));
   }
   function openNotice(id: number) {
-    window.history.pushState({ ...inboxHistory(), pivotNoticeBack: true }, "", inboxHref(unreadOnly, id));
+    // 알림 상세는 알림함과 같은 main 이라 '알림 상세' 이름표가 붙을 때까지만 기다린다.
+    slideForward(() => window.history.pushState({ ...inboxHistory(), pivotNoticeBack: true }, "", inboxHref(unreadOnly, id)),
+      () => shown('main[aria-label="알림 상세"]'), { sameScreen: true });
   }
   function openInboxContent(item: InboxNotification) {
     const target = newPostTarget(item);
     if (!target) return;
     detailReturn.current = null;
     // Back from the post pops this entry and returns to the inbox, which keeps the Home snapshot.
-    window.history.pushState({ ...inboxHistory(), pivotDetailBack: true, pivotDetailFromInbox: true }, "", detailHref(window.location.pathname, target));
+    slideForward(() => window.history.pushState({ ...inboxHistory(), pivotDetailBack: true, pivotDetailFromInbox: true }, "", detailHref(window.location.pathname, target)), detailSettled);
   }
   // 다른 화면(프로필 · 취향 · 관심 · 토론방)에서 온 알림함은 그 화면으로 돌아간다.
   // 단 기록이 이 한 장뿐인 탭(주소를 바로 연 경우)은 돌아갈 곳이 없어서 예전처럼 HOME 으로 간다.
+  // 다른 경로 (프로필 수정 · 관심 분야) 로 돌아가면 그 경로는 먼저 '불러오는 중' 빈 틀을 그려서, 진짜 화면이 붙을 때까지 기다린다.
+  const INBOX_RETURN_READY: Record<string, string> = { profile: "[data-profile-edit]", interests: "[data-my-interest-header]" };
   function backFromInbox() {
+    const returnReady = inboxFromOtherRoute ? INBOX_RETURN_READY[params.get("from") ?? ""] : undefined;
+    if (noticeId !== null) slideBack(popInbox, () => shown('main[aria-label="알림함"]'), { sameScreen: true });
+    else slideBack(popInbox, returnReady ? () => shown(returnReady) : screenLoaded);
+  }
+  function popInbox() {
     if (noticeId !== null) {
       if (window.history.state?.pivotNoticeBack) window.history.back();
       else window.history.replaceState(inboxHistory(), "", inboxHref(unreadOnly));
@@ -316,18 +337,20 @@ export function HomeDetailExperience({ homeSource, detailSource, mySource = pend
   }
   function openActivity() {
     activityReturn.current = null;
-    window.history.pushState({ ...storedSnapshots(), pivotActivityBack: true }, "", `${window.location.pathname}?view=activity&activityTab=likes`);
+    slideForward(() => window.history.pushState({ ...storedSnapshots(), pivotActivityBack: true }, "", `${window.location.pathname}?view=activity&activityTab=likes`));
   }
   function openInquiry() {
     const query = new URLSearchParams(params.toString());
     query.set("view", "inquiry");
-    window.history.pushState({ ...storedSnapshots(), pivotInquiryBack: true }, "", `${window.location.pathname}?${query}`);
+    slideForward(() => window.history.pushState({ ...storedSnapshots(), pivotInquiryBack: true }, "", `${window.location.pathname}?${query}`));
   }
   function selectActivityTab(tab: ActivityTab) {
     if (tab === selectedActivityTab) return;
     activityReturn.current = null;
     window.history.replaceState({ ...storedSnapshots(), pivotActivityBack: window.history.state?.pivotActivityBack === true }, "", `${window.location.pathname}?view=activity&activityTab=${tab}`);
   }
+  // 내 활동 · 문의 머리줄 뒤로만 빠지는 효과. backToMy 는 하단바 MY · 문의 접수 창 닫기도 써서 그대로 둔다 (탭 이동은 효과 없음).
+  function slideBackToMy() { slideBack(backToMy, myPageShown); }
   function backToMy() {
     if (window.history.state?.pivotActivityBack || window.history.state?.pivotInquiryBack) window.history.back();
     else window.history.replaceState(storedSnapshots(), "", `${window.location.pathname}?view=my`);
@@ -338,7 +361,9 @@ export function HomeDetailExperience({ homeSource, detailSource, mySource = pend
     if (!activityOpen && !inquiryOpen && !detailFromActivity && !window.history.state?.pivotDetailFromInbox && (myOpen ? window.history.state?.pivotMyBack : savedOpen ? window.history.state?.pivotSavedBack : !detailFromSaved && window.history.state?.pivotDetailBack) && snapshot) window.history.back();
     else window.history.replaceState({ pivotDetailHome: snapshot, pivotDetailBack: false }, "", `${window.location.pathname}?view=home`);
   }
-  function backFromDetail() {
+  // 알림에서 연 글은 돌아가면 알림함이 새로 붙어 목록을 다시 불러와서, 다 불러올 때까지 기다린다.
+  function backFromDetail() { slideBack(popDetail, window.history.state?.pivotDetailFromInbox ? inboxShown : undefined); }
+  function popDetail() {
     if (window.history.state?.pivotDetailFromInbox) {
       detailReturn.current = null;
       window.history.back();
@@ -363,15 +388,15 @@ export function HomeDetailExperience({ homeSource, detailSource, mySource = pend
     {inboxOpen && <NotificationInbox key={String(unreadOnly)} source={inboxSource} unreadOnly={unreadOnly} id={noticeId}
       onFilter={selectInboxFilter} onOpen={openNotice} onOpenContent={openInboxContent} onBack={backFromInbox} />}
     <div ref={detail} hidden={!detailOpen}>
-      {detailOpen || ((myOpen || savedOpen || inquiryOpen) && postId && contentId) ? <DetailController source={detailSource} reportSource={homeSource.kind === "service" ? reportSource : undefined} target={{ postId, contentId, ...(topicId === undefined ? {} : { topicId }), ...interactions?.activity.metadata({ postId, contentId, topicId }) }} onBack={backFromDetail} onHome={backToHome} onMy={openMy} onSaved={openSaved} fromSaved={detailFromSaved} fromActivity={detailFromActivity} bookmarks={bookmarks} /> : null}
+      {detailOpen || ((myOpen || savedOpen || inquiryOpen) && postId && contentId) ? <DetailController source={detailSource} reportSource={homeSource.kind === "service" ? reportSource : undefined} target={{ postId, contentId, ...(topicId === undefined ? {} : { topicId }), ...interactions?.activity.metadata({ postId, contentId, topicId }) }} onBack={backFromDetail} fromSaved={detailFromSaved} fromActivity={detailFromActivity} bookmarks={bookmarks} /> : null}
     </div>
     <div ref={savedList} hidden={!savedOpen}>
       {savedOpen || (detailFromSaved && (detailOpen || myOpen || inquiryOpen)) ? <SavedController source={connectedSavedSource} onHome={backToHome} onMy={openMy} onViewDetail={openDetail} onReady={restoreSaved} onNotifications={inboxSource ? openInbox : undefined} /> : null}
     </div>
     <div ref={activityList} hidden={!activityOpen}>
-      {activityOpen || (detailFromActivity && (detailOpen || myOpen || savedOpen || inquiryOpen)) ? <MyActivityController source={activitySource} demo={homeSource.kind === "demo"} tab={selectedActivityTab} onTab={selectActivityTab} onHome={backToHome} onMy={backToMy} onSaved={openSaved} onViewDetail={openDetail} onNotifications={inboxSource ? openInbox : undefined} /> : null}
+      {activityOpen || (detailFromActivity && (detailOpen || myOpen || savedOpen || inquiryOpen)) ? <MyActivityController source={activitySource} demo={homeSource.kind === "demo"} tab={selectedActivityTab} onTab={selectActivityTab} onHome={backToHome} onMy={backToMy} onBack={slideBackToMy} onSaved={openSaved} onViewDetail={openDetail} onNotifications={inboxSource ? openInbox : undefined} /> : null}
     </div>
     {myOpen ? <MyPageController source={mySource.kind === homeSource.kind ? mySource : pendingMyPageSource} onHome={backToHome} onSaved={openSaved} onActivity={openActivity} onInquiry={openInquiry} onLogout={homeSource.kind === "service" ? onLogout : undefined} onWithdraw={homeSource.kind === "service" ? onWithdraw : undefined} onNotifications={inboxSource ? openInbox : undefined} /> : null}
-    {inquiryOpen ? <InquiryController source={homeSource.kind === "service" ? inquirySource : undefined} demo={homeSource.kind === "demo"} onMy={backToMy} onHome={backToHome} onSaved={openSaved} onNotifications={inboxSource ? openInbox : undefined} /> : null}
+    {inquiryOpen ? <InquiryController source={homeSource.kind === "service" ? inquirySource : undefined} demo={homeSource.kind === "demo"} onMy={backToMy} onBack={slideBackToMy} onHome={backToHome} onSaved={openSaved} onNotifications={inboxSource ? openInbox : undefined} /> : null}
   </InteractionViewContext.Provider></NewNoticeContext.Provider>;
 }

@@ -177,6 +177,8 @@ function routeHarness(initialSession = session()) {
     './pivot-session': { usePivotSession: () => ({ state: context, refresh }) },
     './onboarding-screens': { InterestScreen }, './pivot-ui': load('components/pivot/pivot-ui.tsx'),
     './pivot.module.css': { __esModule: true, default: {} },
+    // 화면 넘김 효과 (2026-12): 여기선 효과 없이 바로 옮겨 간다 (효과 자체는 pivot-page-slide.test.cjs).
+    '@/lib/pivot/page-slide': { slideBack: run => run(), slideForward: run => run(), shown: () => true, myPageShown: () => true },
   };
   vm.runInNewContext(code, { module: mod, exports: mod.exports, AbortController, require(name) {
     assert.ok(name in dependencies, 'Known route dependency: ' + name); return dependencies[name];
