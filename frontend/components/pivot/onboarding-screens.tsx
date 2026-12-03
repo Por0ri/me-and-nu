@@ -2,7 +2,7 @@
 import { Fragment, useEffect, useRef, useState, type Dispatch, type ImgHTMLAttributes } from "react";
 import assetManifest from "@/public/pivot/bc-sources.json";
 import { useDragScroll } from "@/lib/pivot/drag-scroll";
-import { q1Choices, canAdvance, isStateComplete, selectionSummary, MAX_CONSUMPTION_TYPES, type OnboardingAction, type OnboardingState } from "@/lib/pivot/onboarding";
+import { q1Choices, canAdvance, isStateComplete, selectionSummary, MAX_CONSUMPTION_TYPES, type OnboardingAction, type OnboardingState, type OnboardingStep } from "@/lib/pivot/onboarding";
 import { serviceCatalog, demoCatalog, type OnboardingCatalog } from "@/lib/pivot/onboarding-catalog";
 import { QuestionProgress, QuestionTop, WorksQuestion, TagsQuestion, MyQuestionHeader, questionFrameClass, type MyQuestionHeaderProps, type QuestionCopy } from "./onboarding-catalog-screens";
 import { HomeHeader } from "./home-screen";
@@ -27,7 +27,8 @@ export function InterestScreen({ selected, onToggle, onNext, busy, chrome = fals
   const artwork = <span className={styles.interestArtwork}><Asset screen={assetScreen} variable="img" width={91.5} height={89.2} /></span>;
   return <PivotFrame decorated={false} chrome={chrome} className={styles.frame}>
     {manage ? <div className={`${styles.myHeader} ${styles.manageHeader}`} data-my-interest-header="">
-      <HomeHeader title="관심분야 관리" showMascot={false} onBack={manage.onBack} onNotifications={manage.onNotifications} />
+      {/* 2026-12 디자이너 슬랙 ③: 로고 대신 화면 이름 (시안 1363:6543 '관심 분야 관리', 띄어 씀) */}
+      <HomeHeader title="관심 분야 관리" showTitle showMascot={false} onBack={manage.onBack} onNotifications={manage.onNotifications} />
     </div> : <header className={styles.interestHeader}>
       <Asset screen={assetScreen} variable="img4Vectorized" width={104} height={20.7859} alt="me;nu" aria-hidden={undefined} />
     </header>}
@@ -123,15 +124,18 @@ export function ResultScreen({ state, onReselect, busy, mode, onRestart, onDemoH
       {mode !== "service" && <p className={styles.resultMode}>선택 답변 미리보기 · 피드 연결 대기</p>}
       <h1 id="result-heading" tabIndex={-1}>취향에 맞는<br />피드가 준비됐어요!</h1>
       <ResultCriteria state={state} title="초기 추천 기준" label="선택 답변 요약" />
+      {/* 2026-12 '추가 수정사항' 3436:16195 (디자이너 슬랙 ⑨): 기준 상자 16px 아래 14/400/20 회색 가운데 두 줄 */}
+      <p className={styles.resultHint} data-result-hint="">마이페이지 [내 피드 취향 조정하기] 에서<br />언제든 다시 선택 가능합니다</p>
       {mode !== "service" && <p className={styles.connectionNotice}>{mode === "demo" ? "시연용 결과예요. " : ""}실제 추천 피드·가입·서버 저장은 아직 연결되지 않았어요.</p>}
     </section>
-    <div className={styles.actions}>
-      <button type="button" className={styles.reselect} onClick={onReselect} disabled={busy}>다시 선택하기</button>
+    {/* 3436:16195: '콘텐츠 보러가기' 아래 16px 에 '다시 선택하기' (12/2 시안까지는 위였음) */}
+    <div className={`${styles.actions} ${styles.resultActions}`}>
       <PrimaryButton disabled={!isStateComplete(state) || busy || (mode === "service" && (!submission || !!submission.recovery))} onClick={() => {
         if (mode === "service") submission?.onSubmit();
         else if (mode === "demo" && onDemoHome) onDemoHome(); else setHomeNotice(true);
       }} aria-describedby="home-feedback">{mode === "service" && submission?.submitting ? "가입을 완료하고 있어요…" : "콘텐츠 보러가기"}</PrimaryButton>
       <p id="home-feedback" className={styles.homeFeedback} role={submission?.error ? "alert" : "status"} aria-live="polite">{mode === "service" ? submission?.error || (submission?.submitting ? "가입 정보를 저장하고 있어요." : "") : homeNotice ? "새 Home 화면 연결을 기다리고 있어요. 가입이나 서버 저장은 진행되지 않았어요." : ""}</p>
+      <button type="button" className={styles.reselect} onClick={onReselect} disabled={busy}>다시 선택하기</button>
       {mode === "service" && submission?.recovery && <button type="button" className={styles.restart} onClick={submission.recovery.onClick} disabled={busy}>{submission.recovery.label}</button>}
       {onRestart && <button type="button" className={styles.restart} onClick={onRestart}>처음부터 시연</button>}
     </div>
@@ -139,9 +143,9 @@ export function ResultScreen({ state, onReselect, busy, mode, onRestart, onDemoH
 }
 // catalog: the temporary My Page taste edit (/pivot/taste) searches through its member-only copy of the APIs.
 // copy: that edit's own words and hint boxes for Q1~Q3 (taste-hints.tsx); onboarding keeps its own.
-export function OnboardingFlow({ state, dispatch, onExit, mode, onRestart, onDemoHome, chrome = false, submission, catalog, copy, myHeader }: { state: OnboardingState; dispatch: Dispatch<OnboardingAction>; onExit: () => void; mode: "demo" | "service" | "preview"; onRestart?: () => void; onDemoHome?: () => void; chrome?: boolean; submission?: SubmissionProps; catalog?: OnboardingCatalog; copy?: Partial<Record<"q1" | "q2" | "q3", QuestionCopy>>; myHeader?: MyQuestionHeaderProps }) {
+export function OnboardingFlow({ state, dispatch, onExit, exitStep, mode, onRestart, onDemoHome, chrome = false, submission, catalog, copy, myHeader }: { state: OnboardingState; dispatch: Dispatch<OnboardingAction>; onExit: () => void; /** 이 단계에서 뒤로 = onExit (기본 interest, 취향 수정은 q1) */ exitStep?: OnboardingStep; mode: "demo" | "service" | "preview"; onRestart?: () => void; onDemoHome?: () => void; chrome?: boolean; submission?: SubmissionProps; catalog?: OnboardingCatalog; copy?: Partial<Record<"q1" | "q2" | "q3", QuestionCopy>>; myHeader?: MyQuestionHeaderProps }) {
   const region = useRef<HTMLDivElement>(null);
-  const navigation = useOnboardingNavigation(state, dispatch, onExit);
+  const navigation = useOnboardingNavigation(state, dispatch, onExit, exitStep);
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: "instant" });
     (region.current?.querySelector<HTMLHeadingElement>("#question-heading") ?? region.current?.querySelector<HTMLHeadingElement>("h1"))?.focus({ preventScroll: true });

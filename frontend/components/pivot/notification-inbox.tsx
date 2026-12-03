@@ -184,8 +184,9 @@ export function NotificationInbox({ source, unreadOnly, id, onFilter, onOpen, on
   const readState = id === null ? undefined : readStates[id];
   const noticeDebateId = detail ? debateNoticeId(detail) : null;
 
-  return <main ref={screen} className={styles.screen} data-demo={source.kind === "demo" || undefined} aria-label={id === null ? "알림함" : "알림 상세"}>
-    <HomeHeader title={id === null ? "알림함" : "알림 상세"} onBack={onBack} showMascot={false} showNotification={false} />
+  return <main ref={screen} className={styles.screen} data-demo={source.kind === "demo" || undefined} data-inbox-state={list.loading ? "loading" : "ready"} aria-label={id === null ? "알림함" : "알림 상세"}>
+    {/* 2026-12 디자이너 슬랙 ③: 로고 대신 화면 이름. 목록 · 상세 둘 다 '알림 및 공지' (12/3 사용자). main 이름표 (알림함 · 알림 상세) 는 그대로 */}
+    <HomeHeader title="알림 및 공지" showTitle onBack={onBack} showMascot={false} showNotification={false} />
     <div className={styles.content} hidden={id !== null}>
       <div className={styles.filters} role="group" aria-label="알림 필터">
         <button type="button" aria-pressed={!unreadOnly} onClick={() => onFilter(false)}>전체</button>

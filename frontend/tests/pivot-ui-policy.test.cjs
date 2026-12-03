@@ -50,8 +50,9 @@ test('My Page 관심분야 관리: actual subscription state, back button, no ch
     assert.match(html, selected ? /이미 애니메이션을 탐색중입니다/ : /가입된 애니메이션 관심 분야가 없어요\./);
     assert.doesNotMatch(html, selected ? /미가입|가입된 애니메이션 관심 분야가 없어요/ : /선택중|이미 애니메이션을 탐색중입니다/);
     assert.doesNotMatch(html, /type="checkbox"|애니메이션 선택하고 시작하기/);
-    assert.match(html, /alt="me;nu" width="103"/);
-    assert.match(html, /Little discoveries<br\/>for a more you/);
+    // 2026-12 디자이너 슬랙 ③: 로고 대신 화면 이름 '관심 분야 관리' (시안 1363:6543)
+    assert.match(html, /<h1[^>]*>관심 분야 관리<\/h1>/);
+    assert.doesNotMatch(html, /alt="me;nu" width="103"|Little discoveries/);
     assert.match(html, /aria-label="알림"/);
   }
   const onboarding = renderToStaticMarkup(React.createElement(InterestScreen, { selected: true, onToggle() {}, onNext() {}, busy: false }));

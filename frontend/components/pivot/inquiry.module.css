@@ -3,8 +3,8 @@
 .screen > header { height: 44px; }
 .form { margin-top: 12px; }
 .intro { margin: 0 0 12px; font-size: 16px; font-weight: 600; line-height: 24px; }
-/* 2026-11 design feedback: a wider, softer glow than the shared 0 0 2px card (measured from the mock). */
-.card { display: flex; flex-direction: column; gap: 10px; min-height: 432px; padding: 10px 12px; border-radius: 8px; background: var(--home-surface); box-shadow: 0 0 4px rgb(224 186 251 / 80%); }
+/* 2026-12 연주님 '추가 수정사항' 3224:20570~20758: 0 0 4px #e0bafb at full strength. */
+.card { display: flex; flex-direction: column; gap: 10px; min-height: 432px; padding: 10px 12px; border-radius: 8px; background: var(--home-surface); box-shadow: 0 0 4px #e0bafb; }
 .types { min-width: 0; margin: 0; padding: 12px; border: 0; border-bottom: 1px solid #d4d4d8; }
 .label { display: flex; align-items: center; gap: 12px; margin: 0 0 4px; font-size: 16px; font-weight: 600; line-height: 24px; }
 .label > span { padding: 2px 8px; border-radius: 999px; background: #efe7ff; color: var(--home-accent); font-size: 11px; font-weight: 500; line-height: 16px; }
@@ -14,7 +14,9 @@
 .optionBody { display: flex; align-items: center; justify-content: space-between; height: 30px; padding: 0 12px; border-radius: 8px; background: #f7f2ff; font-size: 12px; font-weight: 500; line-height: 18px; }
 .option input:checked + .optionBody { height: 34px; border: .5px solid #c7acfb; background: #decfff; }
 .option input:focus-visible + .optionBody { outline: 2px solid var(--home-accent); outline-offset: 2px; }
-.option img { flex: none; display: block; max-width: none; }
+/* 2026-12 mock (유형선택 수정): every type shows a 16px circle; the chosen one turns #9c79e6 with the unscaled 18px check. */
+.optionBody i { flex: none; width: 16px; height: 16px; border: 1px solid #b9b9c1; border-radius: 50%; }
+.option input:checked + .optionBody i { border-color: #9c79e6; background: url("/pivot/inquiry/check.svg") center / 18px no-repeat; }
 .details { display: flex; flex-direction: column; gap: 4px; height: 222px; padding: 12px; }
 .details .label { margin: 0; }
 .textbox { position: relative; display: flex; flex: 1; min-height: 0; }

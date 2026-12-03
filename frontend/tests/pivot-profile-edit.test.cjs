@@ -39,6 +39,11 @@ test('the screen shows the member, keeps 저장하기 off for an unchanged nickn
   assert.match(html, /프로필에 표시되는 닉네임을 변경할 수 있어요/);
   assert.match(html, />미뉴<\/p><p class="email">minu\*\*\*@gmail\.com</);
   assert.match(html, /aria-label="뒤로가기"/);
+  // 2026-12 '추가 수정사항' 3297:24123: the screen name replaces the logo; a first-letter circle and the photo button join the card.
+  assert.match(html, /<h1 class="headerTitle" tabindex="-1">프로필 수정<\/h1>/);
+  assert.doesNotMatch(html, /alt="me;nu"|Little discoveries/);
+  assert.match(html, /<span class="avatar" aria-hidden="true">미<\/span>/);
+  assert.match(html, /<button type="button" class="photo"><span><img src="\/pivot\/my\/camera\.svg" alt="" width="16" height="16"\/>프로필 사진 변경<\/span><\/button>/);
   assert.match(html, /<input id="profile-nickname"[^>]*value="미뉴"/);
   assert.match(html, />2\/20</);
   assert.match(html, />2~20자<\/span>, <span>공백·특수문자 제외</);
