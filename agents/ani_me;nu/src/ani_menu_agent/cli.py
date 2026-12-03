@@ -9,6 +9,7 @@ import signal
 import sys
 import tempfile
 import threading
+import unicodedata
 from dataclasses import asdict
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -28,7 +29,10 @@ from ani_menu_agent.agents.humor import research_humor
 from ani_menu_agent.agents.image import image_curator
 from ani_menu_agent.agents.image.agent import curate_source_images
 from ani_menu_agent.agents.information import research_information
-from ani_menu_agent.classification import infer_strong_content_type, infer_toei_press_type
+from ani_menu_agent.classification import (
+    infer_strong_content_type, infer_toei_press_type, is_completed_event_report,
+    is_completed_event_report_package,
+)
 from ani_menu_agent.config import get_settings
 from ani_menu_agent.cover_history import CoverHistoryError, validate_cover_history_environment
 from ani_menu_agent.discovery import (
@@ -52,7 +56,7 @@ from ani_menu_agent.models import (
     SourceEvidence,
     WorkMatchEvidence,
 )
-from ani_menu_agent.period_schedule import attach_source_schedule
+from ani_menu_agent.period_schedule import attach_source_schedule, event_report_capture, primary_source_schedule
 from ani_menu_agent.policy import POLICY
 from ani_menu_agent.quality import run_quality_checks, score_quality
 from ani_menu_agent.readiness import (
@@ -71,13 +75,17 @@ from ani_menu_agent.sources import load_source_registry
 from ani_menu_agent.sources.image_ocr import extract_page_image_text
 from ani_menu_agent.sources.kitsu_images import collect_kitsu_work_images
 from ani_menu_agent.sources.goods_character_art import collect_goods_character_art, goods_character_names, matched_character_profile
-from ani_menu_agent.image_selection import InsufficientCardImages, copy_image_pool, distinct_editorial_images
+from ani_menu_agent.image_selection import (
+    InsufficientCardImages, copy_image_pool, distinct_editorial_images, goods_model_character_groups,
+    goods_reference_image_label,
+)
 from ani_menu_agent.sources import page_collector
 from ani_menu_agent.sources.page_collector import SourcePageCapture, collect_official_page, collect_reference_page
 from ani_menu_agent.sources.period_images import (
     compact_image_exclusions, maker_photo_fields,
 )
 from ani_menu_agent.sources.anime_schedule import legacy_episode_key, source_item_digest
+from ani_menu_agent.sources.tamashii_dates import TAMASHII_TOPIC_LISTING, is_tamashii_product_url
 from ani_menu_agent.storage import AgentRepository, ExpiredFeedContentError, discovery_candidate_fingerprint
 from ani_menu_agent.work_aliases import find_named_works
 from ani_menu_agent.work_catalog import (
@@ -139,6 +147,89 @@ def _minimal_period_capture(payload: dict, temporal: dict) -> dict:
     )
     retained["source_schedule"] = extract_source_schedule(payload, str(payload.get("content_type") or ""))
     return retained
+
+
+def _same_goods_page(candidate: dict, source_id: str, capture: SourcePageCapture) -> bool:
+    if source_id != candidate.get("source_id"):
+        return False
+    item_url = urlparse(str(candidate.get("url") or ""))
+    page_url = urlparse(str(capture.url))
+    return item_url._replace(path=item_url.path.rstrip("/"), fragment="") == page_url._replace(
+        path=page_url.path.rstrip("/"), fragment=""
+    )
+
+
+def _goods_listing_date(candidate: dict, capture: SourcePageCapture) -> str | None:
+    if is_tamashii_product_url(str(capture.url)):
+        # Older discovery rows also stored reservation starts in published_at.
+        if candidate.get("publication_basis") != TAMASHII_TOPIC_LISTING and candidate.get("basis") != "detail":
+            return None
+    return publication_timestamp(candidate.get("published_at"))
+
+
+def _goods_publication(candidate: dict, source, capture: SourcePageCapture) -> dict:
+    """Keep the date's origin so a repair need not reuse an unverified legacy date."""
+    stamp = capture.published_at
+    basis = "detail" if stamp else "undated"
+    if not stamp and _same_goods_page(candidate, source.id, capture):
+        stamp = _goods_listing_date(candidate, capture)
+        if stamp:
+            basis = "detail" if candidate.get("basis") == "detail" else "listing"
+    return {
+        "published_at": stamp,
+        "publication_evidence": {
+            "basis": basis, "source_id": source.id, "url": str(capture.url), "published_at": stamp,
+            **({"publication_basis": candidate["publication_basis"]}
+               if basis == "listing" and candidate.get("publication_basis") else {}),
+        },
+    }
+
+
+def _names_captured_product(title: str, capture: SourcePageCapture) -> bool:
+    product = unicodedata.normalize("NFKC", capture.title).split("|", 1)[0].strip().casefold()
+    headline = unicodedata.normalize("NFKC", title).casefold()
+    if is_tamashii_product_url(str(capture.url)):
+        return bool(product and product in re.findall(r"「([^「」]+)」", headline))
+    return bool(product and product in headline)
+
+
+def _official_goods_listing(candidate: dict, source, capture: SourcePageCapture) -> dict:
+    """Keep a manufacturer's item-specific listing headline alongside its detail page."""
+    if source.role != "primary" or not _same_goods_page(candidate, source.id, capture):
+        return {}
+    title = str(candidate.get("title") or "")
+    if not re.search(r"予約|受注|예약|사전\s*주문|pre[- ]?order|reservation", title, re.I):
+        return {}
+    if not _names_captured_product(title, capture):
+        return {}
+    return {
+        "official_goods_listing": {
+            "source_id": source.id, "title": title, "url": str(candidate["url"]),
+            "published_at": _goods_listing_date(candidate, capture),
+            **({"publication_basis": candidate["publication_basis"]} if candidate.get("publication_basis") else {}),
+        }
+    }
+
+
+def _work_from_tamashii_notice(
+    candidate: dict, source_id: str, capture: SourcePageCapture, body: str | None,
+) -> WorkMatchEvidence | None:
+    """Confirm the notice's work label against the source's own product description."""
+    if (source_id != "src_tamashiiweb_com" or candidate.get("publication_basis") != TAMASHII_TOPIC_LISTING
+            or not is_tamashii_product_url(str(capture.url)) or not _same_goods_page(candidate, source_id, capture)):
+        return None
+    headline = str(candidate.get("title") or "")
+    label = re.match(r"^\s*【([^【】]+)】", headline)
+    if not label or not _names_captured_product(headline, capture):
+        return None
+    work_title = label.group(1).strip()
+    if not work_title or work_title not in (body or ""):
+        return None
+    work_id = exact_catalog_work_id(work_title, str(capture.url))
+    if work_id is None:
+        return None
+    return WorkMatchEvidence(menu_work_id=work_id, basis="official_listing_title", matched_value=work_title,
+                             evidence_url=capture.url, confidence=0.99)
 
 
 def _load_package(path: Path) -> ContentPackage:
@@ -305,6 +396,12 @@ def _resolve_captured_work(
     character_hints = [match for match in evidence if match.basis == "headline_character"]
     if evidence and (not period or not character_hints):
         return evidence
+    if content_type == "goods":
+        notice = _work_from_tamashii_notice(candidate, source_id, capture, body)
+        if notice and all(hint.menu_work_id == notice.menu_work_id for hint in character_hints):
+            audit.update(status="matched_official_goods_listing", listing_title=candidate["title"],
+                         detail_title=capture.title, matched_value=notice.matched_value)
+            return [notice]
     return resolve_unmatched_work_with_llm(
         titles=titles, source_url=str(capture.url), content_type=content_type,
         structured_references=capture.structured_work_references, body_excerpt=body,
@@ -473,6 +570,7 @@ def _captured_image_assets(payload: dict, source, work_ids: list[int]) -> list[I
             ),
             depicted_entities=image.get("depicted_entities") or [],
             source_description=str(image.get("alt_text") or image.get("source_page_title") or ""),
+            source_caption=str(image.get("alt_text") or ""),
         ).model_copy(update=maker_photo_fields(payload.get("product_photo_permissions", {}), str(image["url"])))
         for image in payload.get("images", [])
         if image.get("url")
@@ -507,9 +605,12 @@ def _add_same_work_catalog_images(
         # an image for each curated item.
         return 0
     preferred_character_names = []
+    goods_model_groups = []
     if package.content_type == "goods":
-        preferred_character_names = goods_character_names(package)
-        if not preferred_character_names and (profile := matched_character_profile(package, sources)):
+        goods_model_groups = goods_model_character_groups(package)
+        if not goods_model_groups:
+            preferred_character_names = goods_character_names(package)
+        if not goods_model_groups and not preferred_character_names and (profile := matched_character_profile(package, sources)):
             preferred_character_names = profile[1].names
     elif package.content_type == "character":
         preferred_character_names = list(
@@ -534,6 +635,7 @@ def _add_same_work_catalog_images(
         kitsu_source,
         max_images=min(max_images - len(package.images), max(8, 3 * len(package.menu_work_ids))),
         preferred_character_names=preferred_character_names,
+        **({"goods_model_groups": goods_model_groups} if goods_model_groups else {}),
         **({"goods_only": True} if package.content_type == "goods" else {}),
     )
     package.images.extend(catalog_images)
@@ -554,10 +656,14 @@ def _supplement_goods_art_after_download(
         exclude_request_id=package.request_id,
     )
     minimum = POLICY.minimum_cards_for("goods")
+    can_find_subject_art = bool(profile or goods_model_character_groups(package))
     for provider in ("official", "catalog"):
         try:
-            copy_image_pool(package, limit=minimum)
-            return
+            selected = copy_image_pool(package, limit=minimum)
+            if not can_find_subject_art or any(
+                goods_reference_image_label(image, package) != "작품 포스터" for image in selected
+            ):
+                return
         except InsufficientCardImages:
             pass
         if stop_requested():
@@ -603,6 +709,10 @@ def _supplement_goods_art_after_download(
                     repository.persist_images(supplemental)
 
 
+def _is_event_report_capture(capture: SourcePageCapture) -> bool:
+    return is_completed_event_report(capture.title, capture.main_text or capture.text)
+
+
 def recollect_period_evidence(
     repository: AgentRepository,
     package: ContentPackage,
@@ -615,7 +725,13 @@ def recollect_period_evidence(
     source = next(
         (s for s in registry.sources if s.id == primary.id and s.status == "active"), None
     )
-    if source is None or package.content_type not in {kind.value for kind in source.content_types}:
+    if source is None:
+        raise ValueError("The source is no longer active for this content type")
+    supported = {kind.value for kind in source.content_types}
+    report_from_event_source = (
+        package.content_type == "news" and "event" in supported and is_completed_event_report_package(package)
+    )
+    if package.content_type not in supported and not report_from_event_source:
         raise ValueError("The source is no longer active for this content type")
     if source.id == "anime_schedule_rss" and primary.role == "reference":
         source = source.model_copy(update={"collection": "html", "role": "reference"})
@@ -684,13 +800,30 @@ def recollect_period_evidence(
         raise ValueError("The event on the recollected article no longer matches the held request")
     if not capture.text.strip():
         raise ValueError("Source article text is empty")
+    completed_report = package.content_type in {"event", "news"} and _is_event_report_capture(capture)
+    if report_from_event_source and not completed_report and "news" not in supported:
+        raise ValueError("The recollected article no longer supports the event report")
     payload = capture.model_dump(mode="json")
+    if completed_report:
+        package.content_type = "news"
+        payload = event_report_capture(payload)
     payload.update(
         content_type=package.content_type,
         published_at=capture.published_at or primary.published_at,
         menu_work_ids=list(package.menu_work_ids),
         feed_entry_guid=primary.feed_entry_guid,
     )
+    if package.content_type == "goods":
+        previous = old_raw.details if old_raw else {}
+        listing = previous.get("official_goods_listing")
+        if isinstance(listing, dict):
+            payload.update(_official_goods_listing(listing, source, capture))
+        previous_publication = previous.get("publication_evidence")
+        if (not isinstance(previous_publication, dict)
+                or not _same_goods_page(previous_publication, source.id, capture)
+                or not _goods_listing_date(previous_publication, capture)):
+            previous_publication = payload.get("official_goods_listing") or {}
+        payload.update(_goods_publication(previous_publication, source, capture))
     payload["work_match_evidence"] = [
         match.model_dump(mode="json") for match in package.work_match_evidence
     ]
@@ -721,7 +854,7 @@ def recollect_period_evidence(
         "captured_url": url,
         "published_at": primary.published_at,
         "fetched_at": capture.fetched_at,
-        **{key: payload[key] for key in ("event_scope", "event_date_evidence") if payload.get(key)},
+        **{key: payload[key] for key in ("event_scope", "event_date_evidence", "official_goods_listing", "publication_evidence") if payload.get(key)},
         **compact_image_exclusions(payload),
     }
     refreshed_fact = Fact(
@@ -882,6 +1015,12 @@ def _run_generation_from_db(
     )
     if requested_content_type:
         package.content_type = requested_content_type
+    if package.content_type in {"event", "news"} and is_completed_event_report_package(package):
+        requested_content_type = package.content_type = "news"
+        attach_source_schedule(package, primary_source_schedule(package, "news"))
+        freshness = immediate_news_action_expiry(package.model_dump(mode="json"))
+        if freshness["status"] in {"expired", "unresolved"}:
+            raise ValueError(f"무대인사·토크 행사 후기의 기사 발행일을 확인하세요. {freshness['evidence']}")
     curation_match_audit: dict = {}
     work_match_usage_records = list(initial_usage_records or [])
     if package.content_type == "curation" and not package.menu_work_ids:
@@ -1895,6 +2034,9 @@ def crawl_generate(
                 work_match_usage_records.extend(
                     getattr(identity_preflight_capture, "link_review_usage", [])
                 )
+                preflight_report = content_type in {"event", "news"} and _is_event_report_capture(identity_preflight_capture)
+                if preflight_report:
+                    content_type = "news"
                 if content_type in {"event", "goods"}:
                     preflight_record = {
                         "source_id": source.id,
@@ -1908,6 +2050,10 @@ def crawl_generate(
                         "event_end": identity_preflight_capture.event_end,
                         "event_date_evidence": identity_preflight_capture.event_date_evidence,
                     }
+                    if content_type == "goods":
+                        preflight_record.update(_official_goods_listing(candidate, source, identity_preflight_capture))
+                        preflight_record.update(_goods_publication(candidate, source, identity_preflight_capture))
+                        preflight_record["product_schedule"] = getattr(identity_preflight_capture, "product_schedule", {})
                     preflight_temporal = expiry_evidence(preflight_record, content_type)
                     if preflight_temporal["status"] != "active":
                         status = (
@@ -1928,6 +2074,15 @@ def crawl_generate(
                         return
                 if content_type == "news":
                     preflight_news = immediate_news_action_expiry(candidate)
+                    if preflight_report or preflight_news["status"] == "not_applicable":
+                        preflight_news = immediate_news_action_expiry({
+                            "title": identity_preflight_capture.title,
+                            "published_at": identity_preflight_capture.published_at or (
+                                publication_timestamp(candidate.get("published_at"))
+                                if str(identity_preflight_capture.url).rstrip("/") == str(candidate.get("url")).rstrip("/") else None
+                            ),
+                            "text": identity_preflight_capture.main_text or identity_preflight_capture.text,
+                        })
                     if preflight_news["status"] in {"expired", "unresolved"}:
                         status = (
                             "stale_candidate_skipped"
@@ -2095,7 +2250,16 @@ def crawl_generate(
                 "원문 본문을 추출할 수 없어 이미지 적재와 생성 단계를 건너뜁니다."
             )
             return
-        if source.id == "src_www_toei_anim_co_jp":
+        completed_report = content_type in {"event", "news"} and _is_event_report_capture(capture)
+        if completed_report:
+            if expected_work_id is not None and requested_content_type != "news":
+                write_early_result(
+                    "content_type_mismatch_skipped", requested_content_type=requested_content_type,
+                    evidence_content_type="news", source_url=str(capture.url),
+                )
+                return
+            content_type = "news"
+        elif source.id == "src_www_toei_anim_co_jp":
             headline_type = infer_toei_press_type(capture.title)
             if headline_type != "news":
                 if expected_work_id is not None and headline_type != requested_content_type:
@@ -2107,7 +2271,12 @@ def crawl_generate(
                 content_type = headline_type
         payload_prepare_started = perf_counter()
         payload = capture.model_dump(mode="json")
-        if candidate_id:
+        if completed_report:
+            payload = event_report_capture(payload)
+        if content_type == "goods":
+            payload.update(_goods_publication(candidate, source, capture))
+            payload.update(_official_goods_listing(candidate, source, capture))
+        elif candidate_id and (not completed_report or str(capture.url).rstrip("/") == str(candidate.get("url")).rstrip("/")):
             payload["published_at"] = payload.get("published_at") or publication_timestamp(candidate.get("published_at"))
         if discovery_provenance:
             payload.update(discovery_provenance)
@@ -2261,7 +2430,7 @@ def crawl_generate(
                             "published_at": payload.get("published_at"),
                             "fetched_at": payload.get("fetched_at"),
                             **{
-                                key: payload[key] for key in ("event_scope", "event_date_evidence")
+                                key: payload[key] for key in ("event_scope", "event_date_evidence", "official_goods_listing", "publication_evidence")
                                 if payload.get(key)
                             },
                         },
@@ -2279,6 +2448,13 @@ def crawl_generate(
         else:
             fact_extraction_started = True
             package, extraction_usage = extract_page_payload(payload)
+            if completed_report:
+                package.facts.append(Fact(
+                    id=f"{package.request_id}-source-page", fact_type="source_page_capture",
+                    statement=capture.main_text or capture.text, source_ids=[source.id],
+                    verified=False, time_sensitive=True,
+                    details={"captured_url": str(capture.url), "captured_title": capture.title},
+                ))
             if payload.get("event_scope"):
                 package.topic = str(payload["event_scope"])[:300]
             detected_type = infer_strong_content_type(package)
@@ -3045,7 +3221,11 @@ def crawl_type(
         file_token = hashlib.sha256(candidate_id.encode("utf-8")).hexdigest()[:12]
         result_path = run_folder / f"{index:02d}-{file_token}.json"
         temporal_skip = None
-        if content_type in {"event", "goods"}:
+        if content_type in {"event", "goods"} and not (
+            content_type == "event" and is_completed_event_report(
+                str(candidate.get("title") or ""), str(candidate.get("summary") or "")
+            )
+        ):
             temporal = expiry_evidence(candidate, content_type)
             if temporal["status"] == "expired":
                 temporal_skip = {

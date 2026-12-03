@@ -29,7 +29,7 @@ def render_detail_markdown(package: ContentPackage) -> str:
         lines.append("- 원문 출처 정보가 없습니다.")
 
     source_by_url = {str(source.url): source for source in package.sources}
-    used_image_ids = {card.image_id for card in package.cards if card.image_id}
+    used_image_ids = {image_id for card in package.cards for image_id in card.source_image_ids}
     used_images = [
         image for image in package.images
         if image.id in used_image_ids
@@ -53,6 +53,14 @@ def render_detail_markdown(package: ContentPackage) -> str:
         lines.append(f"- [{label}]({url}){suffix}")
     if not seen_image_sources:
         lines.append("- 사용 이미지의 별도 출처가 없습니다.")
+
+    for card in package.cards:
+        if card.layout.supplemental_image_ids:
+            by_id = {image.id: image for image in used_images}
+            for slot, image_id in enumerate(card.source_image_ids, start=1):
+                image = by_id.get(image_id)
+                if image and image.url:
+                    lines.append(f"- [{card.page}장 {slot}번째 원본 이미지]({image.url}) — {image.attribution_text}")
 
     lines.extend(["", "## AI 활용 안내", "", AI_DISCLOSURE_TEXT, ""])
     return "\n".join(lines).rstrip() + "\n"

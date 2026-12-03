@@ -3,13 +3,21 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from urllib.parse import parse_qsl, unquote, urlencode, urlsplit, urlunsplit
 
 from ani_menu_agent.models import ContentPackage, CopyCard, ImageAsset, SourceEvidence
+from ani_menu_agent.period_story_panels import (
+    episode_art_options,
+    is_episode_or_preview_news,
+    mismatched_episode_art,
+    news_cover_priority,
+    season_numbers,
+)
 from ani_menu_agent.policy import POLICY
 from ani_menu_agent.sources import anime_schedule
-from ani_menu_agent.sources.period_images import eligible_product_image, restricted_product_article
-from ani_menu_agent.work_aliases import named_subject_contexts
+from ani_menu_agent.sources.period_images import is_placeholder_image_url, eligible_product_image, restricted_product_article, verified_goods_product_url
+from ani_menu_agent.work_aliases import named_subject_contexts, work_character_alias_groups
 
 # Modest sources may still be usable in the existing low-res spotlight layout.
 # Keep a separate cover floor so the broader detail-page pool cannot weaken covers.
@@ -37,6 +45,13 @@ _CONTEXT_SPECIFIC_IMAGE_DESCRIPTION_RE = re.compile(
     r"\u30dd\u30c6\u30c8|\u30e9\u30fc\u30e1\u30f3|\u9ebb\u5a46\u8c46\u8150|"
     r"\u30b7\u30c1\u30e5\u30fc|\u30c1\u30e5\u30ed\u30b9|\u3064\u304f\u308d\u3046",
     re.IGNORECASE,
+)
+_VENUE_PROJECT_RE = re.compile(
+    r"\b(?:theme|amusement)[\s_-]*parks?\b|\b(?:flagship|pop[\s_-]*up)[\s_-]*(?:store|shop)\b|"
+    r"テーマ[・\s]*パーク|遊園地|アトラクション|常設店|旗艦店|"
+    r"테마\s*파크|놀이\s*공원|어트랙션|플래그십\s*(?:스토어|매장)|"
+    r"(?:store|shop|店舗|ストア|ショップ|매장|스토어).{0,55}"
+    r"(?:grand opening|opens?\b|オープン|開店|개점|오픈)", re.I,
 )
 
 
@@ -70,7 +85,7 @@ def _normalized_source_url(url: str) -> str:
     return urlunsplit((parts.scheme.lower(), parts.netloc.lower(), path, query, ""))
 
 
-def _source_page_key(url: str) -> tuple[str, str]:
+def _source_page_key(url: str) -> tuple[str, str, str]:
     """Canonical identity of the page that actually hosted an image."""
     parts = urlsplit(url)
     path = re.sub(r"/+", "/", parts.path).rstrip("/") or "/"
@@ -78,7 +93,68 @@ def _source_page_key(url: str) -> tuple[str, str]:
     # route (e.g. /news/123 and /de/news/123). Keep the article slug strict while
     # normalizing only this known localization layer.
     path = re.sub(r"^/(?:en|ja|de|fr|es|it|ko|zh)/(?=news/)", "/", path, flags=re.I)
-    return parts.netloc.lower(), path
+    query = urlencode(sorted(
+        (key, value) for key, value in parse_qsl(parts.query, keep_blank_values=True)
+        if not key.lower().startswith("utm_") and key.lower() not in {"gclid", "fbclid"}
+    ))
+    return parts.netloc.lower(), path, query
+
+
+_EVENT_KEY_ART = re.compile(
+    r"key[\s_-]*visual|main[\s_-]*(?:visual|poster)|(?:^|[\W_])kv(?:[\W_]|$)|"
+    r"메인\s*(?:비주얼|포스터)|키\s*비[주쥬]얼|행사\s*포스터|キービジュアル|メインビジュアル", re.I
+)
+_EVENT_INFO_BOARD = re.compile(
+    r"timetable|time[\s_-]*table|schedule|calendar|access[\s_-]*map|price[\s_-]*list|"
+    r"menu[\s_-]*(?:board|list)|screenshot|시간표|일정표|이용\s*안내|입장\s*안내|메뉴판|가격표|약도|"
+    r"タイムテーブル|スケジュール表|アクセスマップ|会場マップ|利用案内|料金表|メニュー表", re.I
+)
+
+
+def _is_event_article_image(image: ImageAsset, package: ContentPackage) -> bool:
+    # Query parameters can identify entirely different announcements on one path.
+    return any(source.role in {"primary", "editorial"} and source.url == image.source_url
+               for source in package.sources)
+
+
+def _event_cover_rank(image: ImageAsset, package: ContentPackage) -> int:
+    from ani_menu_agent.period_story_panels import image_caption
+
+    asset_url = urlsplit(str(image.url or ""))
+    asset_text = f"{image_caption(package, image)} {unquote(asset_url.path.rsplit('/', 1)[-1])}"
+    if ((asset_url.hostname == "recal.kr" and asset_url.path.startswith("/api/og/"))
+            or _EVENT_INFO_BOARD.search(asset_text)):
+        return -1
+    article = _is_event_article_image(image, package)
+    if article and _EVENT_KEY_ART.search(asset_text):
+        return 4
+    if image.asset_kind in {"catalog_poster", "official_key_visual"}:
+        return 3
+    if image.asset_kind in {"catalog_cover", "character_art", "scene_still"}:
+        return 2
+    return int(article)
+
+
+def is_event_key_visual(image: ImageAsset, package: ContentPackage) -> bool:
+    return package.content_type == "event" and _event_cover_rank(image, package) == 4
+
+
+def event_image_label(image: ImageAsset, package: ContentPackage) -> str:
+    """Describe the assigned asset's provenance without guessing what a photo depicts."""
+    if package.content_type != "event":
+        return ""
+    if _is_event_article_image(image, package):
+        return "행사 키비주얼" if is_event_key_visual(image, package) else "행사 원문 이미지"
+    return {
+        "catalog_poster": "작품 포스터", "official_key_visual": "작품 일러스트",
+        "catalog_cover": "작품 일러스트", "character_art": "작품 일러스트", "scene_still": "작품 장면",
+    }.get(image.asset_kind, "작품 참고 이미지")
+
+
+def event_image_explanation(label: str) -> str:
+    if label.startswith("작품"):
+        return "행사 현장 사진이나 행사 전용 이미지 대신 같은 작품의 참고 이미지를 실었어."
+    return label
 
 
 def mismatched_schedule_art(image: ImageAsset, sources: list[SourceEvidence]) -> bool:
@@ -142,6 +218,42 @@ _PRODUCT_BEFORE_NAME = re.compile(_PRODUCT_NOUN + r"""(?:\s+of\s+|\s*['"“‘�
 _GOODS_IN_HEADLINE = re.compile(_PRODUCT_NOUN + r"|オンラインくじ|ROBOT魂", re.I)
 
 
+def verified_goods_model_names(package: ContentPackage) -> set[str]:
+    """Model labels observed on the matched maker page and its source article."""
+    product_url = verified_goods_product_url(package)
+    if not product_url:
+        return set()
+    source_ids = {s.id for s in package.sources if s.role in {"primary", "editorial"}}
+    models = set()
+    for fact in package.facts:
+        if (str(fact.details.get("verified_product_url")) != product_url
+                or source_ids.isdisjoint(fact.source_ids)):
+            continue
+        values = fact.details.get("goods_model_names")
+        if isinstance(values, list):
+            models.update(unicodedata.normalize("NFKC", value).strip().casefold()
+                          for value in values if isinstance(value, str) and value.strip())
+    return models
+
+
+def goods_model_character_groups(package: ContentPackage) -> list[set[str]]:
+    """Resolve each confirmed product variant separately against this work's cast."""
+    if package.content_type != "goods" or len(package.menu_work_ids) != 1:
+        return []
+    models = verified_goods_model_names(package)
+    if not models:
+        return []
+    groups = work_character_alias_groups(package.menu_work_ids[0])
+    matched = []
+    for model in sorted(models):
+        candidates = [group for group in groups if any(
+            unicodedata.normalize("NFKC", alias).strip().casefold() == model for alias in group
+        )]
+        if len(candidates) == 1 and candidates[0] not in matched:
+            matched.append(candidates[0])
+    return matched
+
+
 def goods_subject_names_match(package: ContentPackage, names: set[str]) -> bool:
     """Use the matched product name or an original headline that names the character's product."""
     # The official character profile supplies its reviewed aliases.
@@ -153,6 +265,9 @@ def goods_subject_names_match(package: ContentPackage, names: set[str]) -> bool:
         if s.role in {"primary", "editorial"} and s.link_relationship_type != "character"
     ]
     source_ids = {s.id for s in original_sources}
+    model_groups = goods_model_character_groups(package)
+    if model_groups:
+        return any(not group.isdisjoint(names) for group in model_groups)
     products = {
         subject.strip()
         for fact in package.facts
@@ -249,7 +364,7 @@ def goods_reference_image_label(image: ImageAsset, package: ContentPackage) -> s
     return ""
 
 
-def _official_goods_collaboration(image: ImageAsset, package: ContentPackage) -> bool:
+def is_official_goods_collaboration(image: ImageAsset, package: ContentPackage) -> bool:
     if image.asset_kind not in {"official_key_visual", "event_visual"}:
         return False
     source = _official_goods_art_source(image, package)
@@ -309,16 +424,21 @@ def image_belongs_to_package_sources(
                     for s in sources if s.role in {"primary", "editorial"}
                 )):
             return True
-        if goods_reference_image_label(image, package) or _official_goods_collaboration(
+        if goods_reference_image_label(image, package) or is_official_goods_collaboration(
             image, package
         ):
             return True
         if not same_source_page or article_url:
             return False
-    provenance_title = image.provenance_source.title if image.provenance_source else ""
+    provenance = image.provenance_source
+    provenance_title = provenance.title if provenance else ""
     source_path = unquote(urlsplit(str(image.source_url)).path)
-    image_context = " ".join((image.source_description, provenance_title, source_path))
-    if not same_source_page and _CONTEXT_SPECIFIC_IMAGE_DESCRIPTION_RE.search(image_context):
+    image_context = " ".join((image.source_caption, image.source_description, provenance_title, source_path))
+    catalog_art = provenance and provenance.id == "kitsu_anime_catalog" and provenance.role == "reference"
+    if not same_source_page and (
+        _CONTEXT_SPECIFIC_IMAGE_DESCRIPTION_RE.search(image_context)
+        or (not catalog_art and _VENUE_PROJECT_RE.search(image_context))
+    ):
         # A product/campaign visual from another official story is not generic
         # anime artwork, even if legacy metadata mislabeled it as a key visual.
         return False
@@ -345,7 +465,6 @@ def image_belongs_to_package_sources(
     # no usable visual, exact-work catalog art is still a valid fallback for
     # the cover and supporting cards. Context-specific assets from another
     # article were rejected above, so a different product/event cannot leak in.
-    provenance = image.provenance_source
     if (
         package is not None
         and provenance is not None
@@ -398,6 +517,7 @@ def is_editorially_composable(image: ImageAsset) -> bool:
     filename = path.rsplit("/", 1)[-1]
     return (
         MIN_EDITORIAL_ASPECT_RATIO <= ratio <= MAX_EDITORIAL_ASPECT_RATIO
+        and not is_placeholder_image_url(str(image.url or ""))
         and "/deco/" not in path
         and not filename.startswith(("ttl_", "title_"))
         and not filename.startswith("shot-")
@@ -410,6 +530,7 @@ def _fits_card_resolution(
     card: CopyCard,
     *,
     maximum_upscale: float | None = None,
+    package: ContentPackage | None = None,
 ) -> bool:
     """Reject small assets for large placements; blur cannot make an upscaled hero sharp."""
     if image.width < 1 or image.height < 1:
@@ -417,7 +538,8 @@ def _fits_card_resolution(
     from ani_menu_agent.layout_engine import build_cards
 
     layout_card = card.model_copy(update={"image_id": image.id, "visual_mode": "source_image"})
-    layout = build_cards([layout_card], [image])[0].layout
+    episode_context = package if card.page > 1 and package and package.content_type == "news" else None
+    layout = build_cards([layout_card], [image], package=episode_context)[0].layout
     target_width = (
         POLICY.logical_card_width * layout.image_box.width * POLICY.image_quality_target_dpr
     )
@@ -439,6 +561,13 @@ def _image_context_mismatch(image: ImageAsset, package: ContentPackage) -> bool:
     """Reject explicitly season/movie-specific artwork that contradicts the story topic."""
     topic = package.topic.casefold()
     path = unquote(urlsplit(str(image.url)).path).casefold()
+    if (package.content_type in {"news", "goods", "event"} and image.provenance_source
+            and all(image.source_url != source.url for source in package.sources)):
+        article_title = package.sources[0].title if package.sources else ""
+        target = season_numbers(f"{topic} {article_title}")
+        caption = f"{image.provenance_source.title} {image.source_description} {image.source_caption}"
+        if len(target) == 1 and season_numbers(caption) - target:
+            return True
     asset_season = re.search(r"(?:season|visual_season)[_-]?(\d+)", path)
     target_season = re.search(r"(?:season|시즌)\s*(\d+)|第\s*(\d+)\s*期", topic)
     target_number = (
@@ -493,7 +622,9 @@ def distinct_editorial_images(
             or not image_belongs_to_package_sources(
                 image, sources, package, card_role=card_role
             )
-            or (package is not None and _image_context_mismatch(image, package))
+            or (package is not None and (
+                _image_context_mismatch(image, package) or mismatched_episode_art(package, image)
+            ))
             or (
                 image.has_alpha
                 and (image.alpha_coverage is None or image.alpha_coverage < MIN_ALPHA_COVERAGE)
@@ -527,6 +658,12 @@ def cover_usable_editorial_images(
             images, sources, package, card_role="cover"
         )
         if max(image.width, image.height) >= MIN_COVER_SOURCE_EDGE
+        # A 3:1 Kitsu header can be just the work's wordmark. It may
+        # illustrate an inside card but is too shallow for a period cover.
+        and not (package is not None and package.content_type in {"news", "goods", "event"}
+                 and image.asset_kind == "catalog_cover" and image.provenance_source
+                 and image.provenance_source.id == "kitsu_anime_catalog"
+                 and image.width >= 3 * image.height)
     ]
 
 
@@ -583,15 +720,28 @@ def assign_distinct_images(
 
     goods_priority: dict[str, int] = {}
     goods_labels: dict[str, str] = {}
+    event_cover_priority = (
+        {image.id: _event_cover_rank(image, package) for image in package.images}
+        if package.content_type == "event" else {}
+    )
+    news_priority = (
+        {image.id: news_cover_priority(package, image) for image in package.images}
+        if package.content_type == "news" else {}
+    )
     if package.content_type == "goods":
+        from ani_menu_agent.period_cover import goods_photo_types
+
+        identified_products = goods_photo_types(package)
         original_pages = {
             _source_page_key(str(source.url))
             for source in package.sources if source.role in {"editorial", "primary"}
         }
         for image in package.images:
-            if image.asset_kind == "goods_product":
+            if image.id in identified_products:
+                goods_priority[image.id] = 5
+            elif image.asset_kind == "goods_product":
                 goods_priority[image.id] = 4
-            elif _official_goods_collaboration(image, package):
+            elif is_official_goods_collaboration(image, package):
                 goods_priority[image.id] = 3
             elif label := goods_reference_image_label(image, package):
                 goods_priority[image.id] = 2 if label == "작품 일러스트" else 1
@@ -640,6 +790,8 @@ def assign_distinct_images(
             _source_page_key(str(image.source_url)) in target_source_pages
         )
         return (
+            event_cover_priority.get(image.id, 0) if card.role == "cover" else 0,
+            news_priority.get(image.id, 0) if card.role == "cover" else 0,
             goods_priority.get(image.id, 0),
             len(fact_ids.intersection(image.related_fact_ids)),
             entity_matches,
@@ -664,10 +816,16 @@ def assign_distinct_images(
         if left_root != right_root:
             parents[right_root] = left_root
 
+    episode_news = is_episode_or_preview_news(package)
     token_owner: dict[str, int] = {}
     asset_index = {id(image): index for index, image in enumerate(assets)}
     for index, image in enumerate(assets):
-        for token in image_visual_keys(image):
+        keys = image_visual_keys(image)
+        if episode_news:
+            keys.add(f"lineage:{image.id}")
+            if image.derived_from_image_id:
+                keys.add(f"lineage:{image.derived_from_image_id}")
+        for token in keys:
             previous = token_owner.setdefault(token, index)
             union(index, previous)
 
@@ -692,6 +850,7 @@ def assign_distinct_images(
             if not _fits_card_resolution(
                 image, layout_card,
                 maximum_upscale=POLICY.max_image_upscale if reference_label else None,
+                package=package,
             ):
                 continue
             index = asset_index.get(id(image))
@@ -745,9 +904,9 @@ def assign_distinct_images(
     for card_index in card_order:
         place(card_index, set())
 
-    # Give the cover its highest-ranked feasible goods visual. A later detail
+    # Give the cover its highest-ranked feasible product or event visual. A later detail
     # card may have displaced it during matching even though both can still fit.
-    if goods_priority:
+    if goods_priority or event_cover_priority:
         cover = next((index for index, card in enumerate(cards) if card.role == "cover"), None)
         if cover is not None and choices[cover]:
             if cover in assignment:
@@ -758,6 +917,32 @@ def assign_distinct_images(
                 del assignment[owner_by_visual[visual]]
                 owner_by_visual[visual] = cover
                 assignment[cover] = (visual, image)
+
+    cover_index = next((i for i, c in enumerate(cards) if c.page == 1 and c.role == "cover"), None)
+    inside_index = next((i for i, c in enumerate(cards) if c.page == 2), None)
+    if episode_news and cover_index is not None and inside_index is not None:
+        # Try to reserve a second landscape still for a two-panel cover. If the deck needs it
+        # inside, prefer a poster cover and the confirmed episode still on page two instead.
+        baseline = assignment
+        visual_count = len({visual for options in choices.values() for visual, _image in options})
+        for cover_choice, spare_visual, inside_choice in episode_art_options(
+            package, choices[cover_index], choices[inside_index], spare_for_cover=visual_count > len(baseline)
+        ):
+            fixed = {cover_index: cover_choice}
+            if inside_choice is not None:
+                fixed[inside_index] = inside_choice
+            assignment = fixed.copy()
+            owner_by_visual = {visual: index for index, (visual, _image) in fixed.items()}
+            locked = set(owner_by_visual)
+            if spare_visual is not None:
+                locked.add(spare_visual)
+            for index in card_order:
+                if index not in fixed:
+                    place(index, locked.copy())
+            if baseline.keys() <= assignment.keys():
+                break
+        else:
+            assignment = baseline
 
     assigned: list[CopyCard] = []
     for card_index, card in enumerate(cards):
@@ -779,18 +964,16 @@ def assign_distinct_images(
         selected_source_page_match = (
             _source_page_key(str(selected.source_url)) in target_source_pages
         )
-        if label := goods_labels.get(selected.id):
+        if package.content_type == "event":
+            explanation = event_image_explanation(event_image_label(selected, package))
+        elif label := goods_labels.get(selected.id):
             explanation = label
         elif package.content_type == "goods" and selected.asset_kind == "goods_product":
             explanation = selected.korean_explanation or "상품 이미지"
-        elif _official_goods_collaboration(selected, package):
+        elif is_official_goods_collaboration(selected, package):
             explanation = selected.korean_explanation or "공식 협업 비주얼"
-        elif package.content_type in {"event", "goods"} and not selected_source_page_match:
-            explanation = (
-                "행사 현장 사진이나 행사 전용 이미지 대신 같은 작품의 참고 이미지를 실었어."
-                if package.content_type == "event"
-                else "상품 실물 사진 대신 같은 작품의 참고 이미지를 실었어."
-            )
+        elif package.content_type == "goods" and not selected_source_page_match:
+            explanation = "동일 작품의 공식 이미지야. 상품 전용 이미지는 아닙니다. 작품 비주얼로 내용을 보완해."
         elif selected.id != card.image_id and selected.korean_explanation:
             explanation = selected.korean_explanation
         assigned.append(

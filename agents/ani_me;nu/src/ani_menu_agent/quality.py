@@ -18,6 +18,7 @@ from ani_menu_agent.policy import (
     POLICY,
 )
 from ani_menu_agent.review_rules import RULES, decision_metadata, make_issue, score_penalty
+from ani_menu_agent.sources.period_images import is_placeholder_image_url
 from ani_menu_agent.source_freshness import KST, candidate_is_stale, expiry_evidence
 
 
@@ -315,10 +316,42 @@ def check_sources(package: ContentPackage) -> list[QualityIssue]:
     return issues
 
 
+def selected_placeholder_issues(package: ContentPackage) -> list[QualityIssue]:
+    """Older rendered drafts may still reference a source site's missing-image graphic."""
+    placeholders = {
+        image.id for image in package.images if image.url and is_placeholder_image_url(str(image.url))
+    }
+    issues = []
+    for card in package.cards:
+        used = [image_id for image_id in card.source_image_ids if image_id in placeholders]
+        if used:
+            issues.append(_issue(
+                "COVER_SOURCE_IMAGE_MISSING" if card.page == 1 else "SOURCE_IMAGE_MISSING",
+                f"{card.page}번 카드에 출처의 이미지 없음 안내 그림이 배정됐습니다 "
+                f"({', '.join(used)}). 해당 작품의 실제 이미지를 확보하세요.",
+                card.page,
+            ))
+    return issues
+
+
 def check_images(package: ContentPackage) -> list[QualityIssue]:
-    issues: list[QualityIssue] = []
+    issues = selected_placeholder_issues(package)
     images = {image.id: image for image in package.images}
     for card in package.cards:
+        if card.layout.supplemental_image_ids:
+            from ani_menu_agent.period_cover import plan_period_cover
+
+            selected = set(card.layout.supplemental_image_ids)
+            plan = plan_period_cover(package, usable_photo=lambda image: image.id in selected)
+            if (
+                card.page != 1 or not plan or plan[0] != card.layout.template
+                or [asset.id for asset in plan[1]] != card.layout.supplemental_image_ids
+            ):
+                issues.append(_issue(
+                    "IMAGE_SOURCE_PAGE_MISMATCH",
+                    "표지의 추가 이미지가 같은 소식의 출처·이미지 배정 기준을 충족하지 않습니다.",
+                    card.page,
+                ))
         if card.visual_mode == "editorial_graphic":
             issues.append(
                 _issue(
@@ -1110,6 +1143,7 @@ FACT_BLOCKERS = {
     "MULTIPLE_GOODS_RELEASE_DATES",
 }
 IMAGE_ISSUE_CODES = {
+    "GOODS_SUBJECT_IMAGE_MISSING",
     "IMAGE_MISSING",
     "IMAGE_RENDER_MISSING",
     "IMAGE_LOW_RESOLUTION",
@@ -1147,7 +1181,7 @@ def score_quality(
     ]
 
     evidence_score = 25 if not fact_issues else 0
-    used_image_ids = {card.image_id for card in package.cards}
+    used_image_ids = {image_id for card in package.cards for image_id in card.source_image_ids}
     risk_accepted_count = sum(
         image.id in used_image_ids
         and image.rights_status.value

@@ -1,7 +1,11 @@
 import hashlib
+import io
 import json
 
+from PIL import Image
+
 from ani_menu_agent.config import Settings
+from ani_menu_agent.image_selection import goods_reference_image_label
 from ani_menu_agent.models import (
     ContentKind,
     ContentPackage,
@@ -334,6 +338,74 @@ def test_text_only_article_loads_other_page_images_from_same_official_work(
 
     event_package = package.model_copy(update={"content_type": "event"})
     assert repository._supplement_same_work_official_images(event_package) == []
+
+
+def test_goods_repair_reuses_only_local_art_with_proven_subject_and_work(monkeypatch, tmp_path):
+    settings = Settings(_env_file=None, ANI_MENU_DATABASE_BACKEND="sqlite",
+                        ANI_MENU_DATABASE_PATH=str(tmp_path / "goods-images.sqlite3"))
+    monkeypatch.setattr("ani_menu_agent.storage.get_settings", lambda: settings)
+    repository = AgentRepository()
+    repository.initialize()
+    article = SourceEvidence(
+        id="anime_corner", title="One Piece 시즌 2 Luffy figure announced",
+        url="https://animecorner.me/one-piece-luffy-figure/", publisher="Anime Corner",
+        role="editorial",
+    )
+    target = ContentPackage(
+        request_id="new-luffy-figure", topic=article.title, content_kind=ContentKind.INFORMATION,
+        content_type="goods", menu_work_ids=[8], sources=[article],
+    )
+    source = SourceEvidence(
+        id="one_piece_official", title="ONE PIECE character page", publisher="ONE PIECE.com",
+        url="https://one-piece.com/character/luffy/", is_official=True, role="primary",
+        target_work_match=True, link_relationship_type="character",
+    )
+    art = ImageAsset(
+        id="luffy", url="https://one-piece.com/assets/luffy.jpg", source_url=source.url,
+        official=True, asset_kind="character_art", depicted_entities=["Luffy"],
+        rights_status=RightsStatus.OFFICIAL_PUBLIC_RISK_ACCEPTED, rights_evidence_url=source.url,
+        attribution_text="ONE PIECE.com", rights_checked_at="2026-11-26", menu_work_ids=[8],
+        provenance_source=source, download_status="downloaded", width=900, height=1200,
+    )
+    zoro_profile = SourceEvidence.model_validate({
+        **source.model_dump(), "title": "ONE PIECE character Zoro", "url": "https://one-piece.com/character/zoro/",
+    })
+    for index, (key, changes) in enumerate([
+        ("luffy", {}), ("unidentified", {"menu_work_ids": []}),
+        ("wrong-work", {"menu_work_ids": [19]}),
+        ("zoro", {"depicted_entities": ["Zoro"], "source_url": zoro_profile.url,
+                  "provenance_source": zoro_profile, "rights_evidence_url": zoro_profile.url}),
+        ("other-season", {"source_description": "ONE PIECE 第１期 イラスト"}),
+        ("other-figure", {"asset_kind": "goods_product"}), ("missing-blob", {"storage_key": "missing"}),
+    ]):
+        buf = io.BytesIO()
+        Image.new("RGB", (900, 1200), (index, 30, 60)).save(buf, format="PNG")
+        candidate = art.model_copy(update={
+            "id": key, "url": f"https://one-piece.com/assets/{key}.png",
+            "content_bytes": None if key == "missing-blob" else buf.getvalue(), **changes,
+        })
+        origin = target.model_copy(update={"request_id": f"origin-{key}", "images": [candidate]})
+        repository.persist_images(origin)
+
+    found = repository._supplement_same_work_official_images(target, local_only=True)
+    assert [image.id for image in found] == ["luffy"]
+    assert found[0].menu_work_ids == [8] and found[0].source_url == source.url
+    assert found[0].provenance_source.id == source.id
+    assert repository.get_image_bytes(found[0].storage_key)
+    assert goods_reference_image_label(found[0], target) == "작품 일러스트"
+    event = target.model_copy(update={
+        "content_type": "event", "topic": "ONE PIECE 시즌 2 전시",
+        "sources": [article.model_copy(update={"title": "ONE PIECE Season 2 exhibition"})],
+    })
+    assert {i.id for i in repository._supplement_same_work_official_images(event, local_only=True)} == {
+        "luffy", "zoro",
+    }
+    target.images = found
+    repository.persist_images(target)
+    with repository.connect() as connection:
+        row = connection.execute("SELECT payload_json FROM agent_records WHERE request_id=?",
+                                 (target.request_id,)).fetchone()
+    assert json.loads(row["payload_json"])["storage_key"] == found[0].storage_key
 
 
 def test_load_content_package_preserves_requested_type_before_image_supplement(

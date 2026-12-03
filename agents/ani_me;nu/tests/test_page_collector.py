@@ -47,6 +47,26 @@ def test_recal_detail_prefers_body_art_over_shared_og_image() -> None:
     assert "https://recal.kr/images/shared-placeholder.webp" not in urls
 
 
+def test_tamashii_item_prefers_own_full_gallery_to_og_and_recommendations():
+    root = "https://tamashiiweb.com"
+    html = """<meta property="og:image" content="/storage/images/products/thumbnail/og.webp">
+    <main><div class="productMainSummary"><div class="productMainImg">
+      <a data-fancybox="images" href="/storage/images/products/main/cover.webp" data-caption="cover"></a>
+      <a data-fancybox="images" href="/storage/images/products/sub/pose.webp" data-caption="pose"></a>
+      <a data-fancybox="images" href="/storage/images/products/sub/pose.webp"></a>
+      <a data-fancybox="images" href="/assets/img/noimg/1920_1080.png"></a>
+      <a data-fancybox="images" href="https://other.example/storage/images/products/main/other.webp"></a>
+    </div></div><aside><img src="/storage/images/products/thumbnail/other.webp"></aside></main>"""
+    soup = BeautifulSoup(html, "html.parser")
+    urls, captions = _image_candidates(soup, root + "/item/16148/")
+    assert urls == [root + "/storage/images/products/main/cover.webp", root + "/storage/images/products/sub/pose.webp"]
+    assert [captions[url] for url in urls] == ["cover", "pose"]
+    soup.select_one(".productMainSummary").decompose()
+    assert _image_candidates(soup, root + "/item/16148/")[0] == [root + "/storage/images/products/thumbnail/og.webp"]
+    soup.select_one("meta")["content"] = "/assets/img/noimg/1920_1080.png"
+    assert _image_candidates(soup, root + "/item/16148/")[0] == []
+
+
 def test_recal_event_text_keeps_schedule_and_venue_but_skips_related_events() -> None:
     html = '''<html><body><main>
       <section><h1>진격의 거인 팝업스토어</h1></section>

@@ -179,6 +179,13 @@ def test_kitsu_work_images_require_exact_catalog_title_and_keep_provenance(monke
             [17], source, goods_only=True, preferred_character_names=target
         )
         assert [asset.asset_kind for asset in contextual] == ["catalog_poster", "catalog_cover"]
+    variants = kitsu_images.collect_kitsu_work_images(
+        [17], source, goods_only=True, goods_model_groups=[{"Hero", "주인공"}, {"Friend", "친구"}],
+        max_images=2,
+    )
+    assert [set(image.depicted_entities) for image in variants] == [
+        {"Hero", "주인공"}, {"Friend", "친구"},
+    ]
 
 
 def test_generation_resolves_work_ids_before_kitsu_visual_fallback(monkeypatch) -> None:

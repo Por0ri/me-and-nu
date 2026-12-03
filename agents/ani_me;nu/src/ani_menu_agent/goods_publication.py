@@ -2,8 +2,15 @@
 
 import re
 
-from ani_menu_agent.image_selection import goods_reference_image_label
-from ani_menu_agent.models import ContentPackage, QualityIssue
+from ani_menu_agent.image_selection import (
+    event_image_explanation, event_image_label, image_belongs_to_package_sources,
+    assign_distinct_images,
+    distinct_editorial_images,
+    goods_reference_image_label,
+    is_official_goods_collaboration,
+)
+from ani_menu_agent.period_story_panels import episode_representative_rank, is_episode_article_still, is_episode_or_preview_news
+from ani_menu_agent.models import CardSpec, ContentPackage, CopyCard, ImageAsset, QualityIssue
 from ani_menu_agent.review_rules import make_issue
 from ani_menu_agent.sources import period_images
 
@@ -24,6 +31,108 @@ def set_goods_image_labels(package: ContentPackage) -> None:
     labels = goods_reference_labels(package)
     for card in package.cards:
         card.image_label = labels.get(card.page, "")
+
+
+_WORK_ART_LABEL = "작품 이미지"
+_WORK_ART_EXPLANATION = "같은 작품의 참고 이미지"
+
+
+def set_episode_image_labels(
+    package: ContentPackage, cards: list[CardSpec], images: dict[str, ImageAsset],
+) -> None:
+    """The app draws the eyebrow in HTML; leave the artwork and cover copy intact."""
+    episode_news = is_episode_or_preview_news(package)
+    for card in cards:
+        if (not episode_news or card.page == 1) and card.image_label != _WORK_ART_LABEL:
+            continue
+        image = images.get(card.image_id)
+        reference = (
+            episode_news and card.page > 1 and image is not None
+            and not is_episode_article_still(package, image)
+            and episode_representative_rank(package, image) > 0
+            and image_belongs_to_package_sources(image, package.sources, package)
+        )
+        # Cards can pass through layout and publication several times, and a
+        # replacement still can inherit the previous copy's composed eyebrow.
+        eyebrow = card.eyebrow.removesuffix(" · " + _WORK_ART_LABEL)
+        if eyebrow == _WORK_ART_LABEL:
+            eyebrow = ""
+        card.image_label = _WORK_ART_LABEL if reference else ""
+        card.eyebrow = " · ".join(filter(None, [eyebrow, card.image_label]))
+        if reference:
+            card.image_explanation = _WORK_ART_EXPLANATION
+        elif card.image_explanation == _WORK_ART_EXPLANATION:
+            card.image_explanation = ""
+
+
+def set_card_image_labels(package: ContentPackage) -> None:
+    if package.content_type == "news":
+        set_episode_image_labels(package, package.cards, {image.id: image for image in package.images})
+        return
+    if package.content_type != "event":
+        set_goods_image_labels(package)
+        return
+    images = {image.id: image for image in package.images}
+    for card in package.cards:
+        image = images.get(card.image_id)
+        card.image_label = event_image_label(image, package) if image else ""
+        if card.image_label:
+            card.image_explanation = event_image_explanation(card.image_label)
+
+
+def is_generic_goods_art(image: ImageAsset, package: ContentPackage) -> bool:
+    if image.asset_kind in {"catalog_poster", "catalog_cover", "scene_still", "manga_panel"}:
+        return True
+    if image.asset_kind == "official_key_visual":
+        return not is_official_goods_collaboration(image, package)
+    if image.asset_kind == "character_art":
+        return goods_reference_image_label(image, package) != "작품 일러스트"
+    return False
+
+
+def goods_visual_issues(package: ContentPackage) -> list[QualityIssue]:
+    """A goods deck needs at least one visual specific to its story, including cover panels."""
+    if package.content_type != "goods" or not package.cards:
+        return []
+    images = {image.id: image for image in package.images}
+    shown_on = {key: card.page for card in package.cards for key in card.source_image_ids}
+    generic = {image.id for image in package.images if is_generic_goods_art(image, package)}
+    # Check each assigned asset separately so a rejected secondary panel cannot
+    # hide behind a valid primary photo (or be mistaken for a duplicate rendition).
+    usable_shown = {
+        key for key in shown_on if key in images
+        and distinct_editorial_images([images[key]], package.sources, package)
+    }
+    unavailable = next((key for key in shown_on if key not in usable_shown), None)
+    if unavailable is None and usable_shown - generic:
+        return []
+
+    # Preview the same constrained assignment used by visual repair. A file in
+    # the pool may be ineligible due to rights, resolution or cover reuse.
+    if images.keys() - generic:
+        copies = [CopyCard.model_validate(card.model_dump(exclude={"layout"})) for card in package.cards]
+        repaired = assign_distinct_images(copies, package)
+        if all(card.image_id in images for card in repaired):
+            replacement = next((card for card in repaired if card.image_id not in generic), None)
+            if replacement:
+                if unavailable is not None:
+                    return [make_issue(
+                        code="IMAGE_SOURCE_PAGE_MISMATCH", page=shown_on[unavailable],
+                        message="사용 조건이나 출처 검사를 통과하지 못한 사진이 배정됐습니다. 사용 가능한 사진으로 카드를 다시 구성하세요.",
+                    )]
+                return [make_issue(
+                    code="IMAGE_FACT_MISMATCH", page=replacement.page,
+                    message="작품 대표 이미지만 배정됐습니다. 확보된 상품 사진이나 해당 상품의 캐릭터 일러스트로 교체하세요.",
+                )]
+    if unavailable is not None and usable_shown - generic:
+        return [make_issue(
+            code="SOURCE_IMAGE_MISSING", page=shown_on[unavailable],
+            message="사용할 수 없는 카드 사진을 대체할 이미지가 부족합니다. 상품과 관련된 사용 가능한 자료를 보완하세요.",
+        )]
+    return [make_issue(
+        code="GOODS_SUBJECT_IMAGE_MISSING",
+        message="사용 가능한 상품·협업 사진이나 상품의 캐릭터가 확인되는 일러스트가 없습니다. 해당 자료를 보완하세요.",
+    )]
 
 
 def illustrated_product_url(package: ContentPackage) -> str | None:

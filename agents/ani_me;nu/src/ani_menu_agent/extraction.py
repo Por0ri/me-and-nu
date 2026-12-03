@@ -850,6 +850,7 @@ def extract_page_payload(payload: dict) -> tuple[ContentPackage, dict[str, int |
                 official=source.role == "primary",
                 related_fact_ids=[],
                 source_description=source_description,
+                source_caption=alt_text,
                 asset_kind=asset_kind,
                 depicted_entities=depicted_entities,
                 asset_metadata_confidence=confidence,

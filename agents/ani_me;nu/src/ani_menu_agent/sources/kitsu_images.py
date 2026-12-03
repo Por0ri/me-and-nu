@@ -54,6 +54,7 @@ def collect_kitsu_work_images(
     *,
     max_images: int = MAX_IMAGES,
     preferred_character_names: list[str] | None = None,
+    goods_model_groups: list[set[str]] | None = None,
     goods_only: bool = False,
     timeout: float = 20.0,
 ) -> list[ImageAsset]:
@@ -79,11 +80,12 @@ def collect_kitsu_work_images(
     }
     assets: list[ImageAsset] = []
     seen_urls: set[str] = set()
-    preferred_names = {
-        _normalized_title(name)
-        for name in (preferred_character_names or [])
-        if _normalized_title(name)
-    }
+    cast_groups = goods_model_groups or [set(preferred_character_names or [])]
+    normalized_groups = [
+        {_normalized_title(name) for name in group if _normalized_title(name)}
+        for group in cast_groups
+    ]
+    preferred_names = set().union(*normalized_groups)
     headers = {
         "Accept": "application/vnd.api+json, application/json",
         "User-Agent": "me-nu-content-agent/0.3 (public catalog image references)",
@@ -236,16 +238,18 @@ def collect_kitsu_work_images(
                     (item.get("attributes") or {}).get("role") != "supporting",
                 )
             )
+            goods_aliases: dict[str, set[str]] = {}
             if goods_only:
-                relations = [
-                    item for item in relations
-                    if preferred_names.intersection(_normalized_title(name) for name in related_character_names(item))
-                ]
-                referenced_ids = {
-                    item["relationships"]["character"]["data"]["id"] for item in relations
-                }
-                if len(referenced_ids) != 1:
-                    continue
+                # One product can have several character models. Each model's
+                # aliases still have to identify one member of the exact cast.
+                for group, normalized in zip(cast_groups, normalized_groups):
+                    matching = {
+                        str(item["relationships"]["character"]["data"]["id"])
+                        for item in relations
+                        if normalized.intersection(_normalized_title(name) for name in related_character_names(item))
+                    }
+                    if len(matching) == 1:
+                        goods_aliases.setdefault(matching.pop(), set()).update(group)
             # Character-focused packages benefit more from exact-character
             # portraits than from reserving most of the small image budget for
             # episode stills. Keep the reserve for general franchise fallback.
@@ -269,7 +273,10 @@ def collect_kitsu_work_images(
                     break
                 relationship = (relation.get("relationships") or {}).get("character") or {}
                 character_ref = relationship.get("data") or {}
-                character = included.get(str(character_ref.get("id") or ""))
+                character_id = str(character_ref.get("id") or "")
+                if goods_only and character_id not in goods_aliases:
+                    continue
+                character = included.get(character_id)
                 if not character:
                     continue
                 names = related_character_names(relation)
@@ -284,7 +291,7 @@ def collect_kitsu_work_images(
                     work_id,
                     f"Kitsu catalog character art — {character_label} · {selected_title}",
                     "character_art",
-                    list(dict.fromkeys([names[0], *(preferred_character_names or []), *names])) if goods_only else names,
+                    list(dict.fromkeys([names[0], *sorted(goods_aliases[character_id]), *names])) if goods_only else names,
                     0.95,
                 )
                 if asset:

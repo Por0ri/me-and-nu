@@ -130,6 +130,7 @@ class WorkMatchEvidence(BaseModel):
     menu_work_id: int = Field(gt=0)
     basis: Literal[
         "article_title",
+        "official_listing_title",
         "llm_title_match",
         "llm_headline_only",
         "llm_body_context",
@@ -211,6 +212,7 @@ class ImageAsset(BaseModel):
     used_in_previous_content: bool = False
     related_fact_ids: list[str] = Field(default_factory=list)
     source_description: str = ""
+    source_caption: str = ""
     asset_kind: Literal[
         "official_key_visual",
         "catalog_poster",
@@ -362,6 +364,7 @@ class NormalizedBox(BaseModel):
 
 class LayoutSpec(BaseModel):
     template: str = "split"
+    supplemental_image_ids: list[str] = Field(default_factory=list)
     fit_mode: str = "contain_blur"
     background_style: Literal["blur", "palette", "gradient"] = "blur"
     image_box: NormalizedBox
@@ -397,6 +400,10 @@ class CardSpec(BaseModel):
     rendered_image_key: str | None = None
     rendered_width: int | None = Field(default=None, ge=1)
     rendered_height: int | None = Field(default=None, ge=1)
+
+    @property
+    def source_image_ids(self) -> list[str]:
+        return list(dict.fromkeys([self.image_id, *self.layout.supplemental_image_ids]))
 
     @property
     def plain_title(self) -> str:

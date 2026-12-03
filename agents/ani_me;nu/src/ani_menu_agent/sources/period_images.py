@@ -38,6 +38,32 @@ _RESTRICTED_PHOTO_LICENSE = re.compile(
 )
 
 
+def is_placeholder_image_url(url: str) -> bool:
+    path = urlparse(url).path
+    return bool(re.search(r"(?:^|/)(?:no[-_]?(?:image|img)|placeholder)(?:[/._-]|$)", path, re.I))
+
+
+def tamashii_product_photos(soup: BeautifulSoup, page_url: str) -> tuple[list[str], dict[str, str]]:
+    """Read this item's full gallery. Recommendation tiles use a separate thumbnail list."""
+    def product_asset(raw: str, directories: tuple[str, ...]) -> str | None:
+        url = urljoin(page_url, raw)
+        parsed = urlparse(url)
+        if parsed.scheme != "https" or parsed.netloc != "tamashiiweb.com" or is_placeholder_image_url(url):
+            return None
+        match = re.fullmatch(r"/storage/images/products/(\w+)/[\w.-]+\.(?:webp|jpe?g|png)", parsed.path, re.I)
+        return url if match and match[1] in directories else None
+
+    photos: dict[str, str] = {}
+    for link in soup.select('.productMainSummary .productMainImg a[data-fancybox][href]'):
+        if url := product_asset(str(link["href"]), ("main", "sub")):
+            photos.setdefault(url, str(link.get("data-caption") or "").strip()[:300])
+    if not photos:
+        meta = soup.select_one('meta[property="og:image"][content]')
+        if meta and (url := product_asset(str(meta["content"]), ("main", "thumbnail"))):
+            photos[url] = ""
+    return list(photos), {url: text for url, text in photos.items() if text}
+
+
 def anime_hack_news(url: str) -> str | None:
     parsed = urlparse(url)
     match = re.fullmatch(r"/news/([0-9]+)/?", parsed.path)

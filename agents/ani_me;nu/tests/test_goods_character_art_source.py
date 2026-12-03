@@ -220,6 +220,46 @@ def test_verified_product_url_requires_single_matched_detail():
     assert verified_goods_product_url(p) is None
 
 
+def test_two_confirmed_models_keep_their_own_art_and_can_share_a_product_cover(monkeypatch):
+    from ani_menu_agent.image_selection import goods_model_character_groups
+    from ani_menu_agent.layout_engine import build_cards
+    from ani_menu_agent.models import CopyCard
+    from ani_menu_agent.period_cover import plan_period_cover
+    from ani_menu_agent.sources.period_images import CC0, maker_photo_fields
+
+    p = package()
+    product = "https://mayla.jp/SHOP/test123.html"
+    p.facts[0].details = {"verified_product_url": product, "goods_model_names": ["Hero", "Friend"]}
+    monkeypatch.setattr(
+        "ani_menu_agent.image_selection.work_character_alias_groups",
+        lambda _work_id: [{"Hero", "주인공"}, {"Friend", "친구"}, {"other"}],
+    )
+    assert {frozenset(g) for g in goods_model_character_groups(p)} == {
+        frozenset({"Hero", "주인공"}), frozenset({"Friend", "친구"}),
+    }
+    for key, model in [("cover", "Hero"), ("other-model", "Friend"), ("detail", "Hero")]:
+        url = f"https://maylaclassic.com/mainItem/item/test123/images/{key}.jpg"
+        grant = {"product_url": product, "article_url": ARTICLE, "product_name": "Test",
+                 "model_names": [model], "checked_at": "2026-12-03", "license_url": CC0}
+        p.images.append(ImageAsset(
+            id=key, url=url, download_status="downloaded", width=1400, height=1700,
+            menu_work_ids=p.menu_work_ids, **maker_photo_fields({url: grant}, url),
+        ))
+    p.cards = build_cards([
+        CopyCard(page=1, role="cover", title_lines=["두 모델"], image_id="cover"),
+        CopyCard(page=2, role="ending", title_lines=["디테일"], image_id="detail"),
+    ], p.images)
+    template, extras = plan_period_cover(p)
+    assert template == "goods_lineup_2" and [i.id for i in extras] == ["other-model"]
+    p.images[1].depicted_entities = ["Hero"]
+    assert plan_period_cover(p) is None
+    p.images[1].depicted_entities = ["Friend"]
+    p.images[1].rights_status = "needs_review"
+    p.images[1].rights_evidence_url = None
+    p.images[1].rights_checked_at = None
+    assert plan_period_cover(p) is None
+
+
 def test_goods_character_dictionary_requires_one_entity_in_the_matched_work(tmp_path, monkeypatch):
     (tmp_path / "work_characters.csv").write_text(
         "menu_work_id,wikidata_id,name\n50,Q1,ロキシー\n50,Q1,Roxy Migurdia\n19,Q2,ロキシー\n19,Q3,ロキシー\n",

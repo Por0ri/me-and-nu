@@ -4,6 +4,7 @@ from ani_menu_agent.source_freshness import (
     candidate_publication_date,
     event_period_from_text,
     expiry_evidence,
+    extract_source_schedule,
 )
 
 
@@ -189,3 +190,25 @@ def test_archive_announcements_use_original_article_date_in_queue_packets():
         {"title": "新作の事前登録が本日開始", "published_at": "2026-11-20",
          "facts": [{"details": {"release_date": "2027-02-01"}}]}, today=today,
     )["status"] == "active"
+
+
+def test_film_teaser_uses_the_announced_opening_day_in_the_article_or_queued_fact():
+    from ani_menu_agent.source_freshness import immediate_news_action_expiry
+
+    title = "『ONE PIECE FILM RED』<br/>公開日・超特報・ティザービジュアル解禁"
+    source = {"id": "toei", "title": title, "published_at": "2021-11-22"}
+    today = date(2026, 11, 26)
+    # The headline alone does not say whether the opening is still in the future.
+    assert immediate_news_action_expiry(source, today=today)["status"] == "not_applicable"
+    for year, status in [(2022, "expired"), (2027, "active")]:
+        body = f"作品『ONE PIECE FILM RED』の公開が{year}年８月６日（土）に決定致しました。"
+        for candidate in (
+            {**source, "raw_text": body},
+            {"sources": [source], "facts": [{"fact_type": "source_page_capture", "source_ids": ["toei"], "statement": body}]},
+        ):
+            assert extract_source_schedule(candidate, "news") == {"release_date": f"{year}-08-06"}
+            assert immediate_news_action_expiry(candidate, today=today)["status"] == status
+    assert immediate_news_action_expiry(
+        {**source, "raw_text": "歴代作品：2009年公開。\n[연결된 상세 원문: 他作品]\nの公開が2022年8月6日に決定。"},
+        today=today,
+    )["status"] == "not_applicable"

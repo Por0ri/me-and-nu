@@ -156,6 +156,12 @@ _register(
 
 # Collection failures return to collection; they are not treated as copy defects.
 _register(
+    ("GOODS_SUBJECT_IMAGE_MISSING",),
+    "Collect a usable image of the goods, its campaign or its confirmed character before publishing.",
+    check="code", severity="blocker", owner="crawler", on_fail="return_to_crawler",
+    applies_to=("goods",),
+)
+_register(
     ("EPISODE_NOTICE_EVIDENCE_MISSING",),
     "같은 회차의 RSS 원문에서 공개 알림과 판본 등 독자에게 전할 서로 다른 내용을 수집하세요.",
     check="code", severity="blocker", owner="crawler", on_fail="return_to_crawler",

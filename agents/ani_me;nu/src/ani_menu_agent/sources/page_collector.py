@@ -20,6 +20,7 @@ from ani_menu_agent.sources import anime_schedule, mayla_gallery, period_images
 from ani_menu_agent.source_freshness import event_period_from_text, publication_timestamp, schedule_end_precedes_start
 from ani_menu_agent.sources.http_policy import pace_host
 from ani_menu_agent.sources.models import Source
+from ani_menu_agent.sources.tamashii_dates import is_tamashii_product_url, tamashii_product_schedule
 
 MAX_PAGE_BYTES = 5 * 1024 * 1024
 MAX_ROBOTS_BYTES = 256 * 1024
@@ -27,52 +28,168 @@ MAX_IMAGE_URLS = 100
 MAX_RELATED_IMAGE_PAGES = 4
 
 
-def _published_date_from_html(soup: BeautifulSoup, page_url: str = "") -> str | None:
+def _schema_types(value: object) -> set[str]:
+    values = value if isinstance(value, list) else [value]
+    return {re.split(r"[/#:]", kind)[-1] for kind in values if isinstance(kind, str)}
+
+
+def _detail_schema(kinds: set[str]) -> bool:
+    return any(
+        kind in {"Product", "ProductGroup", "ItemPage", "FAQPage"} or kind.endswith("Event")
+        for kind in kinds
+    )
+
+
+def _publication_schema_nodes(soup: BeautifulSoup, *, goods: bool):
+    # Only document entities and a WebPage's explicitly declared main subject.
+    # A recursive scan of every property also picks up user reviews and FAQs.
+    def nodes(value):
+        if isinstance(value, list):
+            for item in value:
+                yield from nodes(item)
+        elif isinstance(value, dict):
+            yield value
+            yield from nodes(value.get("@graph"))
+            if _schema_types(value.get("@type")) & {"WebPage", "ItemPage"}:
+                yield from nodes(value.get("mainEntity"))
+
+    for script in soup.find_all("script", attrs={"type": "application/ld+json"}):
+        if goods and _secondary_goods_date(script):
+            continue
+        try:
+            yield from nodes(json.loads(script.string or script.get_text()))
+        except (json.JSONDecodeError, TypeError):
+            continue
+
+
+def _publication_subject_matches(node: dict, page_url: str) -> bool | None:
+    # URL is stronger than a graph-local @id. External linked articles have
+    # their own publication date even when a publisher includes them in @graph.
+    for key in ("mainEntityOfPage", "url", "@id"):
+        value = node.get(key)
+        if isinstance(value, dict):
+            value = value.get("@id") or value.get("url")
+        if isinstance(value, str) and value.strip() and page_url:
+            try:
+                url = urlparse(urljoin(page_url, value))
+            except ValueError:
+                return False
+            page = urlparse(page_url)
+            return ((url.netloc.casefold(), url.path.rstrip("/"), url.query)
+                    == (page.netloc.casefold(), page.path.rstrip("/"), page.query))
+    return None
+
+
+def _secondary_goods_date(tag) -> bool:
+    for node in (tag, *tag.parents):
+        if node.name in {"aside", "nav", "footer", "dl", "table"}:
+            return True
+        marker = " ".join([str(node.get("id") or ""), *node.get("class", [])])
+        if re.search(
+            r"related|recommend|ranking|product[-_]?info|preorder|reservation|release[-_]?date",
+            marker, re.I,
+        ):
+            return True
+    return False
+
+
+def _goods_article_publication(soup: BeautifulSoup) -> str | None:
+    # Merchandise is also covered by editorial articles. Keep their bylines
+    # and headline timestamps without accepting arbitrary product-calendar dates.
+    headline = soup.select_one("article h1") or soup.select_one("main h1") or soup.find("h1")
+    header = headline.find_parent("header") if headline else None
+    date_class = re.compile(
+        r"(?:^(?:published|posted-on)$|(?:article|news|entry|publish(?:ed)?)[_-]?(?:date|time)$)", re.I
+    )
+    candidates = soup.find_all(["time", "span", "p", "div"], class_=date_class)
+    if header:
+        candidates.extend(header.select("time[datetime]"))
+    for tag in candidates:
+        if _secondary_goods_date(tag) or tag.get("itemprop") not in (None, "datePublished"):
+            continue
+        label = tag.find_previous_sibling()
+        label_text = label.get_text(" ", strip=True) if label and label.name in {"span", "label"} else ""
+        previous = tag.previous_sibling
+        if isinstance(previous, str) and previous.strip():
+            label_text = previous.strip()
+        if re.search(r"発売|予約|발매|예약|판매|release|pre.order|on sale", label_text, re.I):
+            continue
+        value = str(tag.get("datetime") or tag.get_text(" ", strip=True))
+        if timestamp := publication_timestamp(value):
+            return timestamp
+        match = re.fullmatch(r"(20\d{2})[./年](\d{1,2})[./月](\d{1,2})日?", value)
+        if match:
+            year, month, day = map(int, match.groups())
+            if timestamp := publication_timestamp(f"{year:04d}-{month:02d}-{day:02d}"):
+                return timestamp
+    return None
+
+
+def _published_date_from_html(
+    soup: BeautifulSoup, page_url: str = "", *, content_type: str | None = None
+) -> str | None:
     """Read an explicit publication timestamp from standard article metadata."""
     if anime_schedule.profile_slug(page_url):
         # The RSS item points here for artwork. All dates are for the series or
         # its releases, including countdowns to the next raw/sub/dub episode.
         return None
-    for attrs in (
-        {"property": "article:published_time"},
-        {"name": "datePublished"},
-        {"itemprop": "datePublished"},
-        {"name": "publish_date"},
-        {"name": "pubdate"},
+    for selector, attribute in (
+        ('meta[property="article:published_time"]', "content"),
+        ('meta[name="datePublished"], meta[name="publish_date"], meta[name="pubdate"]', "content"),
+        ('meta[itemprop="datePublished"]', "content"),
+        ('time[itemprop="datePublished"]', "datetime"),
     ):
-        tag = soup.find("meta", attrs=attrs)
-        if tag and tag.get("content"):
-            if timestamp := publication_timestamp(str(tag["content"])):
+        for tag in soup.select(selector):
+            if content_type == "goods" and _secondary_goods_date(tag):
+                continue
+            if any(
+                not any(kind in {"WebPage", "ItemPage"} or kind.endswith(("Article", "BlogPosting"))
+                        for kind in _schema_types(scope.get("itemtype")))
+                for scope in tag.find_parents(attrs={"itemscope": True})
+            ):
+                continue
+            if timestamp := publication_timestamp(str(tag.get(attribute) or "")):
                 return timestamp
 
-    # JSON-LD is common on news pages, including sites that omit Open Graph dates.
-    def find_date_published(value: object) -> str | None:
-        if isinstance(value, dict):
-            for key in ("datePublished", "dateCreated"):
-                item = value.get(key)
-                if isinstance(item, str) and item.strip():
-                    if timestamp := publication_timestamp(item):
-                        return timestamp
-            for item in value.values():
-                found = find_date_published(item)
-                if found:
-                    return found
-        elif isinstance(value, list):
-            for item in value:
-                found = find_date_published(item)
-                if found:
-                    return found
+    entities = [
+        (node, _schema_types(node.get("@type")), _publication_subject_matches(node, page_url))
+        for node in _publication_schema_nodes(soup, goods=content_type == "goods")
+    ]
+    og_type = soup.find("meta", property="og:type")
+    og_value = str(og_type.get("content", "")).casefold() if og_type else ""
+    detail_page = (
+        is_tamashii_product_url(page_url)
+        or og_value in {"product", "product.item", "product.group", "event"}
+        or any(matches is not False and _detail_schema(kinds) for _, kinds, matches in entities)
+        or any(
+            _detail_schema(_schema_types(scope.get("itemtype")))
+            for scope in soup.select("[itemscope][itemtype]")
+            if scope.find_parent(attrs={"itemscope": True}) is None
+        )
+    )
+    for node, kinds, matches in entities:
+        if matches is False:
+            continue
+        is_article = any(kind.endswith(("Article", "BlogPosting")) for kind in kinds)
+        is_page = bool(kinds & {"WebPage", "ItemPage"})
+        if not (is_article or is_page or (not kinds and not detail_page)):
+            continue
+        if detail_page and is_article and matches is not True:
+            continue
+        explicit_only = detail_page or (content_type == "goods" and not is_article)
+        keys = ("datePublished",) if explicit_only else ("datePublished", "dateCreated")
+        for key in keys:
+            value = node.get(key)
+            if isinstance(value, str) and (timestamp := publication_timestamp(value)):
+                return timestamp
+
+    if detail_page:
+        # Generic <time> and heading-adjacent dates on an item are frequently
+        # its reservation, sale, or event schedule. They stay schedule evidence.
         return None
 
-    for script in soup.find_all("script", attrs={"type": "application/ld+json"}):
-        raw = script.string or script.get_text()
-        if raw:
-            try:
-                found = find_date_published(json.loads(raw))
-            except (json.JSONDecodeError, TypeError):
-                found = None
-            if found:
-                return found
+    if content_type == "goods":
+        return _goods_article_publication(soup)
 
     for time_tag in soup.select("time[datetime]"):
         if timestamp := publication_timestamp(str(time_tag["datetime"])):
@@ -320,6 +437,7 @@ class SourcePageCapture(BaseModel):
     url: HttpUrl
     fetched_at: str
     published_at: str | None = None
+    product_schedule: dict[str, str] = Field(default_factory=dict)
     event_start: str | None = None
     event_end: str | None = None
     event_date_evidence: str | None = None
@@ -647,6 +765,7 @@ def _follow_cta_detail_pages(
     timeout: float,
     *,
     max_pages: int = 3,
+    content_type: str | None = None,
 ) -> tuple[list[PageLinkedEvidence], list[ImageCollectionExclusion]]:
     """Follow bounded same-site detail links from work-matched CTA pages."""
     captures: list[PageLinkedEvidence] = []
@@ -710,7 +829,7 @@ def _follow_cta_detail_pages(
                 link_classification_evidence=list(candidate.link_classification_evidence),
                 link_relationship_type="editorial_article",
                     publisher=(urlparse(final_url).hostname or "").lower(),
-                    published_at=_published_date_from_html(soup, final_url),
+                    published_at=_published_date_from_html(soup, final_url, content_type=content_type),
                     text=text[:4_000],
                     image_urls=[HttpUrl(item) for item in image_urls[:MAX_IMAGE_URLS]],
                     image_alt_text={
@@ -981,7 +1100,8 @@ def _is_decorative_image_url(url: str) -> bool:
     path = urlparse(url).path.lower()
     filename = path.rsplit("/", maxsplit=1)[-1]
     return (
-        path.endswith(".svg")
+        period_images.is_placeholder_image_url(url)
+        or path.endswith(".svg")
         or path.startswith("/assets/images/common/")
         or any(
             token in filename
@@ -1166,8 +1286,34 @@ def _check_robots(client: httpx.Client, url: str, source: Source) -> None:
         raise ValueError("robots.txt에서 이 페이지 자동 수집을 허용하지 않습니다.")
 
 
+def _adjacent_image_caption(tag, *, eeo: bool) -> str:
+    figure = tag.find_parent("figure")
+    if figure:
+        photos = [image for image in figure.find_all("img") if not image.find_parent("noscript")]
+        if len(photos) != 1:
+            return ""
+        caption = figure.find("figcaption", recursive=False)
+        if caption:
+            return caption.get_text(" ", strip=True)
+    if eeo:
+        # EEO places the item name directly before its photo, e.g. <p>▼マルチボウル</p>.
+        previous = (figure or tag).find_previous_sibling()
+        if previous and previous.name in {"h2", "h3", "h4"} and not previous.find("a"):
+            heading = previous.get_text(" ", strip=True)
+            # A labelled prize binds this one photograph to an item, unlike a section heading.
+            if re.fullmatch(r"(?:[A-ZＡ-Ｚ]+賞|ラスト(?:ワン)?賞)\s*[:：]\s*.{1,100}", heading, re.I):
+                return heading
+        if previous and previous.name == "p" and not previous.find(["a", "img"]):
+            match = re.fullmatch(r"▼\s*([^▼]{1,80})", previous.get_text(" ", strip=True))
+            if match:
+                return match.group(1).strip()
+    return ""
+
+
 def _image_candidates(soup: BeautifulSoup, page_url: str) -> tuple[list[str], dict[str, str]]:
     """Extract article visuals, not unrelated navigation or recommendation images."""
+    if is_tamashii_product_url(page_url):
+        return period_images.tamashii_product_photos(soup, page_url)
     if article_id := period_images.anime_hack_news(page_url):
         return period_images.anime_hack_photos(soup, article_id)
     if slug := anime_schedule.profile_slug(page_url):
@@ -1184,6 +1330,7 @@ def _image_candidates(soup: BeautifulSoup, page_url: str) -> tuple[list[str], di
     descriptions: dict[str, str] = {}
     scope = _article_content_scope(soup, page_url)
     parsed_page = urlparse(page_url)
+    eeo = parsed_page.hostname == "eeo.today"
 
     scoped_images = scope.find_all("img")
     if (parsed_page.hostname or "").lower() == "recal.kr" and parsed_page.path.startswith(
@@ -1275,6 +1422,8 @@ def _image_candidates(soup: BeautifulSoup, page_url: str) -> tuple[list[str], di
                     continue
             scores[absolute_url] = max(scores.get(absolute_url, 0), 100)
     for tag in scoped_images:
+        if eeo and tag.find_parent(class_=re.compile(r"^(?:yarpp|rp4wp|banners[-_])")):
+            continue
         if _is_linked_to_another_news_article(tag, page_url):
             continue
         declared_size = _positive_dimension(tag.get("width")) * _positive_dimension(
@@ -1286,6 +1435,7 @@ def _image_candidates(soup: BeautifulSoup, page_url: str) -> tuple[list[str], di
             for key in (
                 "src",
                 "data-src",
+                "data-src-img",
                 "data-original",
                 "data-lazy-src",
                 "data-original-src",
@@ -1316,7 +1466,10 @@ def _image_candidates(soup: BeautifulSoup, page_url: str) -> tuple[list[str], di
                 )
                 if best:
                     candidates.append(best)
-        description = str(tag.get("alt") or tag.get("title") or "").strip()
+        caption = _adjacent_image_caption(tag, eeo=eeo)
+        description = caption or str(tag.get("alt") or tag.get("title") or "").strip()
+        if caption:
+            base_score += 45
         if onnada_character:
             identity = f"{character_name} (Onnada character ID {character_id})".strip()
             description = f"Character portrait: {identity}"
@@ -1328,6 +1481,8 @@ def _image_candidates(soup: BeautifulSoup, page_url: str) -> tuple[list[str], di
             )
             absolute_url = urljoin(page_url, str(candidate_url))
             parsed_candidate = urlparse(absolute_url)
+            if parsed_candidate.scheme not in {"http", "https"}:
+                continue
             path = urlparse(absolute_url).path.casefold()
             score = base_score + size_score
             if any(token in path for token in ("original", "large", "main", "visual", "kv")):
@@ -1390,9 +1545,12 @@ def _is_linked_to_another_news_article(tag, page_url: str) -> bool:
         return False
     linked_path = linked.path.rstrip("/").lower()
     current_path = current.path.rstrip("/").lower()
+    dated_eeo_article = current.hostname == "eeo.today" and bool(
+        re.fullmatch(r"/media/\d{4}/\d{1,2}/\d{1,2}/\d+", linked_path)
+    )
     return (
         linked_path != current_path
-        and "/news/" in linked_path
+        and ("/news/" in linked_path or dated_eeo_article)
         and not linked_path.endswith((".jpg", ".jpeg", ".png", ".webp", ".gif"))
     )
 
@@ -1401,6 +1559,10 @@ def _article_content_scope(soup: BeautifulSoup, page_url: str | None = None):
     """Prefer article-body containers over broad main/article wrappers with related content."""
     if page_url:
         parsed_page = urlparse(page_url)
+        if parsed_page.hostname == "eeo.today":
+            article_body = soup.select_one(".article_content")
+            if article_body and article_body.find("img"):
+                return article_body
         if (
             (parsed_page.hostname or "").lower() == "onnada.com"
             and re.fullmatch(r"/character/\d+/?", parsed_page.path, re.IGNORECASE)
@@ -1739,7 +1901,7 @@ def collect_official_page(
     if source.id == "aniplus_shop":
         title = _aniplus_exhibition_title(soup, final_url) or title
 
-    published_at = _published_date_from_html(soup, final_url)
+    published_at = _published_date_from_html(soup, final_url, content_type=content_type)
     event_start, event_end, event_date_evidence = _recal_event_dates_from_html(
         soup, source.id
     )
@@ -1757,13 +1919,17 @@ def collect_official_page(
             extracted = "\n".join(
                 node.get_text(" ", strip=True) for node in soup.article.find_all(recursive=False)
             ).strip()
-            event_start, event_end, event_date_evidence = event_period_from_text(extracted, published_at=published_at)
+            event_start, event_end, event_date_evidence = event_period_from_text(
+                extracted, published_at=published_at, title=event_scope
+            )
             expand_related_pages = False
     if (
         not event_end and "event" in source.content_types
         and source.id not in {"recal_kr", "recal_music"}
     ):
-        event_start, event_end, event_date_evidence = event_period_from_text(extracted, published_at=published_at)
+        event_start, event_end, event_date_evidence = event_period_from_text(
+            extracted, published_at=published_at, title=event_scope or title
+        )
     if source.id == "aniplus_shop" and not extracted.strip():
         # Preserve any short page text; use the title only when extraction is empty.
         extracted = title
@@ -1771,7 +1937,7 @@ def collect_official_page(
     page_notice = _redistribution_notice_text(original_soup)
     restricted_goods = bool(page_notice and period_images.publisher_goods_article(source.id, final_url))
     hack_source = source.id == "anime_hack_events"
-    article_gallery_only = hack_source or restricted_goods
+    article_gallery_only = hack_source or restricted_goods or is_tamashii_product_url(final_url)
     product_photo_permissions = {}
     goods_subject = None
     goods_model_names = []
@@ -1906,7 +2072,7 @@ def collect_official_page(
             f"{candidate.url}]\n{candidate.target_excerpt}"
         )
     detail_pages, linked_image_exclusions = _follow_cta_detail_pages(
-        link_candidates, source, timeout, max_pages=max_cta_detail_pages
+        link_candidates, source, timeout, max_pages=max_cta_detail_pages, content_type=content_type
     )
     linked_pages.extend(detail_pages)
     image_exclusions.extend(linked_image_exclusions)
@@ -1964,6 +2130,7 @@ def collect_official_page(
         url=final_url,
         fetched_at=datetime.now(UTC).isoformat(),
         published_at=published_at,
+        product_schedule=tamashii_product_schedule(original_soup, final_url),
         event_start=event_start,
         event_end=event_end,
         event_date_evidence=event_date_evidence,
