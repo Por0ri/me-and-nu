@@ -363,6 +363,47 @@ async def test_chat_answer_needs_no_evidence(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_spoiler_confirmation_drops_answer_text_sources_and_card_picks(monkeypatch):
+    fact = _fact("밤의 우체부", "마지막 편지의 수신인은 동생", ("작품 소개", "https://example.com/ending"))
+    reply = {"kind": "spoiler_check", "answer": "편지의 수신인은 동생이야.",
+             "used": [1], "usedFacts": [1], "picks": [1]}
+    db, job, pick, _ = _answer_setup(monkeypatch, facts=[fact], reply=reply, found=_found(301))
+    pick.return_value = [SimpleNamespace(content_id=301, title="마지막 편지를 받은 동생", summary="", body="")]
+
+    await chat_service._fill_answer(db, job)
+
+    assert job.result_type == "answer"
+    assert job.message_body == chat_service.SPOILER_CONFIRMATION
+    assert job.answer_sources == []
+    db.add.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("follow_up", "uses_original"), [
+    ("응, 알려줘", True),
+    ("아니", False),
+    ("응, 그런데 나루토 성우는 누구야?", False),
+])
+async def test_spoiler_followup_only_reuses_original_evidence_for_consent(monkeypatch, follow_up, uses_original):
+    db, job, pick, ask = _answer_setup(monkeypatch, facts=[], reply={"kind": "chat", "answer": "답변"})
+    original = SimpleNamespace(sender_role="user", message_body="이 장면 결말 알려줘",
+                               selected_text="밤의 우체부가 배달하는 마지막 편지")
+    confirmation = SimpleNamespace(sender_role="assistant", message_body=chat_service.SPOILER_CONFIRMATION)
+    current = SimpleNamespace(sender_role="user", message_body=follow_up, selected_text=None)
+    db.scalars.return_value = SimpleNamespace(all=lambda: [current, confirmation, original])
+
+    await chat_service._fill_answer(db, job)
+
+    evidence_question = original if uses_original else current
+    assert chat_service._lookup_facts.await_args.args[2] is evidence_question
+    assert pick.await_args.args[3] is evidence_question
+    prompt = ask.await_args.args[1]
+    assert f"AI: {chat_service.SPOILER_CONFIRMATION}" in prompt
+    assert (f"[사용자가 고른 문장]\n{original.selected_text}" in prompt) == uses_original
+    assert prompt.endswith(f"[질문]\n{follow_up}")
+
+
+@pytest.mark.asyncio
 async def test_answer_returns_db_connection_before_waiting_for_llm(monkeypatch):
     """실서비스 API 는 DB 연결이 2개뿐이라, LLM 을 기다리기 전에 읽기 트랜잭션을 끝내 연결을 돌려준다."""
     reply = {"kind": "chat", "answer": "그 장면은 다시 봐도 좋아.", "used": [], "usedFacts": [], "evidence": None}
