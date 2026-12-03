@@ -281,6 +281,8 @@ async function checkOnboardingEntry(browser) {
     assert.equal(fixture.state.saved.has(41), true);
     const save = fixture.requests.find(request => request.method === 'PUT' && request.path.endsWith('/bookmark'));
     assert.deepEqual(save.body, { topicId: 7 }); assert.equal(save.csrf, 'fixture-active-csrf');
+    // Detail has no bottom bar since 2026-12 (designer request): go back to HOME first, then use its SAVE.
+    await page.locator('[data-detail-state]:visible').getByRole('button', { name: '뒤로가기', exact: true }).click();
     await page.getByRole('button', { name: 'SAVE', exact: true }).click();
     await page.getByRole('heading', { name: '저장한 콘텐츠', exact: true }).waitFor();
     await page.getByRole('button', { name: '연결 검증 콘텐츠 하나 자세히 보기', exact: true }).waitFor();
@@ -294,7 +296,8 @@ async function checkOnboardingEntry(browser) {
     await waitUntil(async () => await saveButton.getAttribute('aria-pressed') === 'true', 'Saved detail should show persisted bookmark');
     await saveButton.click();
     await waitUntil(async () => await saveButton.getAttribute('aria-pressed') === 'false', 'bookmark deletion should update detail');
-    await page.getByRole('button', { name: 'SAVE', exact: true }).click();
+    // Detail opened from SAVE returns there through 뒤로가기 (its former SAVE tab did the same).
+    await page.locator('[data-detail-state]:visible').getByRole('button', { name: '뒤로가기', exact: true }).click();
     await page.getByText('저장한 콘텐츠가 아직 없어요', { exact: true }).waitFor();
     await page.reload();
     await page.getByText('저장한 콘텐츠가 아직 없어요', { exact: true }).waitFor();

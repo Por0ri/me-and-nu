@@ -65,8 +65,9 @@ async function verify(browser, width, demo) {
     }));
     assert.equal(geometry.length, 2);
     for (const item of geometry) { assert.equal(item.loaded, true); assert.equal(item.width, 33); assert.equal(item.height, 18); }
-    assert.equal((await allow.boundingBox()).height, 32); assert.equal((await night.boundingBox()).height, 32);
-    assert.equal((await section.boundingBox()).width, width - 48);
+    assert.equal((await allow.boundingBox()).height, 49); assert.equal((await night.boundingBox()).height, 48); // 2026-12 mock: 48px rows, 1px line under the first.
+    // The taller 2026-12 rows make this 844px desktop page scroll, so measure against the screen's own width beside the scrollbar.
+    assert.equal((await section.boundingBox()).width, await section.evaluate(el => el.closest('main').clientWidth) - 48);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     const beforeStorage = await page.evaluate(() => ({ local: { ...localStorage }, session: { ...sessionStorage } }));
     const callsBefore = requests.length;

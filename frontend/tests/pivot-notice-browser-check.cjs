@@ -132,7 +132,9 @@ async function verify(page, context, evidence) {
   assert.equal(await pending(home(page)).count(),1);
   await layout(page,home(page),evidence,'Header');
   const post = home(page).locator('[data-home-post]').first();
-  await pointer(page,button(post,'2번 슬라이드 보기'),evidence,'Indicator through header notice');
+  // The page dots were removed in 2026-12 per the designer, so the "dot through header notice" pointer check is gone.
+  // Move to slide 2 by scrolling the track; Detail → Back below must still restore it.
+  await post.locator('[data-home-track]').evaluate(e => e.scrollTo({left:e.clientWidth}));
   await waitSlide(post,1);
   await pointer(page,post.locator('[data-home-detail]'),evidence,'Detail through header notice');
   await ready(page,page.locator('[data-detail-state="ready"]'));
@@ -189,7 +191,7 @@ async function verify(page, context, evidence) {
   assert.equal(await pending(my(page)).innerText(),'알림 기능은 준비 중이에요.');
   await pointer(page,button(my(page),'프로필 수정'),evidence,'Profile replaces alert');
   assert.equal(await pending(my(page)).count(),1);
-  for (const label of ['내 활동','관심분야 관리','문의 및 신고','이용약관','개인정보처리방침']) {
+  for (const label of ['내 활동','관심분야 관리','문의 및 신고','이용약관','개인정보 처리방침']) {
     const target = button(my(page),label);
     // Keep the 320px repro at its natural position for the first obstructed menu.
     const b = await target.boundingBox();

@@ -48,7 +48,7 @@ async function verify(browser, width) {
   });
   const dialog = page.getByRole('dialog');
   const terms = page.getByRole('button', { name: '이용약관', exact: true });
-  const privacy = page.getByRole('button', { name: '개인정보처리방침', exact: true });
+  const privacy = page.getByRole('button', { name: '개인정보 처리방침', exact: true });
   const closeButton = dialog.getByRole('button', { name: '닫기', exact: true });
   const focused = async target => assert.equal(await target.evaluate(el => el === document.activeElement), true,
     await page.evaluate(() => `Focused element: ${document.activeElement?.outerHTML.slice(0,350)}`));

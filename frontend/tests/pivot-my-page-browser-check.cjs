@@ -122,7 +122,7 @@ async function verifyProduction(browser) {
         assert.match(await page.getByRole('complementary', { name: '시연용 데모 안내' }).innerText(), /가상 프로필.*서버 저장 없음/);
         await capture(page, 'my-' + name);
         const profile = await my.getByRole('region', { name: '시연용 가상 프로필' }).boundingBox();
-        assert.equal(profile.x, 24); assert.equal(profile.y, 136); assert.equal(profile.width, viewport.width - 48); assert.equal(profile.height, 68);
+        assert.equal(profile.x, 24); assert.equal(profile.y, 136); assert.equal(profile.width, viewport.width - 48); assert.equal(profile.height, 70);
         const geometries = await my.locator('img').evaluateAll(items => items.map(e => {
           const r = e.getBoundingClientRect(); return { src: e.getAttribute('src'), width: r.width, height: r.height, loaded: e.complete && e.naturalWidth > 0 };
         }));
@@ -139,7 +139,7 @@ async function verifyProduction(browser) {
         await allow.click(); await night.focus(); await page.keyboard.press('Space');
         assert.equal(await allow.getAttribute('aria-checked'), 'false'); assert.equal(await night.getAttribute('aria-checked'), 'true');
         await capture(page, 'my-toggles-' + name);
-        for (const label of ['프로필 수정', '내 활동', '관심분야 관리', '문의 및 신고', '이용약관', '개인정보처리방침']) {
+        for (const label of ['프로필 수정', '내 활동', '관심분야 관리', '문의 및 신고', '이용약관', '개인정보 처리방침']) {
           await my.getByRole('button', { name: label, exact: true }).click();
           await my.getByRole('status').filter({ hasText: label }).waitFor();
           assert.match(await my.getByRole('status').innerText(), /준비 중/);
@@ -203,12 +203,10 @@ async function verifyProduction(browser) {
         const more = detail.getByRole('button', { name: '더 볼래요', exact: true });
         await more.click();
         const detailY = await page.evaluate(() => scrollY);
-        await detail.getByRole('button', { name: 'MY', exact: true }).click(); await myReady(page);
-        assert.equal(await detail.isVisible(), false);
-        await page.goBack(); await detail.waitFor({ state: 'visible' });
-        await page.waitForFunction(y => Math.abs(scrollY - y) < 2, detailY);
-        assert.equal(await more.getAttribute('aria-pressed'), 'true', 'MY does not reset mounted Detail feedback');
-        await page.goForward(); await myReady(page);
+        // Detail has no bottom bar since 2026-12 (designer request), so "Detail → MY → browser Back keeps the mounted
+        // Detail scroll and feedback" can no longer happen. Go back to HOME first, then use its MY.
+        await detail.getByRole('button', { name: '뒤로가기', exact: true }).click(); await restored(page, beforeDetail);
+        await home.getByRole('button', { name: 'MY', exact: true }).click(); await myReady(page);
         await my.getByRole('button', { name: 'HOME', exact: true }).click(); await restored(page, beforeDetail);
         const freshDetail = home.locator('[data-home-detail="demo-content-reading"]');
         await freshDetail.focus(); await freshDetail.scrollIntoViewIfNeeded(); await page.keyboard.press('Enter');
@@ -216,7 +214,7 @@ async function verifyProduction(browser) {
         await page.waitForFunction(() => document.activeElement === document.querySelector('[data-detail-state] h1'));
         assert.equal(await page.evaluate(() => scrollY), 0, 'A new article does not inherit the previous Detail scroll');
         assert.equal(await more.getAttribute('aria-pressed'), 'false');
-        await detail.getByRole('button', { name: 'HOME', exact: true }).click();
+        await detail.getByRole('button', { name: '뒤로가기', exact: true }).click();
         await home.waitFor({ state: 'visible' });
         assert.deepEqual(api, [], 'Demo remains isolated from all APIs');
         await page.goto(base + '/pivot/home?view=my&detailState=error');
