@@ -87,7 +87,7 @@ sequenceDiagram
 | event | id | 내용 |
 | --- | --- | --- |
 | `chat` | 메시지 번호 | `messageId, side, nickname, body, createdAt, isMine` + 새 채팅이면 `messageCount`(그 채팅까지 센 방의 채팅 수, 다시 보낼 때는 없음). `side`는 보낸 순간의 진영이고, 고르지 않았으면 null |
-| `sides` | 없음 | `sideA{label, count, percent}, sideB{…}, participantCount`. 진영이 실제로 바뀐 경우에만 보낸다 |
+| `sides` | 없음 | `sideA{label, count, percent}, sideB{…}, sideC, sideD, participantCount` (3·4번이 없는 주제면 `sideC`·`sideD`는 null). 진영이 실제로 바뀐 경우에만 보낸다 |
 | `resync` | 없음 | 놓친 채팅이 100개를 넘음. 화면은 채팅을 새로 불러온다 |
 | `closed` | 없음 | `{debateId}`. 방 종료. 보낸 뒤 서버가 스트림을 닫는다. 화면은 토론을 다시 불러와 결과를 보여준다 |
 | `session-expired` | 없음 | 로그인 세션 만료. 보낸 뒤 닫는다 |
@@ -174,16 +174,18 @@ stateDiagram-v2
 | `author_user_id` | bigint FK → `user_account`, NULL 허용 | 탈퇴 회원 삭제 때 NULL로 바꾸고 토론 기록은 남긴다 |
 | `title` | varchar(60) | |
 | `description` | varchar(100), NULL 허용 | 100자 (2026-11-25, `7f843b19debf`가 200자에서 줄이고 100자 넘는 옛 설명은 앞 99자 + '…'로 자름). 줄바꿈은 막지 않고, 카드에는 3줄까지 보이고 넘으면 '…' (더보기 · 접기 없음) |
-| `side_a_label`, `side_b_label` | varchar(20) | 선택지 이름. 예: 나루토 / 사스케, 된다 / 못 된다. 입력은 8자까지 받는다 (6.1 아래 설명) |
+| `side_a_label`, `side_b_label` | varchar(20) | 1·2번 선택지 이름 (늘 있다). 예: 나루토 / 사스케, 된다 / 못 된다. 입력은 8자까지 받는다 (6.1 아래 설명) |
 | `status` | varchar(10) | `voting`, `open`, `closed`, `expired` |
 | `vote_count` | int | 개설 투표 수 |
 | `side_a_count`, `side_b_count` | int | 진영별 인원 |
+| `side_c_label`, `side_d_label` | varchar(20), NULL 허용 | 3·4번 선택지 이름 (2026-11-30, 선택지 2~4개). 비어 있으면 그 선택지가 없는 주제. 4번은 3번이 있을 때만. 표 끝에 더한 칼럼 (`c3f7a9e1d264`) |
+| `side_c_count`, `side_d_count` | int | 3·4번 진영 인원. 없는 선택지면 0 |
 | `message_count` | int | 채팅 수. 메시지를 지운 뒤에도 기록으로 남는다 |
 | `voting_ends_at` | timestamptz | 올린 시각 + 7일 |
 | `opened_at`, `closes_at` | timestamptz, NULL 허용 | 개설 시각, 개설 + 48시간 |
 | `created_at`, `updated_at` | timestamptz | 정리 작업이 상태를 바꾼 시각은 `updated_at`에 남는다 |
 
-DB 규칙(CHECK): 상태 4가지만, 숫자는 0 이상, 제목·선택지 이름은 빈 값 금지, 양쪽 이름은 서로 달라야 한다. 열린 적 없는 주제(`voting`, `expired`)에는 방 시각이 없고 열린 방(`open`, `closed`)에는 `opened_at < closes_at`가 반드시 있다. NULL과의 비교는 CHECK를 통과하므로 `closes_at IS NOT NULL`을 따로 적는다.
+DB 규칙(CHECK): 상태 4가지만, 숫자는 0 이상, 제목·선택지 이름은 빈 값 금지, 선택지 이름은 넷 다 서로 달라야 한다 (3·4번은 `ck_debate_extra_sides`: 4번은 3번이 있을 때만, 없는 선택지의 인원은 0). 진영 · 채팅의 진영 값은 a~d이고, 그 주제에 있는 선택지인지는 서비스가 본다. 열린 적 없는 주제(`voting`, `expired`)에는 방 시각이 없고 열린 방(`open`, `closed`)에는 `opened_at < closes_at`가 반드시 있다. NULL과의 비교는 CHECK를 통과하므로 `closes_at IS NOT NULL`을 따로 적는다.
 
 **`debate_work`**: 주제에 연결한 작품(1~2개, 필수). PK `(debate_id, entity_id)`, `topic_id`, `position`(화면 순서). `(debate_id, topic_id)`와 `(entity_id, topic_id)`를 함께 가리켜 주제와 다른 분야의 작품은 붙지 않는다. 기존 `tap_entity`와 같은 방식이다. 연결된 작품은 지울 수 없다(RESTRICT).
 
@@ -284,7 +286,7 @@ python -m app.jobs.finalize_debates --expected-database <DB 이름> --apply
 
 | # | Method | Path | 설명 |
 | --- | --- | --- | --- |
-| D-01 | POST | `/debates` | 주제 올리기 `{topicId, title, description?, sideA, sideB, workIds[]}` (작품 1~2개, 필수). 투표 중이거나 토론 중인 내 주제가 있으면 409 `DEBATE_ACTIVE_LIMIT` |
+| D-01 | POST | `/debates` | 주제 올리기 `{topicId, title, description?, sideA, sideB, sideC?, sideD?, workIds[]}` (선택지 2~4개, sideD는 sideC가 있을 때만, 작품 1~2개 필수). 투표 중이거나 토론 중인 내 주제가 있으면 409 `DEBATE_ACTIVE_LIMIT` |
 | D-02 | GET | `/debates?topicId=&status=voting&sort=recent\|votes&entityId=` | 주제 투표 목록. '곧 열릴 주제'는 `sort=votes`, 작품 칩은 `entityId` |
 | D-03 | GET | `/debates?topicId=&status=open&entityId=` | 지금 열린 토론방 |
 | D-04 | GET | `/debates?topicId=&status=ended&entityId=` | 지난 토론방: 48시간이 끝난 방만, 끝난 뒤 9일까지 |
@@ -373,6 +375,7 @@ python -m app.jobs.finalize_debates --expected-database <DB 이름> --apply
 | 19 | '참여 중인 방' 목록 | 베타 동안은 새 API 없이 열린 방 목록(D-03, 최대 50개)에서 참여한 방만 고르고, `joinedAt`으로 최근에 참여한 방부터 보여 준다. 열린 방이 많아지면 실시간 탭(같은 50개 한도)과 함께 다시 본다 |
 | 20 | 글자 수 · 작품 수 (2026-11-25 디자인) | 설명 100자, 선택지 이름 8자, 관련 작품 1~2개 필수. 설명의 줄바꿈은 막지 않고, 카드에는 3줄까지만 보이고 넘으면 '…'로 줄인다 (더보기 · 접기 없음, 줄바꿈만 많이 넣어도 카드가 길어지지 않음). 100자 넘는 옛 설명은 앞 99자 + '…'로 자르고 칼럼도 100자로 줄인다 (`7f843b19debf`, 되돌려도 잘린 글은 안 돌아옴). 이미 있는 8자 넘는 선택지 이름과 작품 0개 · 3개 주제는 그대로 둔다 |
 | 21 | 내 활동의 '내가 올린 주제' | 투표 중 · 토론 중인 주제만 보여 준다. 48시간이 끝난 방은 지난 토론방에만 있다 (2026-11-25, D-14) |
+| 22 | 선택지 수 (2026-11-30 디자인) | 2~4개. 주제 올리기에서 '선택지 추가'로 3·4번을 더한다. 진영 비율은 넷을 더해 100%가 되게 각자 내림한 뒤 남은 1%씩을 버린 몫이 큰 쪽부터 준다 (2개면 예전 숫자와 같다). 결과는 인원이 가장 많은 쪽, 1등이 둘 이상이면 무승부. 3·4번 칼럼을 더하는 `c3f7a9e1d264`는 칼럼 추가 · 규칙 넓히기만 해서 옛 코드도 돌고, 3·4번이 있는 주제가 있으면 되돌리기를 거부한다. 이미 있는 2개짜리 주제는 그대로 |
 
 남은 질문: 디자인의 '소각된 주제는 다시 투표' 문구의 뜻(1차 범위에서 제외).
 

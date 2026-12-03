@@ -59,6 +59,7 @@ class Config:
     add_liked_works: bool = False   # 반응이 강한 작품을 v0.5 입력(본 작품)에 더할지
     liked_threshold: float = 0.8    # 작품별 반응 합이 이 이상이면 좋아하는 작품으로 침
     reread_days: int | None = None  # None: 연 글은 계속 뺌 (시뮬레이터). 숫자: 끝까지 본 글만 그 날 수 동안 뺌 (서비스)
+    reseen_days: int | None = None  # 숫자: 화면에 나온 글 (노출 기록) 도 본 날 포함 그 날 수 동안 뺌 (서비스 SEEN_DAYS, 11/30). None: 안 뺌
 
 
 @dataclass
@@ -159,6 +160,8 @@ def rank_feed(state, feed, day, cfg, k=50):
         read = state.opened[live]
     else:
         read = day - state.full_read_day[live] < cfg.reread_days
+    if cfg.reseen_days is not None:
+        read = read | (day - state.seen_last[live] < cfg.reseen_days)   # 본 글 (오늘 본 것도) · 한 번도 안 나온 글은 -inf 라 안 빠짐
     s[read | state.blocked[live]] = -np.inf
     if not len(s):
         return live

@@ -250,7 +250,7 @@ def _validate_target(state, job_id, snapshot):
     require(state.get("schema_version") == 1 and state.get("status") == "stopped"
             and state.get("stop_reason") in stop_reasons,
             "recovery_checkpoint_not_stopped")
-    require(state.get("daily_policy", {}).get("schema_version") == 3
+    require(state.get("daily_policy", {}).get("schema_version") in {3, 4}
             and state.get("daily_policy", {}).get("limit_mode") == "daily_counts"
             and state.get("config", {}).get("limit_mode") == "daily_counts"
             and state["config"].get("total_budget_usd") is None, "recovery_requires_count_policy")
@@ -437,6 +437,9 @@ def validate_recovery_record(record, *, store=None, artifact_root=None):
             "missing_failure_recovery_receipt")
     path = Path(reference["receipt_path"])
     receipt = read_json(path)
+    if receipt.get("operation") == "reconcile_rag_preflight_zero_cost":
+        from menu_worker.rag_preflight_recovery import validate_recovery_record as validate_rag_recovery
+        return validate_rag_recovery(record, store=store, artifact_root=artifact_root)
     require(digest(receipt) == reference["receipt_sha256"] and receipt.get("schema_version") == 1
             and receipt.get("operation") in {FAILED_OPERATION, HELD_OPERATION}
             and receipt.get("unknown_total") is True and receipt.get("generation_enabled") is False
@@ -476,7 +479,7 @@ def validate_recovery_history(state, *, store=None, artifact_root=None):
     references = [row.get("failure_recovery_receipt") for row in rows]
     require(state.get("failure_recovery_audit", []) == references, "failure_recovery_audit_changed")
     if rows:
-        require(state.get("daily_policy", {}).get("schema_version") == 3
+        require(state.get("daily_policy", {}).get("schema_version") in {3, 4}
                 and state.get("daily_policy", {}).get("limit_mode") == "daily_counts"
                 and state.get("config", {}).get("limit_mode") == "daily_counts"
                 and state["config"].get("total_budget_usd") is None, "recovery_requires_count_policy")

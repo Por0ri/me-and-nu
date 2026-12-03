@@ -22,7 +22,7 @@ import math
 import pathlib
 import pickle
 import re
-from collections import deque
+from collections import Counter, deque
 from datetime import timedelta
 
 import numpy as np
@@ -341,21 +341,64 @@ def _picked_positions(state, ctx):
     return p[p >= 0]
 
 
+def similar_to_picked(ctx, rows, exclude=(), feat_w=None):
+    """고른 작품 (작품 줄 번호들) → (카탈로그 자리별 '고른 작품과 닮은 정도' 0~1, 그 값을 준 고른 작품 순서 (rows 안, 없으면 -1),
+    그 고른 작품과 AniList 유저 추천으로 이어졌는지). 11/30 베타 피드백, EXPERIMENTS EXP-40 · 부록 A #49.
+    고른 작품마다 따로: AniList 유저 추천 ("이거 좋아하면 이것도" 투표, 세기 log(1 + 추천 수), 그 작품의 1등이 1) 과
+    작품 특징 코사인 (장르 · 태그 · 제작사 · 제작진 · 성우, 1등이 1) 을 (추천 + feat_w × 특징) ÷ (1 + feat_w) 로 섞음.
+    추천은 이어진 작품이 고른 작품마다 평균 15개뿐이라 특징이 나머지 작품의 순서를 채움.
+    고른 작품이 여럿이면 자리마다 가장 큰 값 (더하면 추천이 많은 인기작 쪽 이웃만 남음: 진격의 거인 + 달빛천사).
+    exclude: 고른 작품 (같은 시리즈 포함) 자리 → 0 (work_affinity 가 1 로 둠, 1등 기준에서도 뺌).
+    같이 본 기록은 안 씀: 많이 같이 본 쪽은 인기작 (프리렌 → 주술회전 · 귀멸), 유독 같이 본 쪽은 기록 적은 작품이 튐 (11/30 확인)"""
+    feat_w = SIM_FEATURES if feat_w is None else feat_w
+    cw = ctx["cw_rows"]
+    n = len(cw)
+    best, src, rec_hit = np.zeros(n), np.full(n, -1, dtype=np.int64), np.zeros(n, dtype=bool)
+    drop = np.asarray(list(exclude), dtype=np.int64)
+    X, vn, links = ctx["X"], ctx["vnorm"], ctx.get("rec", {})
+    for k, r in enumerate(rows):
+        rec = np.zeros(len(vn))                                       # 작품 줄마다 (vnorm 은 줄마다 하나)
+        if r in links:
+            ys, ws = links[r]
+            np.add.at(rec, ys, ws)
+        rec = rec[cw]
+        norm = vn[cw] * vn[r]
+        cos = np.divide((X @ X[r])[cw], norm, out=np.zeros(n), where=norm > 0)   # X[cw] 를 먼저 자르면 큰 표를 복사함
+        rec[drop], cos[drop] = 0.0, 0.0
+        rec, cos = rec / (rec.max() or 1.0), np.maximum(cos, 0.0) / (cos.max() or 1.0)
+        s = (rec + feat_w * cos) / (1 + feat_w)
+        win = s > best
+        best[win], src[win], rec_hit[win] = s[win], k, rec[win] > 0
+    return best, src, rec_hit
+
+
+def other_affinity(sim, chip, w_similar=None):
+    # 고른 작품 밖 작품 취향 = (w × 닮은 정도 + 칩 맞춤) ÷ (w + 1). w = inf 면 닮은 정도만 (EXP-40 후보)
+    w = W_SIMILAR if w_similar is None else w_similar
+    return sim if np.isinf(w) else (w * sim + chip) / (w + 1)
+
+
 def work_affinity(state, ctx, cfg):
     """작품 취향 (카탈로그 자리별 0~1). 고른 작품 (같은 시리즈 포함) = 1.
-    고른 작품 밖 (11/17 사용자 결정 "인기작이 아니라 고른 장르 · 소재에 맞는 작품"):
-      (칩 맞춤 ÷ 카탈로그 최댓값 + W_POP_TIE × 인기) ÷ (1 + W_POP_TIE). 칩 맞춤 = 고른 칩 무게 평균.
-      인기는 칩이 거의 같게 맞는 작품끼리 순서를 정하는 정도 (11/17: 동점이면 같은 장르 · 소재 안에서 인기작 먼저).
+    고른 작품 밖 (11/30 베타 피드백 · 사용자 결정 "인기순 말고 고른 작품과 비슷한 계열 위주, 칩 기반 순위는 유지", 부록 A #49):
+      other_affinity(닮은 정도, 칩 맞춤 ÷ 카탈로그 최댓값). 닮은 정도 = similar_to_picked, 칩 맞춤 = 고른 칩 무게 평균.
+      그 전 (11/17 ~ v1.4-beta) 은 (칩 맞춤 + 0.3 × 인기) ÷ 1.3 → 칩을 많이 고르면 칩을 많이 걸치는 액션 소년만화로 쏠림.
     찾은 칩이 없으면 예전 v0.5 순위 취향 (인기 · 같이 본 기록 중심) 그대로.
+    state.sim · sim_from · sim_rec = 자리별 닮은 정도 · 그 값을 준 고른 작품 (me;nu 작품 번호, 없으면 None) · AniList 추천 여부 (이유 문구).
     글은 시리즈 대표 자리를 보므로, 대표 자리에 그 시리즈 작품 중 가장 높은 취향을 둔다"""
     v1.refresh_work_affinity(state, ctx, cfg)
     state.chip_names, state.chip_w = chip_weights(state, ctx)
+    state.sim = state.sim_from = state.sim_rec = state.chip_fit = None
     if state.chip_w is not None:
         fit = state.chip_w.mean(axis=1)
         top = float(fit.max())
-        other = ((fit / top if top > 0 else fit) + W_POP_TIE * ctx["pop_norm"][ctx["cw_rows"]]) / (1 + W_POP_TIE)
-        state.work_aff[:] = other.astype(state.work_aff.dtype)
-        state.work_aff[_picked_positions(state, ctx)] = 1.0
+        own = _picked_positions(state, ctx)
+        picks = [a for a in dict.fromkeys(state.history.anime.tolist()) if a in ctx["row"]]
+        sim, src, rec = similar_to_picked(ctx, [ctx["row"][a] for a in picks], exclude=own)
+        state.sim, state.sim_rec, state.chip_fit = sim, rec, (fit / top if top > 0 else fit)
+        state.sim_from = [ctx["work_of"].get(picks[k]) if k >= 0 else None for k in src.tolist()]
+        state.work_aff[:] = other_affinity(sim, state.chip_fit).astype(state.work_aff.dtype)
+        state.work_aff[own] = 1.0
     aff, pos, row = state.work_aff, ctx["cw_pos"], ctx["row"]
     for s, items in ctx["series_items"].items():
         if len(items) > 1:
@@ -382,8 +425,13 @@ W_SEEN = 0.1
 # 끝까지 본 글 (카드 마지막 장 · 본문 80% 이상)만 본 날 포함 이 날 수 동안 후보에서 뺌. 덜 본 글은 바로 다시 후보
 # (11/3 사용자 결정. 그 전엔 열기만 해도 계속 뺐음). 백엔드 피드 (feed_service.REREAD_DAYS) 와 같은 값
 REREAD_DAYS = 14
+# 화면에 나온 글 ('봤다' = SEEN_MS 기준을 넘은 노출 · 연 글 · 카드 넘긴 글) 도 본 날 포함 이 날 수 동안 후보에서 뺌 (11/30 베타 피드백
+# "같은 글이 계속 보임" · 사용자 결정, 부록 A #51). 그 전 (11/19 ~ v1.4-beta) 엔 끝까지 본 글만 14일 빼고 지나친 글은 하루 쉬고 다시 후보였음.
+# 백엔드 피드는 따로 '오늘 본 카드 맨 뒤로' 만 하고 추천이 있는 날은 이 순위만 보여 줌. 추천이 없는 날 쓰는 비상 목록엔 이 규칙이 없음
+SEEN_DAYS = 14
 # 화면에 나왔지만 끝까지 안 본 글이 맨 위 · 곁들임 · 다른 작품 자리에서 쉬는 날 수 (11/19 사용자 결정. 그 전엔 한 번 나오면 영영 뺐음).
 # 오늘 전 이 날 수 안에 나온 글만 쉼 → 월요일에 지나친 글은 화요일 쉬고 수요일부터 다시 자리 후보. 오늘 나온 건 안 셈 (slot_ready).
+# 11/30 부터 서비스는 본 글을 SEEN_DAYS (14일) 동안 아예 빼서, 이 규칙은 14일이 지나 다시 들어온 글에만 남음 (시뮬레이터 · 시험은 그대로)
 # 화면에 나옴 = SEEN_MS 이상 본 노출 (11/25)
 REST_DAYS = 1
 # '봤다' 로 치는 노출 (11/25 사용자 결정, 부록 A #48): 카드가 80% 이상 보인 시간 (focus_ms) 이 이 ms 이상. focus_ms 가 없는 기록
@@ -398,10 +446,20 @@ LOGS = frozenset({"impression", "open", "read", "like", "save", "more", "less"})
 
 # 여러 작품 글 · 보여 줄 자리 · 이유 (11/16 · 11/17 사용자와 정함, EXPERIMENTS 부록 A #36 ~ #43). 값은 출발값 → 베타 기록으로 다시 정함
 W_RELATED = 0.5                         # 글에 같이 연결된 (기준이 아닌) 작품의 무게. 글의 작품 몫은 무게 × 작품 몫 중 가장 큰 값
-W_POP_TIE = 0.3                         # 고른 작품 밖 작품 취향: 칩이 거의 같게 맞을 때 인기작 먼저 (work_affinity)
+# 고른 작품 밖 작품 취향 (11/30 베타 피드백 "프리렌을 골랐는데 상관없는 작품 글이 많다", 부록 A #49). 인기 (11/17 W_POP_TIE 0.3) 를 빼고
+# 고른 작품과 닮은 정도 (similar_to_picked) 를 칩 맞춤과 섞음 = (W_SIMILAR × 닮은 정도 + 칩 맞춤) ÷ (W_SIMILAR + 1).
+# EXP-40: 칩 7 + 6 시험지에서 실전 · 연습 둘 다 확실히 오르고 칩 3 + 3 은 차이 없는 값 중 2 (= 닮은 정도 2 : 칩 1, 사용자 결정)
+W_SIMILAR = 2.0
+SIM_FEATURES = 0.5                      # 닮은 정도 = (AniList 유저 추천 + SIM_FEATURES × 작품 특징 코사인) ÷ (1 + SIM_FEATURES). EXP-40
 ANCHOR_FIRST = ("like", "studio")       # 1번 연결 작품이 기준인 RAG 글 종류 (팬 추천 · 제작사). 그 밖은 제목이 집은 작품
-SIDE_SLOTS = (4, 8)                     # 곁들임 자리 = 하루 최대 2개
+SIDE_MAX = 2                            # 곁들임 하루 최대 개수 (11/30 부터 4 · 8번째 고정 자리 없이 연결 글 차례에 섞음, 부록 A #50)
 DISCOVER_FROM, DISCOVER_EVERY = 6, 4    # 다른 작품 자리 6 · 10 · 14 ...번째
+# 고른 작품 글 중 연결 글 (고른 작품이 '부품' 으로 들어간 글) 의 RAG 글 종류 → 묶음 (11/30 베타 피드백 · 사용자 결정, 부록 A #50).
+# 고른 작품 글은 작품 자체 글을 다 보여 준 다음 연결 글, 연결 글은 바로 앞 연결 글과 다른 묶음 먼저. 표에 없는 종류 = 작품 자체 글
+# (작품 가이드 basic · 원작 origin · 캐릭터 소개 intro · 주연 TMI profile · 생일 bdaymonth · bdaybook · 주제가 themes ·
+#  팬 추천 like (사용자 결정) · RAG 가 아닌 소식 · 행사 · 굿즈). 성우 글 (va · krva) 은 작품이 하나만 연결돼도 연결 글
+LINK_GROUP = {"va": "voice", "krva": "voice", "artist": "song", "director": "maker", "studio": "maker", "author": "maker",
+              "overlap": "collection", "boxoffice": "collection", "award": "collection", "place": "collection"}
 SIDE_CHIP_MIN = 0.5                     # 이유 문구에 칩 이름을 쓸 만큼 그 칩이 작품에 있는 정도 (소재 순위 50 이상)
 _OVERLAP_ID = re.compile(r"dict-curation-overlap-(?:t([a-z0-9]+?)[123]|(w\d+))(?:-v\d+)?")
 
@@ -522,27 +580,42 @@ def slot_ready(state, day, rest_days=None):
 
 
 def _candidate_level(same_group, same_work):
-    """같은 유형 연속 금지 (compose 6번) 에서 후보 등급. 작은 쪽 먼저: 묶음도 작품도 다름 → 같은 묶음 · 다른 작품
+    """같은 유형 연속 금지 (compose 7번) 에서 후보 등급. 작은 쪽 먼저: 묶음도 작품도 다름 → 같은 묶음 · 다른 작품
     (같은 작품은 한 바퀴에 하나씩 #30 이 먼저) → 다른 묶음 · 같은 작품 → 둘 다 같음"""
     return (same_work, same_group)
 
 
+def link_group(post):
+    # 고른 작품 글의 연결 글 묶음 (LINK_GROUP: voice · song · maker · collection). 작품 자체 글이면 None
+    return LINK_GROUP.get(post.get("kind"))
+
+
 def compose(order, feed, posts, picked, chip_slugs, ctx, seen=None, top_n=300, ready=None, type_run=None):
-    """점수 순 글 번호 → 보여 줄 순서 [(글 번호, 자리), ...] (11/16 · 11/17 결정). 자리 = pinned · side · discover · score
+    """점수 순 글 번호 → 보여 줄 순서 [(글 번호, 자리), ...] (11/16 · 11/17 결정, 11/30 고른 작품 글 순서).
+    자리 = pinned (고른 작품의 작품 자체 글) · link (고른 작품의 연결 글) · side (곁들임) · discover · score
     1. 팬 추천은 기준 작품이 고른 작품 (같은 시리즈 포함) 인 글만 남김
-    2. 맨 위 = 기준 작품이 고른 작품인 글 중 자리 후보인 글 (같은 작품은 한 바퀴에 하나씩)
-    3. SIDE_SLOTS 번째 = 곁들임 (하루 최대 2개): 팬 추천이 아닌 여러 작품 글 중 고른 작품이 기준이 아닌 자리에 있거나
-       소재 모음의 소재가 고른 칩인 글. 점수 순, 자리 후보인 글만, 서로 다른 소재
-    4. DISCOVER_FROM 부터 DISCOVER_EVERY 마다 = 다른 작품: 기준 작품이 고른 작품이 아닌 자리 후보 글, 점수 순 (한 바퀴에 하나씩)
-    5. 그 자리 글이 없으면 맨 위 → 나머지 점수 순으로 채움. 같은 소재 모음은 하루 하나 (11/17 RAG 요청: 미루지 않고 뺌)
-    6. 같은 유형 연속 금지 (EXP-39): 앞 type_run (기본 TYPE_RUN, 0 = 끔) 개 글이 같은 Q3 답 묶음이면 그 자리 후보 중에서
+    2. 맨 위 = 기준 작품이 고른 작품인 글 중 자리 후보인 글. 작품 자체 글 (pinned) 을 다 보여 준 다음 연결 글 (link = LINK_GROUP 에
+       있는 종류). 각각 같은 작품은 한 바퀴에 하나씩 (11/30 베타 피드백 "진격의 거인만 다룬 글보다 성우 · 제작사 글이 먼저", 부록 A #50)
+    3. 곁들임 (하루 최대 SIDE_MAX 개): 팬 추천이 아닌 여러 작품 글 중 고른 작품이 기준이 아닌 자리에 있거나 소재 모음의 소재가
+       고른 칩인 글. 점수 순, 자리 후보인 글만, 서로 다른 소재. 11/30 부터 고정 자리 (4 · 8번째) 없이 연결 글과 한 줄 (점수 순)
+    4. 연결 글 · 곁들임 차례에선 바로 앞 연결 글 · 곁들임과 다른 묶음 (link_group, 곁들임은 표에 없는 종류면 collection) 의 가장 앞 글.
+       단 같은 묶음 연속은 처음 연결 글 차례에서 정한 최소 (가장 많은 묶음을 나머지 사이에 고루 나눌 때, 예: 노래 12 · 성우 3 ·
+       만든 사람 3 → 2) 를 안 넘게, 남은 글로 봐서 끝에 한 묶음이 몰리면 그 묶음을 미리 섞음 (다른 묶음만 먼저 다 쓰면 노래 8편이 끝에 이어짐).
+       사이에 다른 작품 자리 글이 끼어도 연결 글끼리 봄
+    5. DISCOVER_FROM 부터 DISCOVER_EVERY 마다 = 다른 작품: 기준 작품이 고른 작품이 아닌 자리 후보 글, 점수 순 (한 바퀴에 하나씩)
+    6. 그 자리 글이 없으면 작품 자체 글 → 연결 글 · 곁들임 → 나머지 점수 순으로 채움. 같은 소재 모음은 하루 하나 (11/17 RAG 요청: 미루지 않고 뺌)
+    7. 같은 유형 연속 금지 (EXP-39): 앞 type_run (기본 TYPE_RUN, 0 = 끔) 개 글이 같은 Q3 답 묶음이면 그 자리 후보 중에서
        _candidate_level 이 가장 낮은 가장 앞 글 (묶음도 작품도 다름 → 같은 묶음 · 다른 작품 → 다른 묶음 · 같은 작품 → 그대로).
-       다른 자리 후보로 넘어가지는 않음. 같은 소재 모음은 6번 없이 정했을 때 남는 글만 남김 → 보이는 소재 모음은 같고 자리만 바뀜
+       연결 글 차례는 4번 묶음을 먼저 보고 그다음 이 등급. 다른 자리 후보로 넘어가지는 않음 (8번만 예외).
+       같은 소재 모음은 7번 없이 정했을 때 남는 글만 남김 → 보이는 소재 모음은 같고 자리만 바뀜
+    8. 고른 글의 대표 작품 (연결 1번 작품) 이 바로 앞 글과 같으면 다른 작품 자리 → 점수 순에서 대표 작품이 다른 가장 앞 글을 먼저.
+       백엔드 피드 (feed_ranking.spread_works) 가 같은 대표 작품 카드 사이에 뒤에서 다른 작품 카드를 당겨 오는데, 작품 1개만 고른
+       사람은 그게 곁들임 모음 글이라 4 · 8번째에 다시 올라옴 (11/30 확인) → 모델이 먼저 비슷한 작품 글로 채움. 없으면 그대로
     chip_slugs: 고른 칩의 소재 슬러그 집합 (chip_slug). ready: 글별 자리 후보 여부 (slot_ready, 11/19).
     ready 가 없으면 seen (글별 노출 횟수) 이 0 인 글만 후보 (11/18 까지 규칙: 한 번 나오면 영영 자리에서 빠짐).
     top_n: 하루 순위 개수 (daily_recommend.TOP_N 과 같게, 11/25 100 → 300). 후보가 모자라면 짧게 끝남"""
     type_run = TYPE_RUN if type_run is None else type_run
-    keep_theme = None                                                 # 소재 → 남길 글 (6번 없이 정한 순서에서 먼저 나온 글)
+    keep_theme = None                                                 # 소재 → 남길 글 (7번 없이 정한 순서에서 먼저 나온 글)
     if type_run:
         base = compose(order, feed, posts, picked, chip_slugs, ctx, seen, top_n, ready, type_run=0)
         keep_theme = {posts[i]["theme"]: i for i, _ in reversed(base) if posts[i].get("theme")}
@@ -553,8 +626,8 @@ def compose(order, feed, posts, picked, chip_slugs, ctx, seen=None, top_n=300, r
         free = lambda i: seen is None or not seen[i]
     at = lambda i: int(feed["pos"][i])
     order = [i for i in order if posts[i].get("kind") != "like" or at(i) in mine]
-    pinned = [i for i in order if at(i) in mine and free(i)]
-    pinned_set = set(pinned)
+    top = [i for i in order if at(i) in mine and free(i)]                # 맨 위 = 작품 자체 글 + 연결 글
+    top_set = set(top)
 
     def is_side(i):
         p = posts[i]
@@ -567,60 +640,115 @@ def compose(order, feed, posts, picked, chip_slugs, ctx, seen=None, top_n=300, r
 
     side, side_themes = [], set()
     for i in order:
-        if len(side) == len(SIDE_SLOTS):
+        if len(side) == SIDE_MAX:
             break
         key = posts[i].get("theme")
-        if i in pinned_set or not free(i) or not is_side(i) or (key and key in side_themes):
+        if i in top_set or not free(i) or not is_side(i) or (key and key in side_themes):
             continue
         side.append(i)
         if key:
             side_themes.add(key)
     side_set = set(side)
-    rest = _rounds([i for i in order if i not in pinned_set and i not in side_set], feed)
-    queues = {"pinned": deque(_rounds(pinned, feed)), "side": deque(side),
+    # 같은 소재 모음은 고른 작품 글 → 곁들임 → (그 밖은) 먼저 나온 글 순으로 남김. 8번이 다른 작품 글을 앞으로 당겨서
+    # 먼저 나온 글만 보면 고른 작품의 모음이 다른 작품의 같은 소재 모음에 뺏김 (11/24 [A] 경우)
+    prefer = {}
+    for i in reversed(top + side):
+        if posts[i].get("theme"):
+            prefer[posts[i]["theme"]] = i
+    if keep_theme is not None:
+        keep_theme.update(prefer)
+    family = lambda i: link_group(posts[i]) or "collection"            # 곁들임은 표에 없는 종류도 작품 모음 (4번)
+    pinned = [i for i in top if link_group(posts[i]) is None]
+    linked = [i for i in order if i in side_set or (i in top_set and link_group(posts[i]) is not None)]
+    rest = _rounds([i for i in order if i not in top_set and i not in side_set], feed)
+    queues = {"pinned": deque(_rounds(pinned, feed)), "link": deque(_rounds(linked, feed)),
               "discover": deque(i for i in rest if free(i) and at(i) >= 0 and at(i) not in mine), "score": deque(rest)}
     out, used, themes = [], set(), set()
+    link = {"last": None, "run": 0, "cap": None}                       # 마지막 연결 글 묶음 · 그 묶음 연속 수 · 최대 연속 (4번)
     group = lambda i: GROUP_OF.get(posts[i]["type"], posts[i]["type"])
+    main = lambda i: (posts[i].get("works") or [posts[i].get("menu_work_id")])[0]   # 백엔드 대표 작품 = 연결 1번 작품 (8번)
 
-    def take(name):
-        # 이 자리 후보 중 가장 앞 글. 단 앞 type_run 개가 같은 묶음이면 (6번) _candidate_level 이 가장 낮은 가장 앞 글
+    def blocked(i):
+        key = posts[i].get("theme")
+        if i in used or (key and key in themes):
+            return True
+        if not key:
+            return False
+        return keep_theme.get(key) != i if keep_theme is not None else prefer.get(key, i) != i
+
+    def link_ok(i, counts):
+        # 4번: 이 글 묶음을 골라도 남은 연결 글을 같은 묶음 cap 개 이하 연속으로 놓을 수 있는지
+        f = family(i)
+        run = link["run"] + 1 if f == link["last"] else 1
+        if run > link["cap"]:
+            return False
+        left = counts.copy()
+        left[f] -= 1
+        g, most = max(left.items(), key=lambda kv: kv[1], default=(None, 0))
+        others = sum(left.values()) - most                             # 가장 많은 묶음 g 를 끊어 줄 다른 묶음 글 수
+        return most <= ((link["cap"] - run) + link["cap"] * others if g == f else link["cap"] * (others + 1))
+
+    def pick(name, avoid_main=None):
+        # 이 자리 후보 중 고를 글의 큐 자리 (없으면 None). 연결 글은 4번 (바로 앞 연결 글과 다른 묶음, 남은 글로 봐서 한 묶음이 끝에
+        # 몰리면 미리 섞음) 을 먼저, 그다음 7번 등급. avoid_main: 이 대표 작품 글은 건너뜀 (8번)
         q = queues[name]
         avoid = None
         if type_run and len(out) >= type_run:
             recent = {group(i) for i, _ in out[-type_run:]}
             avoid = next(iter(recent)) if len(recent) == 1 else None
         last_work = at(out[-1][0]) if out else -1
+        counts = Counter(family(i) for i in q if not blocked(i)) if name == "link" else None
+        if counts and link["cap"] is None:                             # 같은 묶음 최대 연속 = 가장 많은 묶음을 고루 나눌 때의 최소
+            most = max(counts.values())
+            link["cap"] = max(1, -(-most // (sum(counts.values()) - most + 1)))
         best = None
         for k, i in enumerate(q):
-            key = posts[i].get("theme")
-            if i in used or (key and (key in themes or (keep_theme is not None and keep_theme.get(key) != i))):
+            if blocked(i) or (avoid_main is not None and main(i) == avoid_main):
                 continue
             level = (0, 0) if avoid is None else _candidate_level(group(i) == avoid, 0 <= at(i) == last_work)
+            if counts:
+                level = ((0 if family(i) != link["last"] else 1) if link_ok(i, counts) else 2,) + level
             if best is None or level < best[0]:
                 best = (level, k)
-                if level == (0, 0):
+                if not any(level):
                     break
-        if best is None:                                              # 남은 글이 모두 이미 나왔거나 같은 소재 모음
+        if best is None and avoid_main is None:                       # 남은 글이 모두 이미 나왔거나 같은 소재 모음
             q.clear()
-            return None
-        i = q[best[1]]
-        del q[best[1]]
+        return None if best is None else best[1]
+
+    def take(name, k):
+        q = queues[name]
+        i = q[k]
+        del q[k]
         used.add(i)
         if posts[i].get("theme"):
             themes.add(posts[i]["theme"])
+        if name == "link":
+            f = family(i)
+            link["run"], link["last"] = (link["run"] + 1 if f == link["last"] else 1), f
         return i
 
     while len(out) < top_n:
         n = len(out) + 1
-        first = ("side" if n in SIDE_SLOTS else
-                 "discover" if n >= DISCOVER_FROM and (n - DISCOVER_FROM) % DISCOVER_EVERY == 0 else None)
-        for name in ([first] if first else []) + ["pinned", "score"]:
-            i = take(name)
-            if i is not None:
-                out.append((i, name))
-                break
-        else:
+        first = "discover" if n >= DISCOVER_FROM and (n - DISCOVER_FROM) % DISCOVER_EVERY == 0 else None
+        prev = main(out[-1][0]) if out else None
+        chosen = None
+        for name in ([first] if first else []) + ["pinned", "link", "score"]:
+            k = pick(name)
+            if k is None:
+                continue
+            if prev is not None and main(queues[name][k]) == prev:
+                # 8번: 대표 작품이 바로 앞 카드와 같으면 백엔드 (feed_ranking.spread_works) 가 뒤에서 다른 작품 카드를 아무거나 당겨 옴
+                # (곁들임 모음 글이 작품 자체 글 사이로 올라옴) → 여기서 다른 작품 자리 → 점수 순 중 대표 작품이 다른 글을 먼저 고름
+                alt = next(((a, k2) for a in ("discover", "score") for k2 in [pick(a, avoid_main=prev)] if k2 is not None), None)
+                if alt is not None:
+                    name, k = alt
+            chosen = (name, k)
             break
+        if chosen is None:
+            break
+        i = take(*chosen)
+        out.append((i, ("side" if i in side_set else "link") if chosen[0] == "link" else chosen[0]))
     return out
 
 
@@ -720,6 +848,21 @@ def _matched_chips(state, q, labels, k=2):
     return [labels[n] for n in names if n in labels][:k]
 
 
+SIM_REASON_MIN = 0.5    # AniList 추천으로 안 이어진 작품에 "분위기가 닮은" 이라고 쓸 닮은 정도 (작품 특징만으로 닮음)
+
+
+def _similar_pick(state, q):
+    """자리 q 작품 취향에서 닮은 정도 몫 (W_SIMILAR × 닮은 정도) 이 칩 맞춤 몫 이상이면 (그 값을 준 고른 작품, AniList 추천으로
+    이어졌는지), 아니면 None. 추천으로 안 이어졌으면 닮은 정도가 SIM_REASON_MIN 이상일 때만 (11/30, 부록 A #49)"""
+    sim = getattr(state, "sim", None)
+    if sim is None or q < 0 or state.sim_from[q] is None:
+        return None
+    s, rec = float(sim[q]), bool(state.sim_rec[q])
+    if not (np.isinf(W_SIMILAR) or W_SIMILAR * s >= float(state.chip_fit[q])) or not (rec or s >= SIM_REASON_MIN):
+        return None
+    return state.sim_from[q], rec
+
+
 def _closest_picked(ctx, w, picked):
     # 고른 작품 중 작품 특징 (장르 · 태그 · 제작사 · 제작진 · 성우) 이 가장 닮은 작품 (코사인 > 0), 없으면 None
     if w not in ctx["rep_of"]:
@@ -760,7 +903,9 @@ def explain(parts, post, slot, picked, state, ctx, labels):
     2. 고른 작품이 같이 연결된 여러 작품 글 → "‘원피스’도 나오는 글이에요"
     3. 곁들임 자리 · 기준 없는 모음의 소재가 고른 칩 → "고른 ‘고어’ 소재 모음이에요"
     4. 그 밖: 점수 조각 중 가장 큰 것 + 작품에 진하게 있는 고른 칩 → "고른 ‘호러’ · ‘고어’ 취향에 맞는 작품이에요" ·
-       "고른 ‘힐링’ 작품의 노래 이야기예요" · "새로 올라온 ‘호러’ 작품 글이에요". 칩이 없으면 가장 닮은 고른 작품 · 유형 · 새 글
+       "고른 ‘힐링’ 작품의 노래 이야기예요" · "새로 올라온 ‘호러’ 작품 글이에요". 칩이 없으면 가장 닮은 고른 작품 · 유형 · 새 글.
+       작품 몫이 가장 크고 그 작품 취향이 칩보다 고른 작품과 닮은 정도에서 왔으면 (_similar_pick, 11/30) 칩 대신
+       "‘장송의 프리렌’을 좋아한 사람들이 추천한 작품이에요" (AniList 유저 추천) · "‘X’와 분위기가 닮은 작품이에요" (작품 특징)
     자리 (slot) 도 남겨 베타 뒤 자리별 반응을 비교한다"""
     works = post.get("works")
     if works is None:
@@ -796,7 +941,12 @@ def explain(parts, post, slot, picked, state, ctx, labels):
         big = ("work", "type", "fresh")[int(np.argmax(parts[:3]))]
         if big == "work" and not works:
             big = "fresh"
-        if big == "work" and chips:
+        near = _similar_pick(state, q) if big == "work" else None
+        if near is not None:
+            about, nm = near[0], _title(ctx, near[0])
+            kind, text = (("recommended", f"‘{nm}’{_josa(nm, ('을', '를'))} 좋아한 사람들이 추천한 작품이에요") if near[1]
+                          else ("similar", f"‘{nm}’{_josa(nm, ('과', '와'))} 분위기가 닮은 작품이에요"))
+        elif big == "work" and chips:
             kind, text = "chips", "고른 " + " · ".join(f"‘{c}’" for c in chips) + " 취향에 맞는 작품이에요"
         elif big == "work":
             m = _closest_picked(ctx, works[j], picked)

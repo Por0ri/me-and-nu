@@ -44,11 +44,13 @@ KST = timezone(timedelta(hours=9))
 TOPIC = "anime"
 TOP_N = 300                               # 유저마다 하루 순위 개수. 피드는 추천이 있으면 이 순위만 보여 줌 (11/25 사용자 결정:
                                           #  100 → 300, 100개 뒤 최신순 꼬리를 뺌. 백엔드 feed_service.FEED_CARDS 와 같은 값. 부록 A #47)
-VERSION = "v1.4-beta"                     # recommendation_round.algorithm_version. 알고리즘을 바꾸면 새 이름
+VERSION = "v1.5-beta"                     # recommendation_round.algorithm_version. 알고리즘을 바꾸면 새 이름
                                           # (v1-usertest → v1.1-beta 11/18: 여러 작품 글 · 곁들임 · 다른 작품 자리 · 칩 맞춤 · 이유
                                           #  → v1.2-beta 11/19: 지나친 글은 하루 쉬고 다시 자리 후보, 오늘 나온 건 안 셈
                                           #  → v1.3-beta 11/24: Q3 유형 여러 개 · 순위 무게, 같은 유형 연속 금지
-                                          #  → v1.4-beta 11/25: 하루 300개, '봤다' = 80% 이상 보인 시간 3초 이상인 노출만)
+                                          #  → v1.4-beta 11/25: 하루 300개, '봤다' = 80% 이상 보인 시간 3초 이상인 노출만
+                                          #  → v1.5-beta 11/30: 고른 작품 밖은 인기 대신 고른 작품과 닮은 정도 + 칩, 고른 작품 글은
+                                          #    작품 자체 글 먼저 · 연결 글은 묶음 번갈아 · 곁들임 고정 자리 없앰, 본 글은 14일 빼기)
 LOCK = (20261029, 1)                      # 쓰기 잠금: 명령이 두 개 돌아도 한쪽씩 씀
 CAROUSEL_METHOD = "carousel_import_v1"    # 백엔드 carousel_repository 와 같은 값
 CHIPS = REPO / "model" / "catalog" / "chips.csv"
@@ -276,8 +278,8 @@ def recommend(user, visits, ctx, feed, posts, day, t, cfg, catalog_ids, chips=No
     service.work_affinity(state, ctx, cfg)
     if cfg.w_genre:
         service.genre_affinity(state, ctx)
-    # 점수는 모든 글에 매기고, 보여 줄 순서 규칙 (service.compose: 고른 작품 먼저 · 곁들임 · 다른 작품 자리 · 팬 추천 거르기 ·
-    # 같은 소재 하루 하나)을 적용한 TOP_N 개
+    # 점수는 모든 글에 매기고, 보여 줄 순서 규칙 (service.compose: 고른 작품의 작품 자체 글 먼저 → 연결 글 · 곁들임 (묶음 번갈아) ·
+    # 다른 작품 자리 · 팬 추천 거르기 · 같은 소재 하루 하나 · 같은 대표 작품 사이 다른 작품)을 적용한 TOP_N 개
     labels = service.chip_labels(user, chips or {})
     slugs = {service.chip_slug(n) for n in user["genres"] + user["themes"]}
     order = v1.rank_feed(state, feed, day, cfg, k=len(posts)).tolist()
@@ -417,7 +419,8 @@ def main():
     t0 = time.time()
     ctx = service.load_context(args.context) if args.context else service.build()
     print(f"문맥 준비 ({'파일' if args.context else '원본'}) {time.time() - t0:.0f}초 · 작품 {len(ctx['ids']):,} · 버전 {VERSION}")
-    world = (ctx, v1.Config(logs=service.LOGS, w_genre=service.W_GENRE, w_seen=service.W_SEEN, reread_days=service.REREAD_DAYS),
+    world = (ctx, v1.Config(logs=service.LOGS, w_genre=service.W_GENRE, w_seen=service.W_SEEN, reread_days=service.REREAD_DAYS,
+                            reseen_days=service.SEEN_DAYS),
              ctx["ids"][ctx["cw_rows"]], chip_names())
     while True:
         now = datetime.now(KST)

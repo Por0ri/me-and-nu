@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type MouseEvent } from "react";
 import { createReportController, initialReportState, REPORT_LIMIT, reportLength, reportLocked, reportReasons, reportValidation, type ReportSource, type ReportState } from "@/lib/pivot/report";
 import { useReportViewport } from "./report-viewport";
 import styles from "./report.module.css";
@@ -31,8 +31,18 @@ export function ReportDialog({ contentId, source, demo, onClose }: { contentId: 
   }, []);
   useEffect(() => { dialog.current?.scrollTo(0, 0); title.current?.focus({ preventScroll: true }); }, [step, done]);
   useReportViewport(dialog);
+  // 창 밖 어두운 배경을 눌러도 닫는다 (2026-11-30 사용자 요청). 배경(::backdrop)을 누르면 창(<dialog>) 자체가 눌린 것으로 와서,
+  // 누른 자리가 창 네모 밖인지로 가린다. 창 안에서 누르기 시작해 밖에서 뗀 것(글자 끌어 고르기 등)은 닫지 않는다.
+  const pressedOutside = useRef(false);
+  const outside = (event: MouseEvent<HTMLDialogElement>) => {
+    if (event.target !== event.currentTarget) return false;
+    const box = event.currentTarget.getBoundingClientRect();
+    return event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom;
+  };
   return <dialog ref={dialog} className={styles.dialog} aria-modal="true" aria-labelledby={`${id}-title`} data-report-state={state.status}
     onCancel={event => { event.preventDefault(); onClose(); }}
+    onPointerDown={event => { pressedOutside.current = outside(event); }}
+    onClick={event => { if (pressedOutside.current && outside(event)) onClose(); pressedOutside.current = false; }}
     onKeyDown={event => {
       if (event.key !== "Tab") return;
       const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), textarea:not(:disabled)'))

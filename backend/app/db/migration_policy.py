@@ -1,6 +1,6 @@
 """Explicit service target while the birth-date collection policy is deferred."""
 
-SERVICE_SCHEMA_REVISION = "7f843b19debf"
+SERVICE_SCHEMA_REVISION = "c3f7a9e1d264"
 DEFERRED_BIRTH_REVISION = "d2f6a9c4e731"
 
 

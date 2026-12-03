@@ -37,6 +37,10 @@ export function useInteractions() {
   useSyncExternalStore(scope?.reactions.subscribe ?? noSubscribe, scope?.reactions.getSnapshot ?? noSnapshot, noSnapshot);
   return scope;
 }
+/** 기록 바구니만 (반응이 바뀌어도 다시 그리지 않음). 홈 당겨서 새로고침이 남은 기록을 먼저 보낼 때 씀 */
+export function useActivityScope() {
+  return useContext(InteractionContext);
+}
 function foreground(element: HTMLElement) { return document.visibilityState !== "hidden" && !element.closest("[hidden]"); }
 
 /** impressions=false: search results. A searched card left unopened is interest, not a skip, so only

@@ -19,6 +19,9 @@ export const DEBATE_RULES = {
   descriptionMax: 100,
   /** 선택지 이름 8자까지 (2026-11-25 디자인) */
   sideLabelMax: 8,
+  /** 투표 선택지는 2~4개 (2026-11-30 디자인, 전에는 2개 고정). 3·4번은 '선택지 추가'로 더한다 */
+  sidesMin: 2,
+  sidesMax: 4,
   messageMax: 300,
   /** 관련 작품은 1~2개 필수 (2026-11-25 디자인) */
   worksMax: 2,

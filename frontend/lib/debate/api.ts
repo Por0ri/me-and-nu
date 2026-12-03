@@ -78,8 +78,11 @@ export async function createDebate(input: CreateDebateInput): Promise<DebateSumm
       topicId: await currentTopicId(),
       title: input.title,
       description: input.description.trim() || null,
-      sideA: input.sideA,
-      sideB: input.sideB,
+      sideA: input.sides[0],
+      sideB: input.sides[1],
+      // 3·4번은 적었을 때만 보낸다 (선택지 2~4개, 2026-11-30)
+      ...(input.sides[2] ? { sideC: input.sides[2] } : {}),
+      ...(input.sides[3] ? { sideD: input.sides[3] } : {}),
       workIds: input.workIds,
     }),
   }, 201);
