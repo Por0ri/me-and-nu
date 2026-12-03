@@ -16,7 +16,7 @@ from bs4 import BeautifulSoup
 from pydantic import BaseModel, Field, HttpUrl
 
 from ani_menu_agent.models import StructuredWorkReference
-from ani_menu_agent.sources import anime_schedule, period_images
+from ani_menu_agent.sources import anime_schedule, mayla_gallery, period_images
 from ani_menu_agent.source_freshness import event_period_from_text, publication_timestamp, schedule_end_precedes_start
 from ani_menu_agent.sources.http_policy import pace_host
 from ani_menu_agent.sources.models import Source
@@ -341,6 +341,7 @@ class SourcePageCapture(BaseModel):
     image_exclusions: list[ImageCollectionExclusion] = Field(default_factory=list)
     product_photo_permissions: dict[str, period_images.ProductPhotoPermission] = Field(default_factory=dict)
     goods_subject: str | None = None
+    goods_model_names: list[str] = Field(default_factory=list)
     verified_product_url: HttpUrl | None = None
     image_text_evidence: list[dict] = Field(default_factory=list)
     structured_work_references: list[StructuredWorkReference] = Field(default_factory=list)
@@ -371,7 +372,10 @@ _REDISTRIBUTION_NOTICE_RE = re.compile(
     r"무단\s*(?:전재|복제|배포|재배포|사용|도용)\s*(?:및\s*)?(?:재배포\s*)?금지|"
     r"재배포\s*금지|무단\s*전재|무단\s*복제|무단\s*배포|무단\s*사용\s*금지|"
     r"転載禁止|再配布禁止|無断転載|無断転用|無断複製|無断配布|無断使用禁止|"
-    r"転載は禁止|再利用禁止",
+    r"転載は禁止|再利用禁止|(?:재사용|전재|이미지\s*사용)\s*(?:을\s*)?금지|"
+    r"no\s+(?:unauthori[sz]ed\s+)?(?:reproduction|redistribution|reuse|reposting)\b|"
+    r"(?:reproduction|redistribution|reuse|reposting)\s+(?:is\s+)?(?:prohibited|forbidden|not permitted)\b|"
+    r"(?:may|must)\s+not\s+be\s+(?:reproduced|redistributed|reused|reposted)\b",
     re.IGNORECASE,
 )
 
@@ -872,8 +876,44 @@ def _aniplus_exhibition_title(soup: BeautifulSoup, page_url: str) -> str | None:
     return None
 
 
-def _structured_work_references(soup: BeautifulSoup) -> list[StructuredWorkReference]:
-    """Read only schema.org about/mentions labels, never arbitrary page prose."""
+def _animeanime_goods_work_tag(
+    soup: BeautifulSoup, article_url: str, product_url: str,
+) -> dict[str, str] | None:
+    """Confirm a publisher topic against the article lead and verified product link."""
+    if not product_url or not period_images.publisher_goods_article("anime_anime_goods", article_url):
+        return None
+    main = soup.select_one("main.thm-main")
+    lead = main.select_one("article.arti-body > p") if main else None
+    if not lead:
+        return None
+    subject = re.match(
+        r"^(?:TV|テレビ)?アニメ\s*[『「]([^『「』」]+)[』」](?:より|から)[、,]",
+        lead.get_text("", strip=True),
+    )
+    if not subject:
+        return None
+    name = subject[1].strip()
+    if not any(
+        urljoin(article_url, str(link["href"])) == product_url and name in link.get_text(" ", strip=True)
+        for link in main.select("section.main-relation-link .relation-link-list a[href]")
+    ):
+        return None
+    for tag in main.select("section.main-feature > .feature-group > h3.feature-title > a[href]"):
+        url = urljoin(article_url, str(tag["href"]))
+        parsed = urlparse(url)
+        if (
+            tag.get_text(" ", strip=True) == name
+            and parsed.scheme == "https" and parsed.netloc == "animeanime.jp"
+            and re.fullmatch(r"/special/\d+/recent/" + re.escape(name), unquote(parsed.path))
+        ):
+            return {"name": name, "url": url}
+    return None
+
+
+def _structured_work_references(
+    soup: BeautifulSoup, *, article_url: str = "", verified_product_url: str = "",
+) -> list[StructuredWorkReference]:
+    """Read explicit work labels from publisher metadata."""
     references: list[StructuredWorkReference] = []
     seen: set[tuple[str, str, str]] = set()
 
@@ -932,6 +972,8 @@ def _structured_work_references(soup: BeautifulSoup) -> list[StructuredWorkRefer
         url = str(node.get("href") or node.get("resource") or "").strip() or None
         if name:
             add(relation, {"name": name, "url": url} if url else name)
+    if tag := _animeanime_goods_work_tag(soup, article_url, verified_product_url):
+        add("about", tag)
     return references[:40]
 
 
@@ -1732,6 +1774,7 @@ def collect_official_page(
     article_gallery_only = hack_source or restricted_goods
     product_photo_permissions = {}
     goods_subject = None
+    goods_model_names = []
     verified_product_url = None
     if page_notice:
         excluded_urls, _ = _image_candidates(soup, final_url)
@@ -1751,10 +1794,18 @@ def collect_official_page(
     image_urls = list(seed_image_urls)
     image_source_pages = {candidate: final_url for candidate in image_urls}
     image_source_titles = {candidate: title for candidate in image_urls}
-    if restricted_goods and source.id == "anime_anime_goods":
+    review = None
+    if period_images.publisher_goods_article(source.id, final_url) and (
+        mayla_url := mayla_gallery.article_product_url(original_soup, final_url)
+    ):
+        review = period_images.review_mayla_photos(
+            original_soup, final_url, mayla_url, source, timeout, _get_html, _redistribution_notice_text
+        )
+    elif restricted_goods and source.id == "anime_anime_goods":
         review = period_images.review_product_photos(
             original_soup, final_url, source, timeout, _get_html, _redistribution_notice_text
         )
+    if review:
         if review.excluded_urls or not review.permissions:
             image_exclusions.append(ImageCollectionExclusion(
                 page_url=review.page_url, reason=review.reason, notice_text=review.notice,
@@ -1762,12 +1813,15 @@ def collect_official_page(
             ))
         product_photo_permissions = review.permissions
         goods_subject = review.subject_name or None
+        goods_model_names = review.model_names
         verified_product_url = review.matched_product_url
         for candidate, permission in review.permissions.items():
             image_urls.append(candidate)
             image_source_pages[candidate] = str(permission.product_url)
             image_source_titles[candidate] = permission.product_name
             image_alt_text[candidate] = permission.product_name
+            if permission.model_names:
+                image_alt_text[candidate] += f" · {', '.join(permission.model_names)} 모델"
     related_candidates = (
         _related_image_page_candidates(soup, final_url)
         if expand_related_pages and not (onnada_profile or article_gallery_only)
@@ -1940,11 +1994,18 @@ def collect_official_page(
         link_candidates=link_candidates,
         link_review_usage=link_review_usage,
         linked_page_evidence=linked_pages,
+        image_depicted_entities={
+            url: permission.model_names for url, permission in product_photo_permissions.items()
+            if permission.model_names
+        },
         image_exclusions=image_exclusions,
         product_photo_permissions=product_photo_permissions,
         goods_subject=goods_subject,
         verified_product_url=verified_product_url,
-        structured_work_references=_structured_work_references(soup),
+        goods_model_names=goods_model_names,
+        structured_work_references=_structured_work_references(
+            soup, article_url=final_url, verified_product_url=str(verified_product_url or ""),
+        ),
         related_image_pages=[HttpUrl(page) for page in related_pages],
         excerpt_truncated=len(extracted) > excerpt_limit,
     )

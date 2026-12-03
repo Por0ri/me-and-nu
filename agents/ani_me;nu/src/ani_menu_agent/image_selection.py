@@ -8,7 +8,7 @@ from urllib.parse import parse_qsl, unquote, urlencode, urlsplit, urlunsplit
 from ani_menu_agent.models import ContentPackage, CopyCard, ImageAsset, SourceEvidence
 from ani_menu_agent.policy import POLICY
 from ani_menu_agent.sources import anime_schedule
-from ani_menu_agent.sources.period_images import licensed_product_image, restricted_product_article
+from ani_menu_agent.sources.period_images import eligible_product_image, restricted_product_article
 from ani_menu_agent.work_aliases import named_subject_contexts
 
 # Modest sources may still be usable in the existing low-res spotlight layout.
@@ -97,8 +97,11 @@ def mismatched_schedule_art(image: ImageAsset, sources: list[SourceEvidence]) ->
 
 def _excluded_goods_image(image: ImageAsset, package: ContentPackage) -> bool:
     return any(
-        _source_page_key(str(image.source_url)) == _source_page_key(str(row["page_url"]))
-        or str(image.url) in (row.get("image_urls") or [])
+        str(image.url) in (row.get("image_urls") or [])
+        or (
+            row.get("reason") != "manufacturer_photo_restricted"
+            and _source_page_key(str(image.source_url)) == _source_page_key(str(row["page_url"]))
+        )
         for fact in package.facts
         for row in (fact.details.get("image_exclusions") or [])
         if isinstance(row, dict) and row.get("page_url")
@@ -289,13 +292,22 @@ def image_belongs_to_package_sources(
         }
         same_source_page = image_page in article_pages
         article_url = restricted_product_article(package)
-        if article_url and licensed_product_image(image, package, article_url):
+        excluded = _excluded_goods_image(image, package)
+        if article_url and eligible_product_image(
+            image, package, article_url,
+            allow_public_official=POLICY.allow_public_official_image_risk and not excluded,
+        ):
             return True
-        if _excluded_goods_image(image, package):
+        if excluded:
             return False
         if (not article_url and not same_source_page and image.asset_kind == "goods_product"
-                and any(licensed_product_image(image, package, str(s.url)) for s in sources
-                        if s.role in {"primary", "editorial"})):
+                and any(
+                    eligible_product_image(
+                        image, package, str(s.url),
+                        allow_public_official=POLICY.allow_public_official_image_risk,
+                    )
+                    for s in sources if s.role in {"primary", "editorial"}
+                )):
             return True
         if goods_reference_image_label(image, package) or _official_goods_collaboration(
             image, package

@@ -147,6 +147,31 @@ def test_jsonld_collects_only_about_and_mentions_work_references() -> None:
     assert str(references[0].url) == "https://example.com/naruto"
 
 
+def test_animeanime_goods_work_requires_tag_lead_and_verified_product_agreement() -> None:
+    article = "https://animeanime.jp/article/2026/11/08/104583.html"
+    product = "https://mayla.jp/SHOP/aca0409.html"
+    html = f"""<main class="thm-main"><article class="arti-body">
+      <p>アニメ『葬送のフリーレン』より、イヤオブジェが登場。</p><p>別作品『他の物語』もある。</p></article>
+      <section class="main-relation-link"><ul class="relation-link-list">
+      <li><a href="{product}">葬送のフリーレン アイコニック イヤオブジェ</a></li></ul></section>
+      <section class="main-feature"><div class="feature-group">
+      <h3 class="feature-title"><a href="/special/2067/recent/葬送のフリーレン">葬送のフリーレン</a></h3>
+      <h3 class="feature-title"><a href="/special/123/recent/他の物語">他の物語</a></h3>
+      </div></section></main>"""
+
+    def references(markup, product_url=product):
+        return _structured_work_references(
+            BeautifulSoup(markup, "html.parser"), article_url=article, verified_product_url=product_url,
+        )
+
+    assert [(item.relation, item.name) for item in references(html)] == [("about", "葬送のフリーレン")]
+    assert not references(html, "")
+    assert not references(html.replace("葬送のフリーレン アイコニック", "他の物語 アイコニック"))
+    assert not references(html.replace("『葬送のフリーレン』より", "『葬送のフリーレン』と『他の物語』より"))
+    assert not references(html.replace("より、", "よりも人気の別作品"))
+    assert not references(html.replace('class="main-feature"', 'class="recommendations"'))
+
+
 def test_one_piece_story_index_keeps_arc_episode_ranges() -> None:
     html = (
         "<html><body><main><p>Current story: Elbaf arc.</p>"

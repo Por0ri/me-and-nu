@@ -1,11 +1,11 @@
-"""Article-bound event photos and verified manufacturer product-photo permissions."""
+"""Article-bound event photos and use decisions for matched manufacturer photos."""
 
 from __future__ import annotations
 
 import json
 import re
 import unicodedata
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Literal
@@ -13,7 +13,7 @@ from urllib.parse import urlencode, urljoin, urlparse
 
 import httpx
 from bs4 import BeautifulSoup
-from pydantic import BaseModel, HttpUrl
+from pydantic import BaseModel, Field, HttpUrl
 
 from ani_menu_agent.models import (
     ContentPackage,
@@ -22,11 +22,20 @@ from ani_menu_agent.models import (
     RightsStatus,
     SourceEvidence,
 )
+from ani_menu_agent.sources import mayla_gallery
 from ani_menu_agent.sources.models import Source
 
 MAKER = "https://www.kotobukiya.co.jp"
 PRODUCT_PATH = r"/product/detail/p[0-9]{13}/?"
 CC0 = "https://creativecommons.org/publicdomain/zero/1.0/"
+_RESTRICTED_PHOTO_LICENSE = re.compile(
+    r"\bby[- ](?:nc|nd)\b|\bnon[- ]?commercial\b|\bno[- ]?derivatives?\b|"
+    r"\bno\s+(?:reproduction|redistribution|reuse|reposting)\b|"
+    r"\b(?:reproduction|redistribution|reuse|reposting)\s+(?:is\s+)?(?:prohibited|forbidden)\b|"
+    r"(?:無断転載|転載禁止|再配布禁止|再利用禁止)|"
+    r"(?:무단\s*전재|재배포\s*금지|재사용\s*금지)",
+    re.I,
+)
 
 
 def anime_hack_news(url: str) -> str | None:
@@ -102,34 +111,47 @@ def _gallery_url(url: str) -> bool:
 
 
 class ProductPhotoPermission(BaseModel):
-    """An express license on an individual photo in the matched product gallery."""
+    """Decision for a matched gallery photo. A null license records the public-use policy."""
 
     product_url: HttpUrl
     product_name: str
     article_url: HttpUrl
-    license_url: Literal["https://creativecommons.org/publicdomain/zero/1.0/"]
+    license_url: Literal["https://creativecommons.org/publicdomain/zero/1.0/"] | None
     checked_at: str
+    evidence_url: HttpUrl | None = None
+    model_names: list[str] = Field(default_factory=list)
 
 
 def maker_photo_fields(permissions: Mapping, image_url: str) -> dict:
     record = permissions.get(image_url)
-    if not record or not _gallery_url(image_url):
+    if not record:
         return {}
     permission = ProductPhotoPermission.model_validate(record)
-    if not _product_url(str(permission.product_url)) or not publisher_goods_article(
-        "anime_anime_goods", str(permission.article_url)
-    ):
+    product_url = str(permission.product_url)
+    mayla_code = mayla_gallery.product_code(product_url)
+    if mayla_code and mayla_gallery.matches_photo(image_url, mayla_code):
+        publisher, source_id = "MAYLA", "mayla_product"
+    elif _product_url(product_url) and _gallery_url(image_url):
+        publisher, source_id = "Kotobukiya", "kotobukiya_product"
+    else:
+        return {}
+    article_id = next((
+        sid for sid in ("anime_anime_goods", "inside_goods")
+        if publisher_goods_article(sid, str(permission.article_url))
+    ), None)
+    if not article_id:
         return {}
     source = SourceEvidence(
-        id="kotobukiya_product",
+        id=source_id,
         title=permission.product_name,
         url=permission.product_url,
-        publisher="Kotobukiya",
+        publisher=publisher,
+        allowed_asset_hosts=["maylaclassic.com"] if mayla_code else [],
         role="primary",
         is_official=True,
         region="JP",
         checked_at=permission.checked_at,
-        discovered_via_source_id="anime_anime_goods",
+        discovered_via_source_id=article_id,
         discovery_url=permission.article_url,
         link_relationship_type="product",
         target_work_match=True,
@@ -139,23 +161,32 @@ def maker_photo_fields(permissions: Mapping, image_url: str) -> dict:
         "provenance_source": source,
         "source_url": source.url,
         "asset_kind": "goods_product",
-        "rights_status": RightsStatus.ALLOWED,
-        "rights_basis": RightsBasis.LICENSE,
-        "rights_evidence_url": source.url,
-        "rights_scope": ["instagram", "app", "commercial", "adapt"],
+        **({"depicted_entities": permission.model_names} if permission.model_names else {}),
+        "rights_status": (
+            RightsStatus.ALLOWED if permission.license_url else RightsStatus.OFFICIAL_PUBLIC_RISK_ACCEPTED
+        ),
+        "rights_basis": RightsBasis.LICENSE if permission.license_url else None,
+        "rights_evidence_url": permission.evidence_url or source.url,
+        "rights_scope": ["instagram", "app", "commercial", "adapt"] if permission.license_url else [],
         "rights_checked_at": permission.checked_at,
-        "attribution_text": f"Kotobukiya · {source.title} · CC0 1.0 ({CC0})",
+        "attribution_text": f"{publisher} · {source.title}" + (
+            f" · CC0 1.0 ({CC0})" if permission.license_url else ""
+        ),
     }
 
 
 def compact_image_exclusions(payload: dict) -> dict:
-    exclusions = [
-        {key: row[key] for key in ("page_url", "notice_text", "reason") if key in row}
-        for row in payload.get("image_exclusions", [])
-    ]
+    exclusions = []
+    for row in payload.get("image_exclusions", []):
+        exclusion = {key: row[key] for key in ("page_url", "notice_text", "reason") if key in row}
+        if row.get("reason") == "manufacturer_photo_restricted":
+            exclusion["image_urls"] = [str(url) for url in row.get("image_urls", [])]
+        exclusions.append(exclusion)
     details = {"image_exclusions": exclusions} if exclusions else {}
     if name := payload.get("goods_subject"):
         details["goods_subject"] = name
+    if names := payload.get("goods_model_names"):
+        details["goods_model_names"] = list(names)
     if url := payload.get("verified_product_url"):
         details["verified_product_url"] = str(url)
     return details
@@ -173,7 +204,7 @@ def verified_goods_product_url(package: ContentPackage) -> str | None:
         ):
             continue
         url = fact.details.get("verified_product_url")
-        if url and _product_url(str(url)):
+        if url and (_product_url(str(url)) or mayla_gallery.product_code(str(url))):
             urls.add(str(url))
         # Earlier captures recorded an exact manufacturer match in the image review.
         for row in fact.details.get("image_exclusions") or []:
@@ -203,17 +234,33 @@ def restricted_product_article(package: ContentPackage) -> str | None:
     )
 
 
-def licensed_product_image(image: ImageAsset, package: ContentPackage, article_url: str) -> bool:
-    if image.asset_kind != "goods_product" or not image.cleared_for_mennu:
+def eligible_product_image(
+    image: ImageAsset, package: ContentPackage, article_url: str, *, allow_public_official: bool
+) -> bool:
+    if image.asset_kind != "goods_product":
+        return False
+    cleared = image.cleared_for_mennu
+    if cleared and any(
+        isinstance(row, dict)
+        and row.get("reason") == "manufacturer_photo_restricted"
+        and str(image.url) in (row.get("image_urls") or [])
+        for fact in package.facts
+        for row in (fact.details.get("image_exclusions") or [])
+    ):
+        return False
+    if not cleared and not (
+        image.rights_status == RightsStatus.OFFICIAL_PUBLIC_RISK_ACCEPTED
+        and image.eligible_for_editorial_use(package.sources, allow_risk_accepted=allow_public_official)
+    ):
         return False
     # Existing explicit permissions remain valid for the package's product
     # source. A separate grant may also name a photo in the editorial article.
     if str(image.source_url) == article_url:
         return (
-            image.rights_basis == RightsBasis.RIGHTS_HOLDER_PERMISSION
+            cleared and image.rights_basis == RightsBasis.RIGHTS_HOLDER_PERMISSION
             and str(image.rights_evidence_url) != article_url
         )
-    if any(
+    if cleared and any(
         source.url == image.source_url and source.is_official and source.role == "primary"
         for source in package.sources
     ):
@@ -243,12 +290,21 @@ class ProductPhotoReview:
     notice: str = "The product sheet could not be linked to one exact manufacturer product."
     excluded_urls: list[str] = field(default_factory=list)
     permissions: dict[str, ProductPhotoPermission] = field(default_factory=dict)
+    model_names: list[str] = field(default_factory=list)
+
+    def exclude_restricted_photos(self, urls: Collection[str]) -> None:
+        if urls:
+            self.reason = "manufacturer_photo_restricted"
+            self.notice = "The listed gallery photos have individual licenses restricting reuse."
+            self.excluded_urls = sorted(urls)
 
 
-def _cc0_gallery_images(soup: BeautifulSoup, gallery: set[str], page_url: str) -> set[str]:
-    # A page-wide license, an offer price, or a generic press image is insufficient.
-    # Read only a per-image declaration naming the exact gallery file.
-    licensed = set()
+def _gallery_licenses(
+    soup: BeautifulSoup, gallery: Collection[str], page_url: str
+) -> tuple[set[str], set[str]]:
+    """Read per-photo declarations naming an actual file in the matched gallery."""
+    licensed: set[str] = set()
+    restricted: set[str] = set()
     for tag in soup.select('script[type="application/ld+json"]'):
         try:
             pending = [json.loads(tag.string or tag.get_text())]
@@ -260,11 +316,100 @@ def _cc0_gallery_images(soup: BeautifulSoup, gallery: set[str], page_url: str) -
                 pending.extend(node)
             if isinstance(node, dict):
                 pending.extend(node.values())
-                if node.get("@type") == "ImageObject" and node.get("license") == CC0:
-                    url = urljoin(page_url, str(node.get("contentUrl") or ""))
-                    if url in gallery:
+                types = node.get("@type", [])
+                if isinstance(types, str):
+                    types = [types]
+                if not isinstance(types, list) or not any(
+                    kind in ("ImageObject", "https://schema.org/ImageObject", "http://schema.org/ImageObject")
+                    for kind in types
+                ):
+                    continue
+                url = urljoin(page_url, str(node.get("contentUrl") or ""))
+                if url not in gallery:
+                    continue
+                licenses = node.get("license")
+                for value in licenses if isinstance(licenses, list) else [licenses]:
+                    if isinstance(value, dict):
+                        value = value.get("@id") or value.get("url") or value.get("name")
+                    if not isinstance(value, str):
+                        continue
+                    if value == CC0:
                         licensed.add(url)
-    return licensed
+                    elif _RESTRICTED_PHOTO_LICENSE.search(value):
+                        restricted.add(url)
+    return licensed, restricted
+
+
+def review_mayla_photos(
+    article: BeautifulSoup, article_url: str, target: str, source: Source,
+    timeout: float, fetch_html: Callable, notice_text: Callable,
+) -> ProductPhotoReview:
+    review = ProductPhotoReview(article_url)
+    code = mayla_gallery.product_code(target)
+    article_body = article.select_one("article.arti-body")
+    if not code or not article_body:
+        return review
+    maker = source.model_copy(update={"url": HttpUrl(target), "allowed_asset_hosts": []})
+    try:
+        html, final = fetch_html(target, maker, timeout)
+        product = BeautifulSoup(html, "html.parser")
+        heading = product.select_one("h1")
+        name = heading.get_text(" ", strip=True) if heading else ""
+        article_text = _normalize(article_body.get_text(" ", strip=True))
+        if final != target or not name or _normalize(name) not in article_text:
+            return review
+        review.page_url = review.matched_product_url = final
+        document_url = mayla_gallery.gallery_document_url(product, final, code)
+        if document_url:
+            gallery_html, actual = fetch_html(document_url, maker, timeout)
+            if actual != document_url:
+                raise ValueError("Product gallery redirected away from its item.")
+            document = BeautifulSoup(gallery_html, "html.parser")
+        else:
+            document_url, document = final, product
+    except (httpx.HTTPError, ValueError) as exc:
+        review.reason = "manufacturer_lookup_unavailable"
+        review.notice = f"Manufacturer product lookup failed: {str(exc)[:200]}"
+        return review
+    models = mayla_gallery.model_photos(document, document_url, code)
+    review.model_names, scoped = mayla_gallery.article_models(article_text, name, models)
+    if not scoped:
+        review.reason = "manufacturer_model_unverified"
+        review.notice = "The article does not identify a model or the complete product lineup."
+        return review
+    # Keep cover photos of the different models ahead of a long run of detail shots.
+    photos = dict.fromkeys(models[label][0] for label in scoped if models[label])
+    for label in scoped:
+        photos.update(dict.fromkeys(models[label][1:]))
+    # Some galleries use the same generic shot under multiple variants.
+    for label, urls in models.items():
+        if label not in scoped:
+            for url in urls:
+                photos.pop(url, None)
+    if notice := notice_text(product) or notice_text(document):
+        review.reason = "manufacturer_no_redistribution"
+        review.notice, review.excluded_urls = notice, list(photos)
+        return review
+    product_grants, restricted = _gallery_licenses(product, photos, final)
+    evidence_urls = dict.fromkeys(product_grants, final)
+    if document is not product:
+        gallery_grants, gallery_restrictions = _gallery_licenses(document, photos, document_url)
+        evidence_urls.update(dict.fromkeys(gallery_grants, document_url))
+        restricted.update(gallery_restrictions)
+    review.exclude_restricted_photos(restricted)
+    checked_at = datetime.now(UTC).isoformat()
+    review.permissions = {
+        photo: ProductPhotoPermission(
+            product_url=final, product_name=name, article_url=article_url,
+            license_url=CC0 if photo in evidence_urls else None,
+            checked_at=checked_at, evidence_url=evidence_urls.get(photo, document_url),
+            model_names=[label for label in scoped if photo in models[label]],
+        ) for photo in photos if photo not in restricted
+    }
+    if not photos:
+        review.reason = "manufacturer_gallery_empty"
+        review.notice = "No product-specific photos remained for the matched models."
+    return review
 
 
 def review_product_photos(
@@ -371,18 +516,17 @@ def review_product_photos(
             gallery,
         )
         return review
-    licensed = _cc0_gallery_images(product, set(gallery), final)
-    permission = ProductPhotoPermission(
-        product_url=final,
-        product_name=name,
-        article_url=article_url,
-        license_url=CC0,
-        checked_at=datetime.now(UTC).isoformat(),
-    )
-    review.permissions = {url: permission for url in gallery if url in licensed}
-    review.excluded_urls = [url for url in gallery if url not in licensed]
-    review.reason = "manufacturer_permission_unverified"
-    review.notice = (
-        "The manufacturer did not supply a verified reuse grant for these product photos."
-    )
+    licensed, restricted = _gallery_licenses(product, set(gallery), final)
+    review.exclude_restricted_photos(restricted)
+    checked_at = datetime.now(UTC).isoformat()
+    review.permissions = {
+        url: ProductPhotoPermission(
+            product_url=final, product_name=name, article_url=article_url,
+            license_url=CC0 if url in licensed else None,
+            checked_at=checked_at, evidence_url=final,
+        ) for url in gallery if url not in restricted
+    }
+    if not gallery:
+        review.reason = "manufacturer_gallery_empty"
+        review.notice = "No photos found in the matched product gallery."
     return review
