@@ -9,8 +9,10 @@ from ani_menu_agent.cli import (
     _captured_image_assets,
     _page_image_rows,
 )
-from ani_menu_agent.image_selection import image_belongs_to_package_sources
-from ani_menu_agent.models import ContentPackage, Fact, ImageAsset, RightsBasis, SourceEvidence
+from ani_menu_agent.image_selection import copy_image_pool, image_belongs_to_package_sources
+from ani_menu_agent.models import (
+    ContentPackage, Fact, ImageAsset, RightsBasis, RightsStatus, SourceEvidence,
+)
 from ani_menu_agent.sources import page_collector
 from ani_menu_agent.sources.period_images import CC0, MAKER, compact_image_exclusions
 from ani_menu_agent.sources.registry import load_source_registry
@@ -219,10 +221,9 @@ def test_inside_goods_blocked_photos_and_unverified_poster_stay_excluded(
             "manufacturer_product_unverified",
         ),
         (SEED, SEARCH, DETAIL.replace("19,800円", "未定"), 3, "manufacturer_product_unverified"),
-        (SEED, SEARCH, DETAIL, 3, "manufacturer_permission_unverified"),
     ],
 )
-def test_affiliate_links_partial_matches_and_unlicensed_images_stay_held(
+def test_affiliate_links_and_partial_product_matches_stay_held(
     monkeypatch, seed, search, detail, requests, reason
 ):
     capture, visited = capture_goods(monkeypatch, seed=seed, search=search, detail=detail)
@@ -231,27 +232,46 @@ def test_affiliate_links_partial_matches_and_unlicensed_images_stay_held(
     assert not capture.image_urls
 
 
-def test_only_granted_photo_reaches_package_with_separate_provenance(monkeypatch):
+def test_licensed_and_public_maker_photos_reach_cards_with_separate_provenance(monkeypatch):
+    restricted = MAKER + "/sm_files/co/product/2026/figure/item_03.jpg"
     grant = json.dumps(
         {
             "@graph": [
                 {"@type": "ImageObject", "contentUrl": PHOTO, "license": CC0},
                 {"@type": "WebPage", "contentUrl": OTHER, "license": CC0},
+                {"@type": "ImageObject", "contentUrl": restricted,
+                 "license": "https://creativecommons.org/licenses/by-nc/4.0/"},
             ]
         }
     )
-    capture, _ = capture_goods(
-        monkeypatch, detail=DETAIL + f'<script type="application/ld+json">{grant}</script>'
+    detail = DETAIL.replace(
+        "</div></article>",
+        f'<div data-modal-slider-gallery data-src="{restricted}"></div></div></article>',
     )
-    assert [str(u) for u in capture.image_urls] == [PHOTO]
-    assert capture.image_source_pages == {PHOTO: PRODUCT}
-    assert [str(u) for u in capture.image_exclusions[-1].image_urls] == [OTHER]
+    capture, _ = capture_goods(
+        monkeypatch, detail=detail + f'<script type="application/ld+json">{grant}</script>'
+    )
+    assert [str(u) for u in capture.image_urls] == [PHOTO, OTHER]
+    assert capture.image_source_pages == {PHOTO: PRODUCT, OTHER: PRODUCT}
+    article_exclusion, product_exclusion = capture.image_exclusions
+    assert (str(article_exclusion.page_url), article_exclusion.reason) == (
+        ARTICLE, "explicit_no_redistribution_notice"
+    )
+    assert str(product_exclusion.page_url) == PRODUCT
+    assert [str(url) for url in product_exclusion.image_urls] == [restricted]
     payload = capture.model_dump(mode="json")
     source = SOURCES["anime_anime_goods"]
     payload["images"] = _page_image_rows(capture, source, 10)
     images = _captured_image_assets(payload, source, [42])
-    photo = images[0]
+    photo, regular = images
     assert photo.cleared_for_mennu and str(photo.rights_evidence_url) == PRODUCT
+    assert photo.rights_basis == RightsBasis.LICENSE
+    assert "CC0" in photo.attribution_text
+    assert not regular.cleared_for_mennu
+    assert regular.rights_basis is None and not regular.rights_scope
+    assert regular.rights_status == RightsStatus.OFFICIAL_PUBLIC_RISK_ACCEPTED
+    assert str(regular.rights_evidence_url) == PRODUCT
+    assert "CC0" not in regular.attribution_text
     assert (
         photo.provenance_source.is_official
         and str(photo.provenance_source.discovery_url) == ARTICLE
@@ -277,6 +297,11 @@ def test_only_granted_photo_reaches_package_with_separate_provenance(monkeypatch
         ],
     )
     assert image_belongs_to_package_sources(photo, package.sources, package)
+    assert image_belongs_to_package_sources(regular, package.sources, package)
+    cached_restricted = regular.model_copy(update={"url": restricted})
+    assert not image_belongs_to_package_sources(cached_restricted, package.sources, package)
+    assert regular.eligible_for_editorial_use(package.sources, allow_risk_accepted=True)
+    assert not regular.eligible_for_editorial_use(package.sources, allow_risk_accepted=False)
     reference = SourceEvidence(
         id="illustration",
         title="Work",
@@ -293,7 +318,10 @@ def test_only_granted_photo_reaches_package_with_separate_provenance(monkeypatch
         menu_work_ids=[42],
     )
     assert not image_belongs_to_package_sources(poster, package.sources, package)
-    package.images[0].download_status = "downloaded"
+    for image in package.images:
+        image.download_status = "downloaded"
+        image.width, image.height = 1600, 2000
+    assert {str(image.url) for image in copy_image_pool(package, limit=2)} == {PHOTO, OTHER}
     assert not image_belongs_to_package_sources(poster, package.sources, package)
     # A separately licensed press-kit product photo can also support this item.
     primary = SourceEvidence(
@@ -318,9 +346,8 @@ def test_only_granted_photo_reaches_package_with_separate_provenance(monkeypatch
 
 def test_event_gallery_passes_copy_selection_and_render_resolution(monkeypatch):
     from ani_menu_agent.agents.content_generation import renderer
-    from ani_menu_agent.image_selection import copy_image_pool
     from ani_menu_agent.layout_engine import build_cards
-    from ani_menu_agent.models import CopyCard, RightsStatus
+    from ani_menu_agent.models import CopyCard
     from ani_menu_agent.quality import check_images, check_layout
 
     source = SOURCES["anime_hack_events"]

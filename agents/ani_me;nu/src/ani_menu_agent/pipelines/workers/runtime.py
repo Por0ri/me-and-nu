@@ -11,7 +11,9 @@ from typing import Callable
 
 from ani_menu_agent.agents.content_generation.graph import build_content_generation_agent
 from ani_menu_agent.agents.reviewer.graph import build_reviewer_agent
-from ani_menu_agent.classification import infer_period_content_type, infer_toei_press_type
+from ani_menu_agent.classification import (
+    infer_period_content_type, infer_toei_press_type, is_completed_event_report_package,
+)
 from ani_menu_agent.nodes import (
     archive_rejected,
     crawler_update_required,
@@ -237,48 +239,28 @@ def _process_generation(repository: AgentRepository, job: PipelineJob) -> Pipeli
     if not request_id:
         raise ValueError("generation job is missing request_id")
     revision = bool(job.payload.get("needs_revision"))
-    package = (
-        repository.load_generated_draft(request_id).model_dump(mode="json")
+    dated = (
+        repository.load_generated_draft(request_id)
         if revision
         else repository.load_content_package(
             request_id,
             job.payload.get("content_kind", "information"),
             content_type=job.payload.get("content_type"),
-        ).model_dump(mode="json")
-    )
-    content_type = str(job.payload.get("content_type") or package.get("content_type") or "")
-    is_toei_press = any(
-        str(source.get("id") or "") == "src_www_toei_anim_co_jp"
-        for source in package.get("sources", [])
-        if isinstance(source, dict)
-    )
-    if not revision and is_toei_press:
-        headline = " ".join(
-            [
-                str(package.get("topic") or ""),
-                *[
-                    str(source.get("title") or "")
-                    for source in package.get("sources", [])
-                    if isinstance(source, dict)
-                ],
-            ]
         )
-        routed_type = infer_toei_press_type(headline)
-        content_type = routed_type
-        package["content_type"] = routed_type
-        updated_job_payload = dict(job.payload)
-        updated_job_payload["content_type"] = routed_type
-        job = replace(job, payload=updated_job_payload)
+    )
+    content_type = str(job.payload.get("content_type") or dated.content_type or "")
+    completed_report = content_type in {"event", "news"} and is_completed_event_report_package(dated)
+    if completed_report:
+        content_type = "news"
+    elif not revision and any(source.id == "src_www_toei_anim_co_jp" for source in dated.sources):
+        headline = " ".join([dated.topic, *(source.title for source in dated.sources)])
+        content_type = infer_toei_press_type(headline)
     elif not revision and content_type == "news":
-        inferred_period_type = infer_period_content_type(ContentPackage.model_validate(package))
-        if inferred_period_type:
-            content_type = inferred_period_type
-            package["content_type"] = inferred_period_type
-            updated_job_payload = dict(job.payload)
-            updated_job_payload["content_type"] = inferred_period_type
-            job = replace(job, payload=updated_job_payload)
+        content_type = infer_period_content_type(dated) or content_type
+    if content_type and content_type != job.payload.get("content_type"):
+        job = replace(job, payload={**job.payload, "content_type": content_type})
+    package = dated.model_dump(mode="json")
     if content_type in {"news", "event", "goods"}:
-        dated = ContentPackage.model_validate(package)
         dated.content_type = content_type
         attach_source_schedule(dated, primary_source_schedule(dated, content_type))
         package = dated.model_dump(mode="json")
@@ -292,7 +274,7 @@ def _process_generation(repository: AgentRepository, job: PipelineJob) -> Pipeli
                 package = dated.model_dump(mode="json")
         if hold:
             return PipelineJobOutcome(PipelineJobStatus.CANCELLED, hold)
-        if not revision and content_type in {"event", "goods"}:
+        if not revision and (content_type in {"event", "goods"} or completed_report):
             repository.persist_information(dated)
     state = _state_for_job(job, package)
     if not revision:
@@ -333,9 +315,11 @@ def _process_review(repository: AgentRepository, job: PipelineJob) -> PipelineJo
         raise ValueError("review job is missing request_id")
     package = repository.load_generated_draft(request_id).model_dump(mode="json")
     content_type = str(job.payload.get("content_type") or package.get("content_type") or "")
-    if content_type == "news":
-        content_type = infer_period_content_type(ContentPackage.model_validate(package)) or content_type
     dated = ContentPackage.model_validate(package)
+    if content_type == "event" and is_completed_event_report_package(dated):
+        content_type = "news"
+    elif content_type == "news":
+        content_type = infer_period_content_type(dated) or content_type
     dated.content_type = content_type
     attach_source_schedule(dated, primary_source_schedule(dated, content_type))
     package = dated.model_dump(mode="json")

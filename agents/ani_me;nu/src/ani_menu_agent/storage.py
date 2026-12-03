@@ -25,8 +25,9 @@ from ani_menu_agent.agents.content_generation.renderer import OUTPUT_IMAGE_SIZE
 from ani_menu_agent.config import get_settings
 from ani_menu_agent.cover_history import load_cover_history
 from ani_menu_agent.duplicate_detection import duplicate_reason, story_source_key
-from ani_menu_agent.goods_publication import illustrated_product_url, set_goods_image_labels
-from ani_menu_agent.image_selection import image_visual_keys
+from ani_menu_agent.goods_publication import illustrated_product_url, set_card_image_labels
+from ani_menu_agent.image_selection import distinct_editorial_images, image_visual_keys
+from ani_menu_agent.period_cover import composite_photo_sources
 from ani_menu_agent.period_repair import evidence_snapshot
 from ani_menu_agent.markdown_export import render_detail_markdown
 from ani_menu_agent.models import (
@@ -37,9 +38,11 @@ from ani_menu_agent.models import (
     SourceEvidence,
 )
 from ani_menu_agent.sources.anime_schedule import source_item_digest
+from ani_menu_agent.sources.tamashii_dates import TAMASHII_TOPIC_LISTING, is_tamashii_product_url
 from ani_menu_agent.policy import POLICY
 from ani_menu_agent.erd_storage import (
     initialize_erd_schema,
+    update_rendered_refs as update_erd_rendered_refs,
     persist_crawl_dataset as persist_erd_crawl_dataset,
     persist_package as persist_erd_package,
     set_content_status as set_erd_content_status,
@@ -89,18 +92,22 @@ def discovery_candidate_fingerprint(candidate: dict[str, Any]) -> str:
     payload = {key: candidate.get(key) for key in identity_fields if key in candidate}
     if candidate.get("feed_entry_guid"):
         payload["feed_entry_guid"] = candidate["feed_entry_guid"]
+    if candidate.get("publication_basis"):
+        payload["publication_basis"] = candidate["publication_basis"]
     serialized = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(serialized.encode("utf-8")).hexdigest()
 
 
-def _card_overlay_json(card) -> str:
+def _card_overlay_json(card, images: list[ImageAsset] | None = None) -> str:
     """Make the page-to-image/text relationship explicit for frontend consumers."""
+    photo_sources = composite_photo_sources(card, images or [])
     return json.dumps(
         {
             "page": card.page,
             "menu_work_ids": card.menu_work_ids,
             "image_key": card.rendered_image_key,
             "image_id": card.image_id,
+            **({"source_image_ids": card.source_image_ids, "source_images": photo_sources} if photo_sources else {}),
             **({"image_label": card.image_label} if card.image_label else {}),
             "visual_mode": card.visual_mode,
             "layout_template": card.layout.template,
@@ -1355,6 +1362,8 @@ class AgentRepository:
 
     def update_rendered_card_refs(self, package: ContentPackage) -> None:
         """Attach preview-rendered keys to existing records without changing queue order/status."""
+        if package.content_type in {"event", "news"}:
+            set_card_image_labels(package)
         package_json = package.model_dump_json()
         with self.connect() as connection:
             for table in ("content_drafts", "feed_queue", "rejected_archive"):
@@ -1364,9 +1373,14 @@ class AgentRepository:
                 )
             for card in package.cards:
                 connection.execute(
-                    "UPDATE content_cards SET rendered_image_key=? WHERE request_id=? AND page=?",
-                    (card.rendered_image_key, package.request_id, card.page),
+                    "UPDATE content_cards SET rendered_image_key=?, layout_json=?, overlay_json=?, image_explanation=?, eyebrow=? "
+                    "WHERE request_id=? AND page=?",
+                    (card.rendered_image_key, card.layout.model_dump_json(),
+                     _card_overlay_json(card, package.images), card.image_explanation, card.eyebrow,
+                     package.request_id, card.page),
                 )
+            if self.dialect == "sqlite":
+                update_erd_rendered_refs(connection, package)
 
     def prior_cover_image_fingerprints(self, *, exclude_request_id: str) -> list[str]:
         """Return visual identities used on another content's first card only."""
@@ -1389,13 +1403,12 @@ class AgentRepository:
                 cards = sorted(stored.get("cards", []), key=lambda item: item.get("page", 0))
                 if not cards:
                     continue
-                main_image_id = str(cards[0].get("image_id") or "")
-                image_payload = next(
-                    (item for item in stored.get("images", []) if item.get("id") == main_image_id),
-                    None,
-                )
-                if image_payload:
-                    fingerprints.update(image_visual_keys(ImageAsset.model_validate(image_payload)))
+                cover = cards[0]
+                cover_ids = set((cover.get("layout") or {}).get("supplemental_image_ids") or [])
+                cover_ids.add(cover.get("image_id"))
+                for payload in stored.get("images", []):
+                    if payload.get("id") in cover_ids:
+                        fingerprints.update(image_visual_keys(ImageAsset.model_validate(payload)))
             except (TypeError, ValueError, json.JSONDecodeError):
                 continue
         return sorted(fingerprints)
@@ -1740,7 +1753,8 @@ class AgentRepository:
                 "대표 작품을 제목에서 menu_work_id로 매칭하지 못했습니다. "
                 "작품 ID 없는 콘텐츠는 추천 피드에 적재하지 않습니다."
             )
-        package.images = self._supplement_same_work_official_images(package)
+        if not for_crawler_repair and package.content_type not in {"goods", "event"}:
+            package.images = self._supplement_same_work_official_images(package)
         return package
 
     def load_generated_draft(self, request_id: str) -> ContentPackage:
@@ -1764,6 +1778,7 @@ class AgentRepository:
         package: ContentPackage,
         *,
         max_images: int = 48,
+        local_only: bool = False,
     ) -> list[ImageAsset]:
         """Add reusable, provenance-checked public images for this exact work only.
 
@@ -1771,10 +1786,9 @@ class AgentRepository:
         citations. Assets must come from an active primary or editorial source,
         match its allowed page/CDN hosts, and resolve to a package work ID.
         """
-        # Event and product cards require imagery of that exact event or item.
-        # A same-franchise catalog image is not a valid substitute.
-        if package.content_type in {"event", "goods"}:
+        if not package.menu_work_ids or max_images < 1:
             return package.images
+        period_art = package.content_type in {"event", "goods"}
 
         registry = load_source_registry()
         active_image_sources = {
@@ -1789,7 +1803,10 @@ class AgentRepository:
         if not active_image_sources:
             return package.images
 
-        existing_keys = {key for image in package.images for key in image_visual_keys(image)}
+        usable_existing = [
+            image for image in package.images if image.download_status in {"downloaded", "available"}
+        ]
+        existing_keys = {key for image in usable_existing for key in image_visual_keys(image)}
         image_rows_query = """
             SELECT ? AS asset_store,
                    image.request_id AS image_request_id,
@@ -1808,12 +1825,28 @@ class AgentRepository:
                AND image.record_kind = 'image_asset'
                AND image.status NOT IN ('rejected', 'expired')
                AND (source.status IS NULL OR source.status NOT IN ('rejected', 'expired'))
-             ORDER BY image.created_at DESC, image.record_id
         """
+        def read_images(connection, store: str, dialect: str):
+            query = image_rows_query
+            params = [store]
+            if period_art:
+                # Period fallback requires exactly one recorded work ID. Restrict
+                # the query before loading image/source payloads into memory.
+                work_id_sql = (
+                    "(image.payload_json::jsonb -> 'menu_work_ids' ->> 0)"
+                    if dialect == "postgresql" else
+                    "CASE WHEN json_valid(image.payload_json) THEN "
+                    "CAST(json_extract(image.payload_json, '$.menu_work_ids[0]') AS TEXT) END"
+                )
+                placeholders = ",".join("?" for _ in package.menu_work_ids)
+                query += f" AND {work_id_sql} IN ({placeholders})"
+                params += [str(work_id) for work_id in package.menu_work_ids]
+            return connection.execute(query + " ORDER BY image.created_at DESC, image.record_id", params).fetchall()
+
         rows = []
         try:
             with self.connect() as connection:
-                rows.extend(connection.execute(image_rows_query, ("workspace",)).fetchall())
+                rows.extend(read_images(connection, "workspace", self.dialect))
         except sqlite3.Error:
             pass
 
@@ -1824,7 +1857,7 @@ class AgentRepository:
         reference_path = os.environ.get("ANI_MENU_IMAGE_REFERENCE_PATH") or os.environ.get(
             "ANI_MENU_DUPLICATE_BASELINE_PATH", ""
         )
-        if reference_path:
+        if reference_path and not local_only:
             try:
                 resolved_reference = Path(reference_path).resolve()
                 current_path = self.path.resolve() if self.path else None
@@ -1832,9 +1865,7 @@ class AgentRepository:
                     reference_uri = f"{resolved_reference.as_uri()}?mode=ro"
                     with sqlite3.connect(reference_uri, uri=True) as connection:
                         connection.row_factory = sqlite3.Row
-                        rows.extend(
-                            connection.execute(image_rows_query, ("reference",)).fetchall()
-                        )
+                        rows.extend(read_images(connection, "reference", "sqlite"))
             except (OSError, sqlite3.Error, ValueError):
                 # A missing/unreadable reference library must not stop generation.
                 pass
@@ -1842,7 +1873,7 @@ class AgentRepository:
             return package.images
 
         result = list(package.images)
-        seen_ids = {image.id for image in result}
+        seen_ids = {image.id for image in usable_existing}
         source_work_cache: dict[tuple[str, str, str], list[int]] = {}
         for row in rows:
             if len(result) >= len(package.images) + max_images:
@@ -1851,7 +1882,16 @@ class AgentRepository:
                 continue
             try:
                 image_payload = json.loads(row["image_payload"])
-            except (TypeError, json.JSONDecodeError):
+                image = ImageAsset.model_validate(image_payload)
+            except (ValueError, TypeError):
+                continue
+            if image.menu_work_ids and not set(image.menu_work_ids).intersection(package.menu_work_ids):
+                continue
+            if period_art and (
+                len(image.menu_work_ids) != 1 or image.asset_kind not in {
+                    "catalog_poster", "catalog_cover", "official_key_visual", "character_art", "scene_still",
+                }
+            ):
                 continue
             source_payload = image_payload.get("provenance_source") or row["source_payload"]
             if not source_payload:
@@ -1867,6 +1907,11 @@ class AgentRepository:
             configured = active_image_sources.get(source.id)
             if configured is None:
                 continue
+            if period_art and (
+                source.url != image.source_url
+                or urlparse(str(source.url)).hostname != urlparse(str(configured.url)).hostname
+            ):
+                continue
             source = source.model_copy(
                 update={
                     "is_official": configured.role == "primary",
@@ -1876,23 +1921,22 @@ class AgentRepository:
                 }
             )
             cache_key = (source.id, source.title, str(source.url))
-            work_ids = source_work_cache.get(cache_key)
-            if work_ids is None:
+            source_ids = source_work_cache.get(cache_key)
+            if source_ids is None:
                 source_package = ContentPackage(
                     request_id=f"image-source-{source.id}",
                     topic=source.title,
                     content_kind="information",
                     sources=[source],
                 )
-                work_ids = resolve_menu_work_ids(source_package)
-                if not work_ids and image_payload.get("menu_work_ids"):
-                    work_ids = [int(value) for value in image_payload["menu_work_ids"]]
-                source_work_cache[cache_key] = work_ids
-            if not set(package.menu_work_ids).intersection(work_ids):
+                source_ids = resolve_menu_work_ids(source_package)
+                source_work_cache[cache_key] = source_ids
+            # The same article can include art for several works. Never give
+            # an image the ID of another asset or overwrite contradictory IDs.
+            if image.menu_work_ids and source_ids and not set(image.menu_work_ids).intersection(source_ids):
                 continue
-            try:
-                image = ImageAsset.model_validate(image_payload)
-            except (ValueError, TypeError, json.JSONDecodeError):
+            work_ids = image.menu_work_ids or source_ids
+            if not set(package.menu_work_ids).intersection(work_ids):
                 continue
             origin_content_type = row["origin_content_type"]
             if image.asset_kind == "unknown":
@@ -1954,23 +1998,19 @@ class AgentRepository:
                 ),
             ):
                 continue
+            image = image.model_copy(update={"provenance_source": source, "menu_work_ids": work_ids})
+            if period_art and not distinct_editorial_images([image], package.sources, package, card_role="ending"):
+                continue
+            if local_only and not image.storage_key and not (image.local_path and Path(image.local_path).is_file()):
+                continue
             if (
                 row["asset_store"] == "workspace"
                 and image.storage_key
                 and not self.get_image_bytes(image.storage_key)
             ):
                 continue
-            image = image.model_copy(
-                update={
-                    "provenance_source": source,
-                    "menu_work_ids": work_ids,
-                    **(
-                        {"download_status": "pending"}
-                        if row["asset_store"] == "reference"
-                        else {}
-                    ),
-                }
-            )
+            if row["asset_store"] == "reference":
+                image = image.model_copy(update={"download_status": "pending"})
             keys = image_visual_keys(image)
             if image.id in seen_ids or existing_keys.intersection(keys):
                 continue
@@ -2023,6 +2063,10 @@ class AgentRepository:
     def persist_discovery(self, items: list[dict[str, Any]], region_policy: str) -> int:
         count = 0
         now = _utc_now().isoformat()
+        stored_publication_basis = (
+            "(agent_records.payload_json::jsonb ->> 'publication_basis')" if self.dialect == "postgresql"
+            else "json_extract(agent_records.payload_json, '$.publication_basis')"
+        )
         with self.connect() as connection:
             for item in items:
                 payload = dict(item)
@@ -2031,6 +2075,22 @@ class AgentRepository:
                 record_kind = "trend_source" if is_trend else "discovery_candidate"
                 record_prefix = "trend" if is_trend else "discovery"
                 status = "trend_only" if is_trend else item.get("status", "discovery_only")
+                tamashii_product = (
+                    item.get("source_id") == "src_tamashiiweb_com"
+                    and is_tamashii_product_url(str(item.get("url") or ""))
+                )
+                confirmed_notice = (
+                    item.get("publication_basis") == TAMASHII_TOPIC_LISTING and bool(item.get("published_at"))
+                )
+                refresh_product_publication = tamashii_product and (
+                    confirmed_notice or item.get("published_at") is None
+                )
+                # A later pass may only see a shop tile. Keep the richer evidence
+                # under the row's write lock, even if another collector just supplied it.
+                keep_notice = (
+                    f"COALESCE({stored_publication_basis}, '') = '{TAMASHII_TOPIC_LISTING}'"
+                    if tamashii_product and not confirmed_notice else "FALSE"
+                )
                 prior = connection.execute(
                     "SELECT status, payload_json FROM agent_records "
                     "WHERE agent_type=? AND record_id=?",
@@ -2042,17 +2102,20 @@ class AgentRepository:
                         payload["work_resolution"] = previous_payload["work_resolution"]
                     status = "unresolved_work_id"
                 connection.execute(
-                    """
+                    f"""
                     INSERT INTO agent_records (
                         agent_type, record_id, record_kind, request_id, topic, region,
                         event_start, event_end, valid_until, expires_at, status, payload_json,
                         created_at, updated_at
                     ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(agent_type, record_id) DO UPDATE SET
-                        topic=excluded.topic, region=excluded.region,
+                        topic=CASE WHEN {keep_notice} THEN agent_records.topic ELSE excluded.topic END,
+                        region=excluded.region,
+                        event_start=CASE WHEN ? AND NOT ({keep_notice}) THEN excluded.event_start ELSE agent_records.event_start END,
                         valid_until=excluded.valid_until,
                         expires_at=excluded.expires_at,
-                        status=excluded.status, payload_json=excluded.payload_json,
+                        status=excluded.status,
+                        payload_json=CASE WHEN {keep_notice} THEN agent_records.payload_json ELSE excluded.payload_json END,
                         updated_at=excluded.updated_at
                     """,
                     (
@@ -2069,6 +2132,7 @@ class AgentRepository:
                         json.dumps(payload, ensure_ascii=False),
                         now,
                         now,
+                        refresh_product_publication,
                     ),
                 )
                 if is_trend and item.get("is_community_post"):
@@ -2562,8 +2626,8 @@ class AgentRepository:
                 ON CONFLICT(agent_type, record_id) DO UPDATE SET
                     topic=excluded.topic,
                     region=excluded.region,
-                    event_start=COALESCE(excluded.event_start, agent_records.event_start),
-                    event_end=COALESCE(excluded.event_end, agent_records.event_end),
+                    event_start=CASE WHEN ? THEN excluded.event_start ELSE COALESCE(excluded.event_start, agent_records.event_start) END,
+                    event_end=CASE WHEN ? THEN excluded.event_end ELSE COALESCE(excluded.event_end, agent_records.event_end) END,
                     expires_at=excluded.expires_at,
                     status=excluded.status,
                     payload_json=excluded.payload_json,
@@ -2586,6 +2650,7 @@ class AgentRepository:
                     json.dumps(capture, ensure_ascii=False),
                     now,
                     now,
+                    "source_schedule" in capture, "source_schedule" in capture,
                 ),
             )
             if self.dialect == "sqlite":
@@ -2607,7 +2672,7 @@ class AgentRepository:
     ) -> None:
         """Save the latest generated version and its card rows, including drafts under review."""
         attach_menu_work_ids(package, check_period_artwork=True)
-        set_goods_image_labels(package)
+        set_card_image_labels(package)
         package.status = status
         if package.content_type != "event":
             package.event_country = None
@@ -2689,7 +2754,7 @@ class AgentRepository:
                         card.image_explanation,
                         card.layout.model_dump_json(),
                         card.rendered_image_key,
-                        _card_overlay_json(card),
+                        _card_overlay_json(card, package.images),
                     ),
                 )
             if self.dialect == "sqlite":
@@ -2844,7 +2909,7 @@ class AgentRepository:
         if package.content_type not in {item["code"] for item in self.active_content_types()}:
             raise ValueError(f"활성 콘텐츠 유형이 아닙니다: {package.content_type}")
         attach_menu_work_ids(package, check_period_artwork=True)
-        set_goods_image_labels(package)
+        set_card_image_labels(package)
         package.status = "ready_for_feed"
         if package.content_type != "event":
             package.event_country = None
@@ -2928,7 +2993,7 @@ class AgentRepository:
                         card.image_explanation,
                         card.layout.model_dump_json(),
                         card.rendered_image_key,
-                        _card_overlay_json(card),
+                        _card_overlay_json(card, package.images),
                     ),
                 )
 

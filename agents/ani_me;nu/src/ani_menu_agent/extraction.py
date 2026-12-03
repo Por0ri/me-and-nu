@@ -712,7 +712,7 @@ def extract_page_payload(payload: dict) -> tuple[ContentPackage, dict[str, int |
     facts = _evidence_backed_facts(
         extracted, source.id, source_text, request_id, linked_sources
     )
-    if facts and payload.get("image_exclusions"):
+    if facts:
         facts[0].details.update(compact_image_exclusions(payload))
     source_material = "\n".join((payload.get("title", ""), source_text))
     term_glossary = [
@@ -850,6 +850,7 @@ def extract_page_payload(payload: dict) -> tuple[ContentPackage, dict[str, int |
                 official=source.role == "primary",
                 related_fact_ids=[],
                 source_description=source_description,
+                source_caption=alt_text,
                 asset_kind=asset_kind,
                 depicted_entities=depicted_entities,
                 asset_metadata_confidence=confidence,

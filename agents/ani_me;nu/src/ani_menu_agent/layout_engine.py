@@ -1,6 +1,10 @@
 """이미지 원본을 자르지 않고 카드에 맞추는 결정적 레이아웃 엔진."""
 
-from ani_menu_agent.models import CardSpec, CopyCard, ImageAsset, LayoutSpec, NormalizedBox
+from ani_menu_agent.event_invitation import invitation_dateline
+from ani_menu_agent.goods_publication import set_episode_image_labels
+from ani_menu_agent.image_selection import event_image_label
+from ani_menu_agent.models import CardSpec, ContentPackage, CopyCard, ImageAsset, LayoutSpec, NormalizedBox
+from ani_menu_agent.period_story_panels import episode_representative_rank, is_episode_article_still
 from ani_menu_agent.policy import POLICY
 from ani_menu_agent.sources.period_images import anime_hack_news, is_anime_hack_photo
 
@@ -154,6 +158,7 @@ def build_cards(
     images: list[ImageAsset],
     *,
     art_directions: dict[int, dict[str, str]] | None = None,
+    package: ContentPackage | None = None,
 ) -> list[CardSpec]:
     image_by_id = {image.id: image for image in images}
     cards: list[CardSpec] = []
@@ -180,6 +185,11 @@ def build_cards(
         )
         copy_length = len("".join(copy.title_lines)) + sum(map(len, copy.body_sentences))
         direction = (art_directions or {}).get(copy.page, {})
+        image_label = copy.image_explanation
+        if not image_label and package is not None and package.content_type == "goods":
+            from ani_menu_agent.image_selection import goods_reference_image_label
+
+            image_label = goods_reference_image_label(image, package)
         layout = _reserve_html_copy_space(
             layout,
             image,
@@ -188,16 +198,34 @@ def build_cards(
             copy_length=copy_length,
             preferred_background_style=direction.get("background_style"),
             work_reference=(
-                copy.image_explanation in {"작품 포스터", "작품 일러스트"}
+                image_label in {"작품 포스터", "작품 일러스트"}
                 and image.asset_kind in {"catalog_poster", "catalog_cover", "official_key_visual", "character_art"}
+            ) or (
+                copy.page > 1 and package is not None and package.content_type == "news"
+                and bool(set(image.menu_work_ids).intersection(package.menu_work_ids))
+                and episode_representative_rank(package, image) >= 2
+                and not is_episode_article_still(package, image)
             ),
         )
-        cards.append(CardSpec(**copy.model_dump(), layout=layout))
+        if package is not None and package.content_type == "event" and copy.page == 1:
+            dateline, schedule_fact_ids = invitation_dateline(package)
+            if dateline:
+                remaining = " ".join([dateline, *copy.title_lines, *copy.body_sentences])
+                keep = [p for p in copy.protected_phrases if p in copy.eyebrow and p not in remaining]
+                copy = copy.model_copy(update={
+                    "eyebrow": " · ".join([*dict.fromkeys(keep), dateline]),
+                    "fact_ids": list(dict.fromkeys([*copy.fact_ids, *schedule_fact_ids])),
+                })
+            layout = layout.model_copy(update={"template": "event_invitation"})
+        label = event_image_label(image, package) if package is not None and image.id in image_by_id else ""
+        cards.append(CardSpec(**copy.model_dump(), layout=layout, image_label=label))
+    if package is not None and package.content_type == "news":
+        set_episode_image_labels(package, cards, image_by_id)
     return cards
 
 
 def reflow_for_composition(
-    cards: list[CardSpec], images: list[ImageAsset], pages: set[int]
+    cards: list[CardSpec], images: list[ImageAsset], pages: set[int], *, package: ContentPackage | None = None
 ) -> list[CardSpec]:
     """Rebuild composition using the same image-aware layout rules as initial placement."""
     revised: list[CardSpec] = []
@@ -210,6 +238,7 @@ def reflow_for_composition(
         rebuilt = build_cards(
             [copy],
             [image_by_id[card.image_id]] if card.image_id in image_by_id else [],
+            package=package,
         )
         revised_layout = rebuilt[0].layout
         if card.page in pages:

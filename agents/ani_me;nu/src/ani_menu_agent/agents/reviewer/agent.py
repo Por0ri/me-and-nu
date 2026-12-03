@@ -7,6 +7,7 @@ from time import perf_counter
 
 from langchain_openai import ChatOpenAI
 
+from ani_menu_agent.agents.reviewer.event_schedule import event_schedule_issues
 from ani_menu_agent.agents.common import append_trace
 from ani_menu_agent.agents.content_generation.renderer import render_review_preview
 from ani_menu_agent.agents.reviewer.prompt import MINIMAL_REVIEW_PROMPT, REVIEWER_PROMPT
@@ -15,6 +16,7 @@ from ani_menu_agent.generation import _infer_copy_mode, estimate_gpt_6_luna_cost
 from ani_menu_agent.goods_publication import (
     goods_illustration_copy_issues,
     goods_reference_labels,
+    goods_visual_issues,
 )
 from ani_menu_agent.image_selection import image_visual_keys, mismatched_schedule_art
 from ani_menu_agent.models import (
@@ -27,6 +29,7 @@ from ani_menu_agent.models import (
 from ani_menu_agent.period_copy import bulletin_terms, denied_reported_terms, reported_terms
 from ani_menu_agent.policy import POLICY
 from ani_menu_agent.quality import (
+    selected_placeholder_issues,
     SCORE_THRESHOLDS,
     run_quality_checks,
     score_quality,
@@ -153,6 +156,9 @@ def _review_minimal_editorial(state: ContentState, package: ContentPackage) -> C
 
     issues.extend(issue.model_dump(mode="json") for issue in _reported_term_issues(package))
     issues.extend(issue.model_dump(mode="json") for issue in goods_illustration_copy_issues(package))
+    issues.extend(issue.model_dump(mode="json") for issue in selected_placeholder_issues(package))
+    issues.extend(issue.model_dump(mode="json") for issue in event_schedule_issues(package))
+    issues.extend(issue.model_dump(mode="json") for issue in goods_visual_issues(package))
 
     settings = get_settings()
     if not settings.openai_api_key and not issues:
@@ -180,10 +186,13 @@ def _review_minimal_editorial(state: ContentState, package: ContentPackage) -> C
         }
     if issues:
         owners = list(dict.fromkeys(issue["owner"] for issue in issues))
-        report = {"mode": "minimal_editorial", "decision": "revise", "total": 0,
+        recollect = "crawler" in owners
+        decision = "return_to_crawler" if recollect else "revise"
+        status = "needs_crawler_update" if recollect else "review_returned"
+        report = {"mode": "minimal_editorial", "decision": decision, "total": 0,
                   "issues": [issue["message"] for issue in issues]}
         AgentRepository().persist_generated_content(
-            package, "review_returned", report,
+            package, status, report,
             usage_records=state.get("usage_records", []),
         )
         return {
@@ -192,12 +201,12 @@ def _review_minimal_editorial(state: ContentState, package: ContentPackage) -> C
             "quality_score": 0,
             "qa_report": issues,
             "review_mode": "minimal_editorial",
-            "needs_revision": True,
+            "needs_revision": not recollect,
             "revision_owner": owners[0],
             "revision_owners": owners,
-            "review_failures": int(state.get("review_failures", 0)) + 1,
-            "editorial_decision": "revise",
-            "status": "review_returned",
+            "review_failures": int(state.get("review_failures", 0)) + (0 if recollect else 1),
+            "editorial_decision": decision,
+            "status": status,
             "usage_records": state.get("usage_records", []),
         }
 
@@ -644,6 +653,8 @@ def review_content(state: ContentState) -> ContentState:
     issues = run_quality_checks(package)
     issues.extend(_reported_term_issues(package))
     issues.extend(goods_illustration_copy_issues(package))
+    issues.extend(event_schedule_issues(package))
+    issues.extend(goods_visual_issues(package))
     if state.get("allow_llm", False) and not package.detail_body.strip():
         issues.append(
             make_issue(

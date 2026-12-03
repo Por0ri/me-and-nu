@@ -24,6 +24,7 @@ from ani_menu_agent.sources.anime_schedule import source_item_key
 from ani_menu_agent.sources.models import Source
 from ani_menu_agent.sources.page_collector import _get_html_with_client
 from ani_menu_agent.sources.registry import load_source_registry
+from ani_menu_agent.sources.tamashii_dates import TAMASHII_TOPIC_LISTING, is_tamashii_product_url
 from ani_menu_agent.work_catalog import load_work_catalog, resolve_title_work_ids
 
 
@@ -35,6 +36,7 @@ class DiscoveryItem(BaseModel):
     feed_entry_guid: str | None = None
     content_types: list[str] = Field(default_factory=list)
     published_at: str | None = None
+    publication_basis: str | None = None
     summary: str = ""
     status: str = "discovery_only"
     region: str = "global"
@@ -166,6 +168,10 @@ def _listing_card_published_at(anchor) -> str | None:
         '[property="article:published_time"], .article_date, '
         '.boxDate, [class*="published"], [class*="date"]'
     )
+    return _listing_date_value(date_node)
+
+
+def _listing_date_value(date_node) -> str | None:
     if date_node is None:
         return None
     value = str(date_node.get("datetime") or date_node.get("content") or "").strip()
@@ -1463,7 +1469,11 @@ def parse_html_listing(html: str, source: Source, limit: int = 30) -> list[Disco
 
     # Prefer article cards and main content so a page's nav/footer links do not
     # consume the candidate limit before actual stories are reached.
-    ordered_anchors = list(soup.select("article a[href]"))
+    is_tamashii = source.id == "src_tamashiiweb_com" and source_host == "tamashiiweb.com"
+    # The same product URL can appear on a sale carousel and in an announcement.
+    # Read the announcement first so URL deduplication retains its headline and date.
+    ordered_anchors = list(soup.select(".topicList__item a[href]")) if is_tamashii else []
+    ordered_anchors.extend(soup.select("article a[href]"))
     ordered_anchors.extend(soup.select("main a[href]"))
     ordered_anchors.extend(soup.select("a[href]"))
     anchors: list = []
@@ -1477,17 +1487,24 @@ def parse_html_listing(html: str, source: Source, limit: int = 30) -> list[Disco
     # Some official sites render cards outside semantic article/list elements.
     # Inspect all links after content-scoped links, then reject taxonomy/navigation.
     for anchor in anchors:
-        title = _listing_anchor_title(anchor, source)
         href = anchor.get("href")
-        if not title or not href or len(title) < 8:
-            continue
-        if len(title) % 2 == 0 and title[: len(title) // 2] == title[len(title) // 2 :]:
-            title = title[: len(title) // 2].strip()
-        if title.casefold().strip(" .!?:") in navigation_titles:
+        if not href:
             continue
         url = urljoin(str(source.url), str(href))
         parsed = urlparse(url)
         if parsed.scheme != "https" or parsed.hostname != source_host:
+            continue
+        tamashii_product = is_tamashii and is_tamashii_product_url(url)
+        title = _listing_anchor_title(anchor, source)
+        product_name = anchor.select_one(".kvSlide__name, .productList__name") if tamashii_product else None
+        if product_name is not None:
+            brand = anchor.select_one(".kvSlide__brand, .productList__brand")
+            title = " ".join(node.get_text(" ", strip=True) for node in (brand, product_name) if node).strip()
+        if not title or (len(title) < 8 and product_name is None):
+            continue
+        if len(title) % 2 == 0 and title[: len(title) // 2] == title[len(title) // 2 :]:
+            title = title[: len(title) // 2].strip()
+        if title.casefold().strip(" .!?:") in navigation_titles:
             continue
         detail_query = (
             parsed.query
@@ -1574,7 +1591,12 @@ def parse_html_listing(html: str, source: Source, limit: int = 30) -> list[Disco
             continue
         if re.search(r"/(?:page|tag|category|author)(?:/|$)", path):
             continue
-        published_at = _listing_card_published_at(anchor)
+        if tamashii_product:
+            # Product tiles label their <time> as reservation, release or shipping.
+            topic = anchor.find_parent(class_="topicList__item")
+            published_at = _listing_date_value(topic.select_one(".itemList__date time") if topic else None)
+        else:
+            published_at = _listing_card_published_at(anchor)
         if source.id in {
             "src_www_toei_anim_co_jp",
             "jujutsu_kaisen_official",
@@ -1615,6 +1637,7 @@ def parse_html_listing(html: str, source: Source, limit: int = 30) -> list[Disco
                 status="trend_signal" if source.role == "trend" else "discovery_only",
                 source_role=source.role,
                 published_at=published_at,
+                publication_basis=TAMASHII_TOPIC_LISTING if tamashii_product and published_at else None,
             )
         )
     # Listings are not always rendered in publication order. Sort the page's

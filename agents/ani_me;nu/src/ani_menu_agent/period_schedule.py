@@ -1,7 +1,7 @@
 """Carry the primary article's schedule from collection to authoring and storage."""
 
 from ani_menu_agent.models import ContentPackage, Fact
-from ani_menu_agent.source_freshness import extract_source_schedule
+from ani_menu_agent.source_freshness import extract_source_schedule, is_secondary_event_date, secondary_event_schedule
 
 
 _DATE_LABELS = {
@@ -12,19 +12,30 @@ _DATE_LABELS = {
 }
 
 
+def event_report_capture(payload: dict) -> dict:
+    """Keep the article and its publication time, clearing the inferred event window."""
+    capture = dict(payload, content_type="news", event_start=None, event_end=None,
+                   event_scope=None, event_date_evidence=None)
+    capture.pop("temporal_expiry", None)
+    capture.pop("source_schedule", None)
+    return capture
+
+
 def primary_source_schedule(package: ContentPackage, content_type: str) -> dict[str, str]:
     """Recover schedules in queued packages written before typed dates were stored."""
     if not package.sources or content_type not in {"event", "goods", "news"}:
         return {}
     primary = package.sources[0]
     facts = [f for f in package.facts if primary.id in f.source_ids]
-    for fact in facts:
-        if fact.fact_type == "source_schedule":
-            dates = extract_source_schedule({"source_schedule": fact.details}, content_type)
-            if dates:
-                return dates
+    stored = next((f for f in facts if f.fact_type == "source_schedule"), None)
+    if stored and content_type != "event":
+        dates = extract_source_schedule({"source_schedule": stored.details}, content_type)
+        if dates:
+            return dates
     capture = next((f for f in facts if f.fact_type == "source_page_capture"), None)
     record = {"title": primary.title, "published_at": primary.published_at}
+    if stored:
+        record["source_schedule"] = stored.details
     if capture:
         record["text"] = capture.statement
         if content_type == "event" and capture.details.get("event_date_evidence"):
@@ -38,6 +49,21 @@ def attach_source_schedule(package: ContentPackage, dates: dict[str, str]) -> No
     if not package.sources or package.content_type not in {"event", "goods", "news"}:
         return
     source_id = package.sources[0].id
+    # Older captures also copied a short, subjectless quote into derived metadata.
+    for capture in package.facts:
+        if capture.fact_type != "source_page_capture" or capture.source_ids != [source_id]:
+            continue
+        quote = capture.details.get("event_date_evidence")
+        if not isinstance(quote, str) or not quote:
+            continue
+        secondary = secondary_event_schedule({
+            "title": package.sources[0].title, "text": capture.statement, "published_at": package.sources[0].published_at
+        })
+        if secondary:
+            cited = extract_source_schedule({"text": quote, "published_at": package.sources[0].published_at}, "event")
+            if cited and all(is_secondary_event_date(secondary, field, value) for field, value in cited.items()):
+                capture.details.pop("event_date_evidence")
+            dates = {field: value for field, value in dates.items() if not is_secondary_event_date(secondary, field, value)}
     if package.content_type == "event":
         # The legacy event fields carry calendar dates; the fact retains full precision.
         for key in ("event_start", "event_end"):

@@ -13,9 +13,14 @@ from datetime import UTC, date, datetime
 from typing import Any
 from urllib.parse import urlsplit
 
+from ani_menu_agent.classification import is_completed_event_report_package
 from ani_menu_agent.goods_publication import goods_reference_labels, reader_detail_body
 from ani_menu_agent.models import ContentPackage
-from ani_menu_agent.source_freshness import extract_source_schedule
+from ani_menu_agent.period_cover import composite_photo_sources
+from ani_menu_agent.period_schedule import event_report_capture
+from ani_menu_agent.source_freshness import (
+    extract_source_schedule, is_secondary_event_date, secondary_event_schedule,
+)
 from ani_menu_agent.sources.anime_schedule import source_item_digest
 from ani_menu_agent.sources import load_source_registry
 from ani_menu_agent.work_catalog import (
@@ -277,6 +282,9 @@ def _write_document_schedule(
         details = extract_source_schedule({**capture, "facts": source_facts}, content_type)
     else:
         details = extract_source_schedule({"source_schedule": details}, content_type)
+        if content_type == "event" and details:
+            secondary = secondary_event_schedule({**capture, "facts": source_facts})
+            details = {k: v for k, v in details.items() if not is_secondary_event_date(secondary, k, v)}
     connection.execute("DELETE FROM raw_document_schedule WHERE raw_document_id=?", (raw_id,))
     for kind, (start_key, end_key) in _SCHEDULE_FIELDS.items():
         start, end = details.get(start_key), details.get(end_key)
@@ -367,7 +375,8 @@ def _persist_page_captures(connection, registry: dict[str, Any], now: str) -> in
                    url=excluded.url,title=excluded.title,
                    raw_text=COALESCE(excluded.raw_text,raw_document.raw_text),
                    raw_payload=excluded.raw_payload,content_hash=excluded.content_hash,
-                   published_at=COALESCE(excluded.published_at,raw_document.published_at),
+                   published_at=CASE WHEN ?
+                       THEN NULL ELSE COALESCE(excluded.published_at,raw_document.published_at) END,
                    fetched_at=excluded.fetched_at,parse_status='captured',
                    purge_at=COALESCE(excluded.purge_at,raw_document.purge_at)
                RETURNING raw_document_id""",
@@ -382,6 +391,7 @@ def _persist_page_captures(connection, registry: dict[str, Any], now: str) -> in
                 capture.get("published_at"),
                 capture.get("fetched_at") or now,
                 row["expires_at"],
+                (capture.get("publication_evidence") or {}).get("basis") == "undated",
             ),
         ).fetchone()[0]
         _write_document_schedule(
@@ -571,6 +581,10 @@ def _ensure_raw_document(
         )
         if linked_capture:
             capture = linked_capture
+    if (capture and package.content_type == "news" and source.id == package.sources[0].id
+            and is_completed_event_report_package(package)):
+        capture = event_report_capture(capture)
+        capture["source_schedule"] = extract_source_schedule(capture, "news")
     facts = [fact.model_dump(mode="json") for fact in package.facts if source.id in fact.source_ids]
     extracted_text = next(
         (
@@ -730,11 +744,13 @@ def persist_crawl_dataset(connection, capture: dict[str, Any], package: ContentP
                content_hash,published_at,fetched_at,parse_status,purge_at
            ) VALUES(?,?,?,?,?,?,?,?,?,?,'captured',?)
            ON CONFLICT(source_site_id,external_id) DO UPDATE SET
-               event_detail_id=COALESCE(excluded.event_detail_id,raw_document.event_detail_id),
+               event_detail_id=CASE WHEN ? THEN excluded.event_detail_id
+                   ELSE COALESCE(excluded.event_detail_id,raw_document.event_detail_id) END,
                url=excluded.url,title=excluded.title,
                raw_text=COALESCE(excluded.raw_text,raw_document.raw_text),
                raw_payload=excluded.raw_payload,content_hash=excluded.content_hash,
-               published_at=COALESCE(excluded.published_at,raw_document.published_at),
+               published_at=CASE WHEN ?
+                   THEN NULL ELSE COALESCE(excluded.published_at,raw_document.published_at) END,
                fetched_at=excluded.fetched_at,parse_status='captured',
                purge_at=COALESCE(excluded.purge_at,raw_document.purge_at)
            RETURNING raw_document_id""",
@@ -750,6 +766,8 @@ def persist_crawl_dataset(connection, capture: dict[str, Any], package: ContentP
             capture.get("published_at"),
             capture.get("fetched_at") or now,
             capture.get("expires_at"),
+            package is not None or capture.get("content_type") == "news",
+            (capture.get("publication_evidence") or {}).get("basis") == "undated",
         ),
     ).fetchone()[0]
     _write_document_schedule(
@@ -803,6 +821,51 @@ def _card_image_url(card, image) -> str | None:
     return str(image.url) if image and image.url else None
 
 
+def _image_credit(image, label: str | None) -> str | None:
+    credit = image.attribution_text if image else None
+    if label:
+        return f"{label} · {credit}" if credit else label
+    return credit
+
+
+def update_rendered_refs(connection, package: ContentPackage) -> None:
+    """Refresh the ERD image references on preview re-render, including a changed cover layout."""
+    row = connection.execute(
+        """SELECT c.content_id, c.ai_judgment_basis FROM content c
+           JOIN content_request_map m ON c.content_id=m.content_id WHERE m.request_id=?""",
+        (package.request_id,),
+    ).fetchone()
+    if not row:
+        return
+    content_id, raw_basis = row
+    basis = json.loads(raw_basis or "{}")
+    images = {image.id: image for image in package.images}
+    for card in package.cards:
+        if not card.rendered_image_key:
+            continue
+        url = _card_image_url(card, None)
+        if package.content_type in {"event", "news"}:
+            connection.execute(
+                "UPDATE content_card SET card_image_url=?, image_credit=? WHERE content_id=? AND page_no=?",
+                (url, _image_credit(images.get(card.image_id), card.image_label), content_id, card.page),
+            )
+        else:
+            connection.execute(
+                "UPDATE content_card SET card_image_url=? WHERE content_id=? AND page_no=?",
+                (url, content_id, card.page),
+            )
+        if card.page == 1:
+            sources = composite_photo_sources(card, package.images)
+            if sources:
+                basis["cover_image_sources"] = sources
+            else:
+                basis.pop("cover_image_sources", None)
+            connection.execute(
+                "UPDATE content SET thumbnail_url=?, ai_judgment_basis=? WHERE content_id=?",
+                (url, _json(basis), content_id),
+            )
+
+
 def persist_package(
     connection,
     package: ContentPackage,
@@ -818,7 +881,11 @@ def persist_package(
     if package.content_type == "event" and package.sources:
         primary = package.sources[0]
         primary_capture = _raw_page_capture(connection, str(primary.url), primary.id, primary.feed_entry_guid)
-    event_id = _event_detail_id(connection, package, now, (primary_capture or {}).get("source_schedule"))
+    schedule = (primary_capture or {}).get("source_schedule")
+    if isinstance(schedule, dict):
+        secondary = secondary_event_schedule(primary_capture)
+        schedule = {k: v for k, v in schedule.items() if not is_secondary_event_date(secondary, k, v)}
+    event_id = _event_detail_id(connection, package, now, schedule)
     source_registry = _source_registry_by_id()
     source_rows = []
     for index, source in enumerate(package.sources):
@@ -847,6 +914,8 @@ def persist_package(
         "detail_source_ids": package.detail_source_ids,
         "work_match_evidence": [item.model_dump(mode="json") for item in package.work_match_evidence],
     }
+    if cover and (photo_sources := composite_photo_sources(cover, package.images)):
+        judgment_basis["cover_image_sources"] = photo_sources
     values = (
         package.content_type,
         event_id,
@@ -924,9 +993,7 @@ def persist_package(
     reference_labels = goods_reference_labels(package)
     for card in package.cards:
         image = image_by_id.get(card.image_id) if card.image_id else None
-        credit = image.attribution_text if image else None
-        if label := reference_labels.get(card.page):
-            credit = f"{label} · {credit}" if credit else label
+        credit = _image_credit(image, reference_labels.get(card.page) or card.image_label)
         connection.execute(
             """INSERT INTO content_card(
                    content_id,page_no,card_role,title,body,card_image_url,source_image_url,

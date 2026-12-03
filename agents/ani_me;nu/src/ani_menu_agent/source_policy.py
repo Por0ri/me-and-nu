@@ -7,7 +7,8 @@ import re
 from typing import Any
 from urllib.parse import urlparse
 
-from ani_menu_agent.models import ContentKind
+from ani_menu_agent.classification import is_completed_event_report_package
+from ani_menu_agent.models import ContentKind, ContentPackage
 from ani_menu_agent.sources.registry import load_source_registry
 
 
@@ -225,28 +226,37 @@ def validate_generation_sources(
     return eligible_ids
 
 
-def validate_content_type_source_support(content_type: str, source_ids: set[str]) -> None:
+def validate_content_type_source_support(content_type: str, source_ids: set[str] | ContentPackage) -> None:
     """A carousel type must be supported by at least one of its own sources."""
-    from ani_menu_agent.sources.registry import DEFAULT_TYPE_MAP_PATH
-
-    mapping = json.loads(DEFAULT_TYPE_MAP_PATH.read_text(encoding="utf-8")).get("sources", {})
-    supported = {
-        source_id for source_id in source_ids if content_type in mapping.get(source_id, [])
-    }
-    if not supported:
+    if content_type not in supported_content_types_for_sources(source_ids):
         raise ValueError(
             f"콘텐츠 유형 {content_type!r}을 뒷받침하는 등록 출처가 없습니다. "
             "자료 목적에 맞는 유형을 선택하거나 유형-출처 연결을 검증하세요."
         )
 
 
-def supported_content_types_for_sources(source_ids: set[str]) -> set[str]:
-    """Return only editorial types supported by the evidence source set."""
+def supported_content_types_for_sources(source_ids: set[str] | ContentPackage) -> set[str]:
+    """Allow article-specific news only when the primary event source supplied the recap."""
     from ani_menu_agent.sources.registry import DEFAULT_TYPE_MAP_PATH
 
     mapping = json.loads(DEFAULT_TYPE_MAP_PATH.read_text(encoding="utf-8")).get("sources", {})
-    return {
+    package = None
+    if isinstance(source_ids, ContentPackage):
+        package = source_ids
+        source_ids = {source.id for source in package.sources}
+    supported = {
         content_type
         for source_id in source_ids
         for content_type in mapping.get(source_id, [])
     }
+    if (
+        package is not None
+        and package.content_kind == ContentKind.INFORMATION
+        and package.sources
+        and "news" not in supported
+        and "event" in mapping.get(package.sources[0].id, [])
+        and is_completed_event_report_package(package)
+    ):
+        validate_generation_sources([package.sources[0]], [], package.content_kind)
+        supported.add("news")
+    return supported

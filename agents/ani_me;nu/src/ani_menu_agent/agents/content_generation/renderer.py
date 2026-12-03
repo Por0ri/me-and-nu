@@ -4,17 +4,21 @@ from __future__ import annotations
 
 import colorsys
 import io
+from collections.abc import Callable
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps, ImageStat
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont, ImageOps, ImageStat
 
 from ani_menu_agent.models import (
     CONTENT_TYPE_LABELS,
     CardSpec,
     ContentPackage,
     ContentType,
+    CopyCard,
     ImageAsset,
+    NormalizedBox,
 )
+from ani_menu_agent.period_cover import plan_period_cover
 
 OUTPUT_WIDTH = 327
 OUTPUT_HEIGHT = 408
@@ -854,20 +858,69 @@ def _draw_copy(
             )
 
 
+def _photo_cells(
+    template: str,
+    count: int,
+    width: int,
+    height: int,
+) -> list[tuple[int, int, int, int]]:
+    gap = 4 * RENDER_SCALE
+    half_w, half_h = (width - gap) // 2, (height - gap) // 2
+    next_x, next_y = half_w + gap, half_h + gap
+    if template in {"news_episode_pair", "goods_lineup_2_stacked"}:
+        return [(0, 0, width, half_h), (0, next_y, width, height)]
+    if count == 2:
+        return [(0, 0, half_w, height), (next_x, 0, width, height)]
+    if template == "event_collab_triptych":
+        top = round(height * 0.55)
+        return [
+            (0, 0, width, top),
+            (0, top + gap, half_w, height),
+            (next_x, top + gap, width, height),
+        ]
+    if count == 3:
+        return [(0, 0, half_w, height), (next_x, 0, width, half_h), (next_x, next_y, width, height)]
+    return [
+        (0, 0, half_w, half_h),
+        (next_x, 0, width, half_h),
+        (0, next_y, half_w, height),
+        (next_x, next_y, width, height),
+    ]
+
+
+def _paste_photo_cells(
+    canvas: Image.Image,
+    photos: tuple[Image.Image, ...],
+    template: str,
+    box: tuple[int, int, int, int],
+) -> None:
+    left, top, width, height = box
+    cells = _photo_cells(template, len(photos), width, height)
+    for photo, (x1, y1, x2, y2) in zip(photos, cells, strict=True):
+        size = (x2 - x1, y2 - y1)
+        # Only the blurred bleed fills the cell. Preserve the entire original item.
+        matte = ImageOps.fit(photo, size).filter(ImageFilter.GaussianBlur(26))
+        if template.startswith("goods_lineup_"):
+            matte = Image.blend(matte, Image.new("RGBA", size, "#f6f4ef"), 0.84)
+        art = _contained(photo, size[0] - 12, size[1] - 12)
+        matte.alpha_composite(art, ((size[0] - art.width) // 2, (size[1] - art.height) // 2))
+        canvas.alpha_composite(matte, (left + x1, top + y1))
+
+
 def render_card_png(
     package: ContentPackage,
     card: CardSpec,
     image: ImageAsset | None,
     image_bytes: bytes | None,
+    *,
+    supplemental_photos: tuple[Image.Image, ...] = (),
 ) -> bytes:
     """Render a text-free 1308×1632 image plate for frontend HTML copy overlays."""
     if card.visual_mode == "editorial_graphic":
         raise ValueError("Decorative placeholder graphics are not valid anime content imagery.")
     foreground = _image_from_bytes(image_bytes) if image_bytes is not None else None
     canvas = (
-        _background(foreground, card.layout.background_style)
-        if foreground is not None
-        else None
+        _background(foreground, card.layout.background_style) if foreground is not None else None
     )
     if canvas is None:
         raise ValueError(f"{card.page}장에 표시할 이미지 또는 편집 그래픽이 없습니다.")
@@ -878,7 +931,11 @@ def render_card_png(
         int(box.width * CARD_WIDTH),
         int(box.height * CARD_HEIGHT),
     )
-    if foreground is not None:
+    if supplemental_photos:
+        _paste_photo_cells(
+            canvas, (foreground, *supplemental_photos), card.layout.template, pixel_box,
+        )
+    elif foreground is not None:
         if not card.layout.template.startswith("cutout_") or not _paste_cutout(
             canvas, foreground, pixel_box
         ):
@@ -887,6 +944,17 @@ def render_card_png(
     # The PNG carries art and a localized bottom contrast treatment; HTML owns all copy.
     canvas = _soften_copy_zone(canvas, card.layout)
     canvas.alpha_composite(_copy_scrim(card.layout))
+    if card.layout.template == "event_invitation":
+        # Ticket perforation separates the art from the app's date and venue line.
+        ticket = Image.new("RGBA", canvas.size)
+        draw = ImageDraw.Draw(ticket)
+        box = card.layout.text_overlay_box
+        seam_y = round(box.y * CARD_HEIGHT) - 6 * RENDER_SCALE
+        margin = round(box.x * CARD_WIDTH)
+        for x in range(margin, CARD_WIDTH - margin, 9 * RENDER_SCALE):
+            draw.line((x, seam_y, min(x + 4 * RENDER_SCALE, CARD_WIDTH - margin), seam_y),
+                      fill=(255, 255, 255, 150), width=RENDER_SCALE)
+        canvas.alpha_composite(ticket)
 
     output = io.BytesIO()
     canvas.convert("RGB").save(output, format="PNG", optimize=True)
@@ -903,30 +971,95 @@ def render_review_preview(base_png: bytes, card: CardSpec, package: ContentPacka
     return output.getvalue()
 
 
+def _photo_signature(photo: Image.Image) -> Image.Image:
+    return photo.convert("RGB").resize((32, 32), Image.Resampling.LANCZOS)
+
+
+def _near_photo_signature(first: Image.Image, second: Image.Image) -> bool:
+    # Compare decoded pixels as copies uploaded under different URLs can survive metadata checks.
+    return max(ImageStat.Stat(ImageChops.difference(first, second)).rms) < 8
+
+
+def _prepare_cover(
+    package: ContentPackage, cover: CardSpec, originals: dict[str, bytes],
+    read_original: Callable[[ImageAsset], bytes | None],
+) -> tuple[Image.Image, ...]:
+    photos: dict[str, Image.Image] = {}
+    signatures: list[Image.Image] = []
+
+    def usable_photo(asset: ImageAsset) -> bool:
+        data = read_original(asset)
+        if data is None:
+            return False
+        try:
+            photo = _image_from_bytes(data)
+        except ValueError:
+            return False
+        if not signatures:
+            signatures.extend(
+                _photo_signature(_image_from_bytes(original)) for original in originals.values()
+            )
+        thumb = _photo_signature(photo)
+        if any(_near_photo_signature(thumb, existing) for existing in signatures):
+            return False
+        signatures.append(thumb)
+        photos[asset.id] = photo
+        return True
+
+    plan = plan_period_cover(package, usable_photo=usable_photo)
+    if plan:
+        template, assets = plan
+        box = NormalizedBox(
+            x=0.025, y=0.025, width=0.95, height=cover.layout.text_overlay_box.y - 0.045,
+        )
+        cover.layout = cover.layout.model_copy(update={
+            "template": template,
+            "image_box": box,
+            "supplemental_image_ids": [asset.id for asset in assets],
+        })
+        return tuple(photos[asset.id] for asset in assets)
+    if cover.layout.supplemental_image_ids:
+        from ani_menu_agent.layout_engine import build_cards
+
+        copy = CopyCard.model_validate(cover.model_dump())
+        cover.layout = build_cards([copy], package.images, package=package)[0].layout
+    return ()
+
+
 def render_package_cards(
     package: ContentPackage,
     *,
-    get_image_bytes,
+    get_image_bytes: Callable[[str], tuple[bytes, str] | None],
 ) -> dict[int, bytes]:
     """Render every card, failing the package if an assigned source asset is unavailable."""
     images = {image.id: image for image in package.images}
-    rendered: dict[int, bytes] = {}
+
+    def read_original(asset: ImageAsset) -> bytes | None:
+        stored = get_image_bytes(asset.storage_key) if asset.storage_key else None
+        data = stored[0] if stored is not None else asset.content_bytes
+        if data is None and asset.local_path and Path(asset.local_path).is_file():
+            data = Path(asset.local_path).read_bytes()
+        return data
+
+    originals: dict[str, bytes] = {}
     for card in package.cards:
         if card.visual_mode == "editorial_graphic":
             raise ValueError(f"Decorative placeholder graphics are not valid for card {card.page}.")
         image = images.get(card.image_id)
         if image is None:
             raise ValueError(f"{card.page}장에 연결된 원본 이미지가 없습니다: {card.image_id}")
-        stored = get_image_bytes(image.storage_key) if image.storage_key else None
-        if stored is not None:
-            image_bytes, _media_type = stored
-        elif image.content_bytes is not None:
-            image_bytes = image.content_bytes
-        elif image.local_path and Path(image.local_path).is_file():
-            image_bytes = Path(image.local_path).read_bytes()
-        else:
+        image_bytes = read_original(image)
+        if image_bytes is None:
             raise ValueError(f"{card.page}장 원본 이미지가 DB에 없습니다: {image.id}")
-        rendered[card.page] = render_card_png(package, card, image, image_bytes)
+        originals[image.id] = image_bytes
+    cover = next((card for card in package.cards if card.page == 1), None)
+    photos = _prepare_cover(package, cover, originals, read_original) if cover else ()
+    rendered: dict[int, bytes] = {}
+    for card in package.cards:
+        rendered[card.page] = render_card_png(
+            package, card, images[card.image_id], originals[card.image_id],
+            supplemental_photos=photos if card is cover else (),
+        )
     if len(rendered) != len(package.cards):
         raise ValueError("모든 카드 PNG를 생성하지 못했습니다.")
     return rendered

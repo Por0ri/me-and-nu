@@ -1,3 +1,5 @@
+from unittest.mock import Mock
+
 import pytest
 
 from ani_menu_agent.image_selection import (
@@ -269,7 +271,7 @@ def kitsu_art(image_id, kind, names=()):
     })
 
 
-def test_kitsu_posters_form_a_goods_deck_when_original_images_are_excluded():
+def test_kitsu_posters_can_fill_slots_when_original_images_are_excluded():
     package = goods_package()
     poster = kitsu_art("poster", "catalog_poster")
     cover = kitsu_art("cover", "catalog_cover")
@@ -277,6 +279,59 @@ def test_kitsu_posters_form_a_goods_deck_when_original_images_are_excluded():
     package.prior_image_fingerprints = list(image_visual_keys(poster))
     assert [i.id for i in copy_image_pool(package, limit=2)] == ["cover", "poster"]
     assert [goods_reference_image_label(i, package) for i in package.images] == ["작품 포스터"] * 2
+
+
+@pytest.mark.parametrize("minimal_review", [True, False])
+def test_reviewer_routes_poster_only_goods_by_available_material(monkeypatch, minimal_review):
+    from ani_menu_agent.agents.reviewer import agent as reviewer
+    from ani_menu_agent.goods_publication import goods_visual_issues
+    from ani_menu_agent.nodes import repair_visual_assignments, route_review
+
+    package = goods_package()
+    package.images = [kitsu_art("poster", "catalog_poster"), kitsu_art("cover", "catalog_cover")]
+    slots = [
+        CopyCard(page=i, role=role, title_lines=["상품 소식"], image_id="")
+        for i, role in enumerate(("cover", "ending"), start=1)
+    ]
+    package.cards = build_cards(assign_distinct_images(slots, package), package.images)
+    monkeypatch.setattr(reviewer, "AgentRepository", Mock())
+    monkeypatch.setattr(reviewer, "run_quality_checks", lambda _: [])
+    monkeypatch.setattr(reviewer, "get_settings", lambda: Mock(openai_api_key=""))
+
+    def review():
+        return reviewer.review_content({
+            "minimal_review": minimal_review,
+            "package": package.model_dump(mode="json"),
+        })
+
+    # Collect more material, without consuming an editorial revision.
+    missing = review()
+    assert route_review(missing) == "crawler_update_required"
+    assert [issue["code"] for issue in missing["qa_report"]] == ["GOODS_SUBJECT_IMAGE_MISSING"]
+    assert not missing["review_failures"]
+    monkeypatch.setattr("ani_menu_agent.period_repair.expiry_evidence", lambda *_: {"status": "active"})
+    baseline = evidence_snapshot(package)
+    package.images.append(kitsu_art("another-poster", "catalog_poster"))
+    assert not has_repaired_evidence(package, baseline, missing["qa_report"])
+
+    # Only a newly usable visual of the actual subject can reopen this request.
+    target = character_art("roxy")
+    package.images.append(target)
+    target.download_status = "blocked_rights"
+    assert not has_repaired_evidence(package, baseline, missing["qa_report"])
+    assert route_review(review()) == "crawler_update_required"
+    target.download_status = "downloaded"
+    assert has_repaired_evidence(package, baseline, missing["qa_report"])
+    reassign = review()
+    assert route_review(reassign) == "revision_checkpoint"
+    assert reassign["revision_owner"] == "image_curator"
+    repaired = repair_visual_assignments({**reassign, "package": package.model_dump(mode="json")})
+    assert repaired["status"] == "visuals_repaired"
+    assert not goods_visual_issues(ContentPackage.model_validate(repaired["package"]))
+
+    # A collage can already show the target as a secondary photo on the cover.
+    package.cards[0].layout.supplemental_image_ids = [target.id]
+    assert not goods_visual_issues(package)
 
 
 def test_medium_catalog_originals_render_at_the_detail_resolution_limit():
@@ -299,6 +354,58 @@ def test_medium_catalog_originals_render_at_the_detail_resolution_limit():
     assert detail.image_box.bottom < detail.copy_box.y
     assert "IMAGE_LOW_RESOLUTION" not in {issue.code for issue in check_images(package)}
     assert not check_layout(package)
+
+
+def test_key_visual_needs_the_product_relationship_for_goods_review():
+    from ani_menu_agent.goods_publication import goods_visual_issues
+
+    package = goods_package(restricted=False)
+    cover = kitsu_art("poster", "catalog_poster")
+    key_visual = character_art("key-visual")
+    key_visual.asset_kind = "official_key_visual"
+    key_visual.depicted_entities = []
+    # A general key visual on the actual article is usable as supporting art
+    # but its URL alone does not show a connection to this particular item.
+    article = package.sources[0]
+    key_visual.source_url = article.url
+    key_visual.official = False
+    key_visual.provenance_source = article
+    key_visual.rights_status = "allowed"
+    key_visual.rights_basis = "rights_holder_permission"
+    key_visual.rights_scope = ["app", "instagram", "adapt", "commercial"]
+    package.images = [cover, key_visual]
+    slots = [
+        CopyCard(page=1, role="cover", image_id=cover.id, title_lines=["상품 소식"]),
+        CopyCard(page=2, role="ending", image_id=key_visual.id, title_lines=["모델 비교"]),
+    ]
+    package.cards = build_cards(slots, package.images)
+    assert goods_reference_image_label(key_visual, package) == ""
+    assert [i.code for i in goods_visual_issues(package)] == ["GOODS_SUBJECT_IMAGE_MISSING"]
+
+    # An official campaign visual for the linked product does show the story.
+    maker = SourceEvidence(
+        id="maker", title="콜라보 비주얼", publisher="공식 제조사", url="https://maker.example/item/1",
+        role="primary", is_official=True, linked_from_url=article.url,
+        link_relationship_type="product", target_work_match=True,
+    )
+    key_visual.source_url = maker.url
+    key_visual.url = "https://maker.example/images/item1.png"
+    key_visual.official = True
+    key_visual.provenance_source = maker
+    assert not goods_visual_issues(package)
+
+    # A usable campaign image may coexist with a cleared poster, but cannot
+    # confer its rights on a blocked poster, even if only in a composite.
+    cover.rights_status = "needs_review"
+    missing = goods_visual_issues(package)
+    assert [(i.code, i.page) for i in missing] == [("SOURCE_IMAGE_MISSING", 1)]
+    package.images.append(kitsu_art("cleared", "catalog_cover"))
+    assert [i.owner for i in goods_visual_issues(package)] == ["image_curator"]
+    package.cards[0].image_id = "cleared"
+    package.cards[1].layout.supplemental_image_ids = [cover.id]
+    assert [(i.owner, i.page) for i in goods_visual_issues(package)] == [("image_curator", 2)]
+    package.cards[1].layout.supplemental_image_ids = []
+    assert not goods_visual_issues(package)
 
 
 def test_two_tiny_reference_thumbnails_are_not_enlarged_to_fill_a_deck():

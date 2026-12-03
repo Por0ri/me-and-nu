@@ -191,8 +191,7 @@ def generate_copy_deck(
         exclude_request_id=package.request_id,
     )
     editorial_images = copy_image_pool(package, limit=2 if bulletin else POLICY.max_cards)
-    source_ids = {source.id for source in package.sources}
-    source_supported_types = supported_content_types_for_sources(source_ids)
+    source_supported_types = supported_content_types_for_sources(package)
     available_content_types = [
         item
         for item in repository.active_content_types()
@@ -670,7 +669,7 @@ def generate_copy_deck(
             "cards": [_clean_card_copy(card) for card in parsed.cards],
         }
     )
-    validate_content_type_source_support(parsed.content_type, source_ids)
+    validate_content_type_source_support(parsed.content_type, package)
     raw = response.get("raw")
     usage = getattr(raw, "usage_metadata", None) or {}
     input_details = usage.get("input_token_details") or {}

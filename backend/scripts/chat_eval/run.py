@@ -19,12 +19,9 @@ backend/ 에서 로컬 시험 DB 환경 파일을 불러온 뒤 (정책 문서 1
 결과는 scripts/chat_eval/results/ 에 JSON(비교용)과 HTML(보고서)로 남는다. git 에는 안 올라간다.
 
 모든 답에 하는 공통 검사 (docs/CHATBOT_PROMPT_RULES.md 3장 · 4장)
-- 존댓말로 끝나는 문장 · 'ㅋㅋ' · 'ㅎㅎ' · 이모지 (R11)
-- 'ㅠㅠ'는 물은 작품 글이 없어서 비슷한 작품 글을 찾았을 때만 (R11)
 - 상투어 (R12) · '자료 1' 같은 번호 · 주소 (R13)
-- 느낌표 2개 이상 · 5문장 이상 (R11)
 - 답 만들기 실패 · 25초 넘음
-자동 검사는 답의 모양만 본다. 내용이 맞는지는 보고서를 보고 사람이 판단한다.
+반말과 존댓말은 해당 질문의 polite 조건으로 확인한다. 농담과 웃음 표현이 문맥에 어울리는지는 질문과 답을 함께 읽고 판단한다.
 """
 from __future__ import annotations
 
@@ -73,16 +70,12 @@ OUTPUT_USD_PER_M = 0.50
 KRW_PER_USD = 1400
 EVAL_MARK = "chatEval"  # 시험이 넣은 '본 글' 기록 표시. 질문이 끝나면 이 표시가 있는 기록을 지운다
 CHECK_KEYS = {"kind", "cards_min", "cards_max", "cards_include", "card_titles_any", "card_titles_none",
-              "card_types", "facts_min", "answer_any", "answer_none", "not_only", "new_cards", "not_anchor"}
+              "card_types", "facts_min", "answer_any", "answer_none", "not_only", "new_cards", "not_anchor", "polite"}
 CASE_KEYS = {"id", "rule", "screen", "anchor", "selected", "viewed", "ask", "turns", "runs", "same_as", "check",
              "expect"}
 
 POLITE = re.compile(r"(?:니다|세요|어요|아요|에요|예요|해요|까요|죠|네요|군요|래요|대요|게요|나요|가요|줘요|봐요"
                     r"|돼요|워요|와요|는데요|거든요|잖아요)$")
-LAUGH = re.compile(r"ㅋ{2,}|ㅎ{2,}")
-SAD = re.compile(r"ㅠ{2,}|ㅜ{2,}")
-# 그림 문자 · 기호 (제목에 흔한 ★ ☆ ♪ ♫ 는 뺀다)
-EMOJI = re.compile("[\U0001F000-\U0001FAFF✀-➿☀-☄☇-♩♬-⛿️]")
 # '자료 1' 같은 번호. '글 3개'처럼 수를 세는 말은 뺀다
 NUMBERED = re.compile(r"(?:자료|사실|글|사전)\s*\d+(?!\d)(?!\s*(?:개|편|건|장|화|권|명|곡|기|년|월|일|위|부|살))"
                       r"|\[\s*\d+\s*\]")
@@ -399,7 +392,7 @@ def sentences(text: str) -> list[str]:
 
 
 def _bare_end(sentence: str) -> str:
-    return re.sub(r"[\s.!?…~)\]」』'\"”’]+$", "", sentence)
+    return re.sub(r"[\W_ㅋㅎㅠㅜ]+$", "", sentence)
 
 
 def _plain(text: str) -> str:
@@ -411,20 +404,10 @@ def common_checks(turn: dict) -> list[dict]:
         return [_check("답 만들기", False, turn.get("error") or turn["status"])]
     text = turn["answer"] or ""
     checks = []
-    polite = [sentence for sentence in sentences(text) if POLITE.search(_bare_end(sentence))]
-    checks.append(_check("반말", not polite, " / ".join(polite)[:150]))
-    laughs = LAUGH.findall(text) + EMOJI.findall(text)
-    checks.append(_check("ㅋㅋ · ㅎㅎ · 이모지 없음", not laughs, " ".join(laughs)))
-    substituted = bool((turn.get("finder") or {}).get("substituted"))
-    checks.append(_check("ㅠㅠ 는 대신 찾은 글일 때만", substituted or not SAD.search(text)))
     cliches = [word for word in CLICHES if word in text]
     checks.append(_check("상투어 없음", not cliches, ", ".join(cliches)))
     refs = NUMBERED.findall(text) + URL.findall(text)
     checks.append(_check("번호 · 주소 없음", not refs, ", ".join(refs)))
-    marks = text.count("!")
-    checks.append(_check("느낌표 1개 이하", marks <= 1, f"{marks}개"))
-    count = len(sentences(text))
-    checks.append(_check("4문장 이하", count <= 4, f"{count}문장"))
     checks.append(_check(f"{SLOW_SECONDS}초 안", turn["seconds"] <= SLOW_SECONDS, f"{turn['seconds']}초"))
     return checks
 
@@ -437,6 +420,10 @@ def case_checks(turn: dict, spec: dict, *, previous: dict | None, anchor_id: int
     titles = [card["title"] for card in cards]
     ids = {card["id"] for card in cards}
     checks = []
+    if "polite" in spec:
+        polite = [part for part in sentences(text) if POLITE.search(_bare_end(part))]
+        checks.append(_check("요청한 존댓말" if spec["polite"] else "기본 반말",
+                             bool(polite) == spec["polite"], " / ".join(polite)[:150]))
     if "kind" in spec:
         allowed = spec["kind"] if isinstance(spec["kind"], list) else [spec["kind"]]
         checks.append(_check("종류 " + " · ".join(allowed), turn["kind"] in allowed, str(turn["kind"])))

@@ -439,7 +439,7 @@ def _write_copy(
         # Catch copy-only defects before layout and image rendering. These issues have
         # enough evidence to repair in the copy writer and do not require recrawling.
         preview_package = package.model_copy(
-            update={"cards": build_cards(generated_cards, package.images)}
+            update={"cards": build_cards(generated_cards, package.images, package=package)}
         )
         preflight_issues = [
             issue
@@ -493,7 +493,7 @@ def layout_director(state: ContentState) -> ContentState:
             CopyCard.model_validate(card.model_dump(exclude={"layout"}))
             for card in package.cards
         ]
-        package.cards = build_cards(copies, package.images)
+        package.cards = build_cards(copies, package.images, package=package)
         composition_pages = {
             int(issue["page"])
             for issue in state.get("qa_report", [])
@@ -535,11 +535,11 @@ def layout_director(state: ContentState) -> ContentState:
                 )
         if art_directions:
             package.cards = build_cards(
-                copies, package.images, art_directions=art_directions
+                copies, package.images, art_directions=art_directions, package=package
             )
         else:
             package.cards = reflow_for_composition(
-                package.cards, package.images, composition_pages
+                package.cards, package.images, composition_pages, package=package
             )
         return {
             "trace": append_trace(state, "layout_director"),
@@ -563,7 +563,7 @@ def layout_director(state: ContentState) -> ContentState:
                 CopyCard.model_validate(card.model_dump(exclude={"layout"}))
                 for card in package.cards
             ]
-            package.cards = build_cards(copies, package.images)
+            package.cards = build_cards(copies, package.images, package=package)
             return {
                 "trace": append_trace(state, "layout_director"),
                 "package": package.model_dump(mode="json"),
@@ -605,7 +605,7 @@ def layout_director(state: ContentState) -> ContentState:
             ],
             "status": "needs_crawler_update",
         }
-    baseline_cards = build_cards(copies, package.images)
+    baseline_cards = build_cards(copies, package.images, package=package)
     art_directions = {}
     usage_records = list(state.get("usage_records", []))
     settings = get_settings()
@@ -638,7 +638,7 @@ def layout_director(state: ContentState) -> ContentState:
             # the content workflow or relax any reviewer checks.
             logger.exception("Vision layout planning failed; using deterministic layouts.")
     package.cards = (
-        build_cards(copies, package.images, art_directions=art_directions)
+        build_cards(copies, package.images, art_directions=art_directions, package=package)
         if art_directions
         else baseline_cards
     )
@@ -693,7 +693,7 @@ def repair_visual_assignments(state: ContentState) -> ContentState:
             ],
             "status": "needs_crawler_update",
         }
-    package.cards = build_cards(repaired, package.images)
+    package.cards = build_cards(repaired, package.images, package=package)
     cover_issue = _cover_image_issue(package)
     if cover_issue:
         return {

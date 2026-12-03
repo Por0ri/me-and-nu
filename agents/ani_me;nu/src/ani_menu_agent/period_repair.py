@@ -1,5 +1,6 @@
 """Evidence required to reopen a returned news, event, or goods request."""
 
+from ani_menu_agent.goods_publication import is_generic_goods_art
 from ani_menu_agent.image_selection import (
     InsufficientCardImages,
     assign_distinct_images,
@@ -18,6 +19,7 @@ from ani_menu_agent.source_freshness import (
 )
 
 IMAGE_ISSUES = {
+    "GOODS_SUBJECT_IMAGE_MISSING",
     "COVER_SOURCE_IMAGE_MISSING",
     "SOURCE_IMAGE_MISSING",
     "IMAGE_MISSING",
@@ -98,5 +100,7 @@ def has_repaired_evidence(package: ContentPackage, baseline: dict, issues: list[
             )
             if assigned.image_reuse_mode == "missing_source_image":
                 return False
+        if "GOODS_SUBJECT_IMAGE_MISSING" in codes:
+            selected = [im for im in selected if not is_generic_goods_art(im, package)]
         return any(image_visual_keys(im).isdisjoint(old_keys) for im in selected)
     return True

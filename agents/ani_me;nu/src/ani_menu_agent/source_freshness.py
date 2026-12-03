@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import calendar
 import re
+import unicodedata
 from datetime import date, datetime, time, timedelta
 from email.utils import parsedate_to_datetime
 from zoneinfo import ZoneInfo
 
+from ani_menu_agent.classification import is_completed_event_report
 from ani_menu_agent.models import Fact
 from ani_menu_agent.policy import POLICY
 
@@ -81,7 +83,7 @@ _SCHEDULE_FIELDS = {
 _LABELS = {
     "reservation": r"(?:予約(?:販売|受付)?|受注|受付|예약(?:\s*(?:판매|접수))?|사전\s*주문|pre[- ]?orders?|reservations?)",
     "sale": r"(?:販売|판매|sales?|on sale)",
-    "event": r"(?:開催|会期|イベント|実施|配布|(?<!\w)期間(?=\s*[:：])|행사|전시|이벤트|팝업|개최|운영|event|exhibition)",
+    "event": r"(?:開催|開幕|会期|イベント|実施|配布|(?<!\w)期間(?=\s*[:：])|행사|전시|이벤트|팝업|개최|개막|운영|event|exhibition)",
     "release_date": r"(?:発売|リリース|출시|발매|release(?:\s+date)?|launch)",
     "premiere_date": r"(?:初回放送|放送開始|放送スタート|初放送|放送|첫\s*(?:방송|방영)|방영\s*시작|방송\s*시작|방송|방영|premiere(?:s|\s+date)?|first\s+airs?)",
 }
@@ -119,6 +121,24 @@ _UPCOMING_PERIOD = re.compile(
     r"^(?:[ \t、]|まで|に|の期間)*(?:開催|実施|販売)(?:予定|します|されます)"
 )
 _RETROSPECTIVE = re.compile(r"振り返[るり]|回顧|当時の|회고|되돌아보|retrospective", re.I)
+_EVENT_SUBJECTS = {
+    "stage_greeting": r"舞台(?:挨拶|あいさつ)|무대\s*인사|\bstage greetings?\b",
+    "talk": r"トーク(?:イベント|ショー)|토크\s*(?:이벤트|쇼)|\btalk shows?\b",
+    "exhibition": r"原画展|展覧会|展示会|企画展|원화전|전시회|기획전|\bexhibitions?\b",
+    "popup": r"ポップアップ|팝업|\bpop[- ]?up\b",
+    "cafe": r"コラボカフェ|コラボ喫茶|카페|\bcaf[ée]\b",
+    "concert": r"コンサート|콘서트|\bconcerts?\b",
+    "screening": r"上映会|상영회|\bscreening events?\b",
+}
+_EVENT_SUBJECT_PATTERNS = {kind: re.compile(pattern, re.I) for kind, pattern in _EVENT_SUBJECTS.items()}
+_BEFORE_EVENT_DATE = re.compile(
+    r"(?:[^「『」』。！？\n]{0,60}[」』])?\s*(?:は|が|を|の|은|는|이|가|의)?\s*"
+    r"(?:(?:開催|実施)?(?:期間|日程|予定)|회기|기간|일정|dates?)?[\s:：、,]*", re.I
+)
+_AFTER_EVENT_DATE = re.compile(
+    r"\s*(?:される|する|予定の|される予定の|する予定の|되는|될|하는|할)\s*[「『【‘“]?"
+    r"[^」』。！？、,\n]{0,60}"
+)
 _ONE_DAY = r"(?:단\s*하루|하루만|당일만|1日限り|当日限定|one\s+day\s+only)"
 _LABEL_BEFORE = {
     key: re.compile(label + r"[ \t]*" + _KIND + r"(?:은|는|이|가|は|が|を|on|from)?[\s【】\[\]:：]*$", re.I)
@@ -204,6 +224,68 @@ _TITLE_ANNOUNCEMENT = re.compile(
     r"(?:정식\s*)?제목(?:이|을)?\s*(?:공개|발표|확정)|"
     r"\btitle\s+(?:(?:has\s+been|was|is)\s+)?(?:revealed|confirmed|announced)\b", re.I,
 )
+_FILM_RELEASE_NEWS = re.compile(
+    r"公開日(?:[・、]|(?:が|を|も|は)?(?:決定|発表|解禁|公開))|"
+    r"(?:超?特報|ティザービジュアル)(?:が|を|も)?(?:解禁|公開)"
+)
+_FILM_SCHEDULE_NOTICE = re.compile(r"映画.{1,220}(?:[製制]作再開|への影響について)\s*(?:の)?\s*お知らせ")
+_FILM_SCHEDULE_REPORT = re.compile(r"[製制]作を?再開|公開(?:スケジュール|日程|日|予定)[^。\n]{0,30}(?:影響|変更|延期)")
+_FILM_DATE_BEFORE = re.compile(r"(?:の公開|劇場公開|公開日)(?:予定日)?(?:が|は|を|[:：])\s*$")
+_FILM_DATE_AFTER = re.compile(r"^\s*(?:より|から|に)?(?:全国(?:の劇場で|ロードショー|劇場)?|劇場)?公開(?:決定|予定|開始|[！。、\s]|$)")
+
+_LAUNCH_ACTION = r"(?:グランドオープン|オープン|開店|開業|発売|リリース|개점|개장|오픈|출시|발매|\bopen(?:s|ing)?|\blaunch(?:es)?|\brelease(?:d)?)"
+_LAUNCH_SUFFIX = r"(?:が?決定|予定|いたします|します|확정|결정|예정|confirmed|announced)?"
+_LAUNCH_DATE = re.compile(
+    r"(?<!\d)(?P<year>20\d{2})\s*(?:[年년]\s*(?:"
+    r"(?P<season>春|夏|秋|冬|봄|여름|가을|겨울)|(?P<month>\d{1,2})\s*[月월]"
+    r"(?:\s*(?P<day>\d{1,2})\s*[日일])?)|-(?P<iso_month>\d{2})(?:-(?P<iso_day>\d{2}))?)"
+    r"|\b(?P<en_season>spring|summer|fall|autumn|winter)\s+(?P<en_year>20\d{2})\b", re.I,
+)
+# Use the last plausible quarter for news eligibility only. Winter can cross New Year.
+_SEASON_LIMITS = {
+    season: (year_offset, month)
+    for words, year_offset, month in (
+        ("春 봄 spring", 0, 6), ("夏 여름 summer", 0, 9),
+        ("秋 가을 fall autumn", 0, 12), ("冬 겨울 winter", 1, 3),
+    )
+    for season in words.split()
+}
+
+
+def _dated_launch_headline(headline: str, reference: date) -> tuple[str, str] | None:
+    """Recognize the date of a headline's own opening or release, never a store closing."""
+    title = unicodedata.normalize("NFKC", headline)
+    # Publishers append a press-release breadcrumb. A pipe may also separate two
+    # real headlines, including a new announcement about a previously opened shop.
+    title = re.split(r"\s*\|\s*(?:プレスリリース|보도\s*자료|press releases?)(?:\s*\||\s*$)", title, maxsplit=1, flags=re.I)[0]
+    title = title.strip().rstrip("!。 .").rstrip()
+    dates = list(_LAUNCH_DATE.finditer(title))
+    if len(dates) != 1:
+        return None
+    match = dates[0]
+    left, right = title[:match.start()], title[match.end():]
+    # An old opening mentioned in an article about new goods isn't the headline's announcement.
+    date_before_action = re.fullmatch(rf"\s*(?:に|より|から|에|부터)?\s*{_LAUNCH_ACTION}\s*{_LAUNCH_SUFFIX}", right, re.I)
+    action_before_date = re.search(rf"{_LAUNCH_ACTION}\s*(?:時期|予定日?|일정|예정일|date)?\s*(?:は|[:：]|은|는|in|on)?\s*$", left, re.I)
+    if not date_before_action and not (action_before_date and re.fullmatch(rf"\s*{_LAUNCH_SUFFIX}", right, re.I)):
+        return None
+    year = int(match["year"] or match["en_year"])
+    season = match["season"] or match["en_season"]
+    if season:
+        offset, month = _SEASON_LIMITS[season.lower()]
+        past = (year + offset, month) < (reference.year, reference.month)
+    else:
+        month = int(match["month"] or match["iso_month"])
+        day = match["day"] or match["iso_day"]
+        try:
+            if day:
+                past = date(year, month, int(day)) < reference
+            else:
+                date(year, month, 1)
+                past = (year, month) < (reference.year, reference.month)
+        except ValueError:
+            return None
+    return ("expired" if past else "active"), f"announced opening/release: {title}"
 
 
 def immediate_news_action_expiry(
@@ -229,13 +311,50 @@ def immediate_news_action_expiry(
     published = candidate_publication_date(article) or candidate_publication_date(candidate)
     reference = today or datetime.now(KST).date()
     headline = str(article.get("title") or candidate.get("title") or candidate.get("topic") or "")
+    if any(is_completed_event_report(headline, body) for body in _primary_article_bodies(candidate, article)):
+        status = "unresolved" if not published else (
+            "expired" if (reference - published).days >= POLICY.default_content_validity_days else "active"
+        )
+        return {"status": status, "published_at": published.isoformat() if published else None,
+                "evidence": "completed event report; freshness based on its publication date"}
+    launch = _dated_launch_headline(headline, reference)
+    if launch:
+        status, evidence = launch
+        return {"status": status, "published_at": published.isoformat() if published else None, "evidence": evidence}
+    if _FILM_RELEASE_NEWS.search(headline) and not _RETROSPECTIVE.search(headline):
+        dates, quotes, conflicts, _ = _resolve_schedule(candidate, "news")
+        release = dates.get("release_date")
+        if "release_date" in conflicts:
+            return {"status": "unresolved", "published_at": published.isoformat() if published else None,
+                    "evidence": "conflicting release dates in the source announcement"}
+        if release:
+            past = release[:10] < reference.isoformat()[:min(len(release), 10)]
+            return {"status": "expired" if past else "active", "published_at": published.isoformat() if published else None,
+                    "evidence": quotes["release_date"]}
     # 'This winter' can cross New Year. The announcement is certainly past by
     # spring of the following year; the exact season end need not be invented.
     previous_season = (published and published.year < reference.year
                        and reference >= date(published.year + 1, 4, 1)
                        and _THIS_SEASON_RELEASE.search(headline))
-    archived_title = (published and (reference - published).days >= POLICY.default_content_validity_days
-                      and _TITLE_ANNOUNCEMENT.search(headline))
+    archived = published and (reference - published).days >= POLICY.default_content_validity_days
+    archived_title = archived and _TITLE_ANNOUNCEMENT.search(headline)
+    # A film's old disruption/resumption notice is dated news. Wait for the
+    # article report before classifying a listing, and retain any revised opening date.
+    notice_title = re.sub(r"<br\s*/?>|\s+", " ", headline, flags=re.I)
+    if archived and not _RETROSPECTIVE.search(headline) and _FILM_SCHEDULE_NOTICE.search(notice_title):
+        report = [str(candidate.get(key) or "") for key in ("main_text", "raw_text", "text")]
+        for fact in candidate.get("facts") or ():
+            if not isinstance(fact, dict):
+                continue
+            if article.get("id") and fact.get("source_ids") and article["id"] not in fact["source_ids"]:
+                continue
+            details = fact.get("details")
+            quote = details.get("source_quote") if isinstance(details, dict) else None
+            report.append(str(quote or fact.get("statement") or ""))
+        report_text = "\n".join(report)
+        if _FILM_SCHEDULE_REPORT.search(report_text):
+            archived_title = True
+            text = report_text
     immediate = _IMMEDIATE_NEWS_ACTION.search(text)
     if not (previous_season or archived_title or immediate):
         return {"status": "not_applicable", "published_at": None, "evidence": None}
@@ -491,11 +610,20 @@ def _release_field(family: str, fields: tuple[str, ...], match: re.Match, after:
 
 
 def _text_schedule(
-    text: str, fields: tuple[str, ...], published: date | None, infer_publication_year: bool
+    text: str, fields: tuple[str, ...], published: date | None, infer_publication_year: bool,
+    *, film_release_news: bool = False,
 ):
     # Follow-up pages may describe a second event with the same franchise.
     text = re.split(r"(?m)^\[연결된 (?:사이트 후보|상세 원문):", text, maxsplit=1)[0]
     for match in _EVENT_DATES.finditer(text):
+        if film_release_news and match["year"] and not match["end_day"]:
+            before = _FILM_DATE_BEFORE.search(text[max(0, match.start() - 20):match.start()])
+            after = _FILM_DATE_AFTER.match(text[match.end():])
+            if before or after:
+                span = _date_span(match, None, False)
+                if span:
+                    yield "release_date", span[0], (before[0] if before else "") + match[0] + (after[0] if after else "")
+                    continue
         if "sale_start" in fields or "event_start" in fields:
             labeled = _campaign_date_label(text, match) or _date_label(text, match, fields)
         else:
@@ -572,6 +700,97 @@ def _consistent(value: str, precise: str) -> bool:
     return left == right
 
 
+def event_subject_kinds(text: str) -> frozenset[str]:
+    """Named types of event in a source title or clause, across source languages."""
+    return frozenset(kind for kind, pattern in _EVENT_SUBJECT_PATTERNS.items() if pattern.search(text))
+
+
+def _primary_article_bodies(candidate: dict, primary: dict):
+    bodies = [candidate.get(key) for key in ("main_text", "raw_text", "text")]
+    for fact in candidate.get("facts") or ():
+        if not isinstance(fact, dict) or fact.get("fact_type") != "source_page_capture":
+            continue
+        if primary.get("id") and fact.get("source_ids") != [primary["id"]]:
+            continue
+        details = fact.get("details") or {}
+        if primary.get("url") and str(details.get("captured_url") or primary["url"]) != str(primary["url"]):
+            continue
+        bodies.append(fact.get("statement"))
+    for body in dict.fromkeys(v for v in bodies if isinstance(v, str) and v):
+        yield re.split(r"(?m)^\[연결된 (?:사이트 후보|상세 원문):", body, maxsplit=1)[0]
+
+
+def _named_event_binds_date(clause: str, kinds: frozenset[str], quote: str) -> bool:
+    """A guest from an exhibition does not make the guest appearance an exhibition date."""
+    for dated in re.finditer(re.escape(quote), clause):
+        for kind in kinds:
+            for subject in _EVENT_SUBJECT_PATTERNS[kind].finditer(clause):
+                if subject.end() <= dated.start():
+                    if _BEFORE_EVENT_DATE.fullmatch(clause[subject.end():dated.start()]):
+                        return True
+                elif dated.end() <= subject.start():
+                    if _AFTER_EVENT_DATE.fullmatch(clause[dated.end():subject.start()]):
+                        return True
+                else:
+                    return True
+    return False
+
+
+def secondary_event_schedule(candidate: dict) -> dict[str, set[str]]:
+    """Dates explicitly attributed to a different named event in the primary article."""
+    sources = candidate.get("sources") or []
+    primary = sources[0] if sources and isinstance(sources[0], dict) else {}
+    title = str(candidate.get("event_scope") or primary.get("title") or candidate.get("title") or "")
+    subjects = event_subject_kinds(title)
+    if len(subjects) != 1:
+        return {}
+    published = _as_date(publication_timestamp(primary.get("published_at") or candidate.get("published_at")))
+    texts = [title, *_primary_article_bodies(candidate, primary)]
+    for fact in candidate.get("facts") or ():
+        if not isinstance(fact, dict) or (primary.get("id") and primary["id"] not in (fact.get("source_ids") or ())):
+            continue
+        details = fact.get("details") or {}
+        texts.append(details.get("source_quote") if isinstance(details, dict) else None)
+    own, other = {}, {}
+    for text in dict.fromkeys(t for t in texts if isinstance(t, str) and t):
+        for sentence in re.split(r"[。！？\n]|(?<=[.!?])\s+(?=[A-Z가-힣])", text):
+            kinds = event_subject_kinds(sentence)
+            if not kinds:
+                continue
+            clauses = re.split(r"[、,;；]", sentence) if len(kinds) > 1 else [sentence]
+            for clause in clauses:
+                scope = event_subject_kinds(clause)
+                if not scope or (scope != subjects and not scope.isdisjoint(subjects)):
+                    continue
+                evidence = own if scope == subjects else other
+                for field, value, quote in _text_schedule(
+                    clause, _SCHEDULE_FIELDS["event"], published, not _RETROSPECTIVE.search(title)
+                ):
+                    field = field.replace("campaign_", "event_", 1)
+                    if value and field in _SCHEDULE_FIELDS["event"] and (
+                        scope == subjects or _named_event_binds_date(clause, scope, quote)
+                    ):
+                        evidence.setdefault(field, set()).add(value)
+    # If both events share a date, that date is valid for the primary event.
+    return {
+        field: unique for field, dates in other.items()
+        if (unique := {v for v in dates if not any(
+            _consistent(v, p) or _consistent(p, v) for p in own.get(field, ())
+        )})
+    }
+
+
+def is_secondary_event_date(secondary: dict[str, set[str]], field: str, value: str | None) -> bool:
+    if not value:
+        return False
+    return any(
+        date_value == value or (
+            min(len(date_value), len(value)) == 10 and date_value[:10] == value[:10]
+        )
+        for date_value in secondary.get(field, ())
+    )
+
+
 def _resolve_schedule(candidate: dict, type_code: str) -> tuple[dict[str, str], dict[str, str], set[str], bool]:
     fields = _SCHEDULE_FIELDS.get(type_code, ())
     if not fields:
@@ -596,6 +815,9 @@ def _resolve_schedule(candidate: dict, type_code: str) -> tuple[dict[str, str], 
     stored_schedule = candidate.get("source_schedule")
     if isinstance(stored_schedule, dict):
         details_list.append(stored_schedule)
+    product_schedule = candidate.get("product_schedule")
+    if type_code == "goods" and isinstance(product_schedule, dict):
+        details_list.append(product_schedule)
     for fact in candidate.get("facts") or ():
         if not isinstance(fact, dict):
             continue
@@ -627,11 +849,26 @@ def _resolve_schedule(candidate: dict, type_code: str) -> tuple[dict[str, str], 
                 if canonical:
                     quote = details.get("source_quote") or (details.get("event_date_evidence") if field.startswith("event_") else None)
                     values.setdefault(field, {})[canonical] = str(quote or f"{alias}={canonical}")
+    listing = candidate.get("official_goods_listing")
+    if type_code == "goods" and isinstance(listing, dict) and isinstance(listing.get("title"), str):
+        for field, value, quote in _text_schedule(
+            listing["title"], fields, candidate_publication_date(listing), True
+        ):
+            if field in {"reservation_start", "reservation_end"} and value:
+                values.setdefault(field, {})[value] = quote
+    film_release_news = type_code == "news" and infer_publication_year and bool(_FILM_RELEASE_NEWS.search(headline))
     extracted = [
         reading
         for text in dict.fromkeys(t for t in texts if isinstance(t, str) and t.strip())
-        for reading in _text_schedule(text, fields, published, infer_publication_year)
+        for reading in _text_schedule(text, fields, published, infer_publication_year, film_release_news=film_release_news)
     ]
+    secondary = secondary_event_schedule(candidate) if type_code == "event" else {}
+    if secondary:
+        # A side exhibition's campaign cannot displace the main event's own dates.
+        extracted = [
+            (field, value, quote) for field, value, quote in extracted
+            if not is_secondary_event_date(secondary, field.replace("campaign_", "event_", 1), value)
+        ]
     # When the article identifies the overall campaign, its sub-offers cannot
     # complete an open end or add their own start time to the parent period.
     campaign_fields = any(field.startswith("campaign_") for field, _, _ in extracted)
@@ -650,6 +887,10 @@ def _resolve_schedule(candidate: dict, type_code: str) -> tuple[dict[str, str], 
         values.setdefault(field, {})[canonical] = quote
     schedule, quotes, conflicts = {}, {}, set()
     for field, readings in values.items():
+        if field in secondary:
+            readings = {v: q for v, q in readings.items() if not is_secondary_event_date(secondary, field, v)}
+            if not readings:
+                continue
         precise = max(readings, key=len)
         if all(_consistent(reading, precise) for reading in readings):
             schedule[field] = precise
@@ -672,10 +913,10 @@ def extract_source_schedule(candidate: dict, type_code: str) -> dict[str, str]:
 
 
 def event_period_from_text(
-    text: str, *, published_at: str | None = None
+    text: str, *, published_at: str | None = None, title: str = ""
 ) -> tuple[str | None, str | None, str | None]:
     """Return the event days expected by the legacy page collector and a supporting excerpt."""
-    dates, quotes, _, _ = _resolve_schedule({"text": text, "published_at": published_at}, "event")
+    dates, quotes, _, _ = _resolve_schedule({"text": text, "title": title, "published_at": published_at}, "event")
     start = dates.get("event_start")
     end = dates.get("event_end")
     return start[:10] if start else None, end[:10] if end else None, quotes.get("event_end") or quotes.get("event_start")

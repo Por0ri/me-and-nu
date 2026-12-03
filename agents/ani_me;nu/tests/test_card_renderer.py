@@ -397,6 +397,33 @@ def test_png_is_independent_of_copy_because_frontend_owns_all_text() -> None:
     assert first == second
 
 
+def test_episode_cover_skips_a_pixel_duplicate_and_tries_the_next_still() -> None:
+    package = ContentPackage.model_validate_json(SAMPLE.read_text(encoding="utf-8"))
+    package.content_type = "news"
+    package.topic = package.sources[0].title = "제9화 선행 컷 공개"
+    base_image = package.images[0]
+    package.images = []
+    for asset_id, color in (("first", "red"), ("poster", "teal"),
+                            ("other-upload", "red"), ("second", "blue")):
+        data = io.BytesIO()
+        Image.new("RGB", (1280, 720), color).save(data, "PNG")
+        package.images.append(ImageAsset.model_validate({
+            **base_image.model_dump(), "id": asset_id, "url": f"https://example.com/{asset_id}.png",
+            "width": 1280, "height": 720, "content_bytes": data.getvalue(), "fingerprint": asset_id,
+            "source_caption": "제9화 선행 컷" if asset_id != "poster" else "공식 포스터",
+        }))
+    package.cards = build_cards([
+        CopyCard(page=1, role="cover", title_lines=["9화 공개"], image_id="first"),
+        CopyCard(page=2, role="ending", title_lines=["작품 소개"], image_id="poster"),
+    ], package.images, package=package)
+
+    rendered = render_package_cards(package, get_image_bytes=lambda _key: None)
+    assert set(rendered) == {1, 2}
+    assert package.cards[0].layout.template == "news_episode_pair"
+    assert package.cards[0].layout.supplemental_image_ids == ["second"]
+    assert package.cards[1].image_id == "poster"
+
+
 def test_cover_html_copy_area_is_bottom_and_darkens_gradually() -> None:
     package = _package_with_renderable_card()
     layout = package.cards[0].layout

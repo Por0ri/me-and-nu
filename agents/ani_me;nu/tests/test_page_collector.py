@@ -47,6 +47,26 @@ def test_recal_detail_prefers_body_art_over_shared_og_image() -> None:
     assert "https://recal.kr/images/shared-placeholder.webp" not in urls
 
 
+def test_tamashii_item_prefers_own_full_gallery_to_og_and_recommendations():
+    root = "https://tamashiiweb.com"
+    html = """<meta property="og:image" content="/storage/images/products/thumbnail/og.webp">
+    <main><div class="productMainSummary"><div class="productMainImg">
+      <a data-fancybox="images" href="/storage/images/products/main/cover.webp" data-caption="cover"></a>
+      <a data-fancybox="images" href="/storage/images/products/sub/pose.webp" data-caption="pose"></a>
+      <a data-fancybox="images" href="/storage/images/products/sub/pose.webp"></a>
+      <a data-fancybox="images" href="/assets/img/noimg/1920_1080.png"></a>
+      <a data-fancybox="images" href="https://other.example/storage/images/products/main/other.webp"></a>
+    </div></div><aside><img src="/storage/images/products/thumbnail/other.webp"></aside></main>"""
+    soup = BeautifulSoup(html, "html.parser")
+    urls, captions = _image_candidates(soup, root + "/item/16148/")
+    assert urls == [root + "/storage/images/products/main/cover.webp", root + "/storage/images/products/sub/pose.webp"]
+    assert [captions[url] for url in urls] == ["cover", "pose"]
+    soup.select_one(".productMainSummary").decompose()
+    assert _image_candidates(soup, root + "/item/16148/")[0] == [root + "/storage/images/products/thumbnail/og.webp"]
+    soup.select_one("meta")["content"] = "/assets/img/noimg/1920_1080.png"
+    assert _image_candidates(soup, root + "/item/16148/")[0] == []
+
+
 def test_recal_event_text_keeps_schedule_and_venue_but_skips_related_events() -> None:
     html = '''<html><body><main>
       <section><h1>진격의 거인 팝업스토어</h1></section>
@@ -145,6 +165,31 @@ def test_jsonld_collects_only_about_and_mentions_work_references() -> None:
         ("mention", "Frieren"),
     ]
     assert str(references[0].url) == "https://example.com/naruto"
+
+
+def test_animeanime_goods_work_requires_tag_lead_and_verified_product_agreement() -> None:
+    article = "https://animeanime.jp/article/2026/11/08/104583.html"
+    product = "https://mayla.jp/SHOP/aca0409.html"
+    html = f"""<main class="thm-main"><article class="arti-body">
+      <p>アニメ『葬送のフリーレン』より、イヤオブジェが登場。</p><p>別作品『他の物語』もある。</p></article>
+      <section class="main-relation-link"><ul class="relation-link-list">
+      <li><a href="{product}">葬送のフリーレン アイコニック イヤオブジェ</a></li></ul></section>
+      <section class="main-feature"><div class="feature-group">
+      <h3 class="feature-title"><a href="/special/2067/recent/葬送のフリーレン">葬送のフリーレン</a></h3>
+      <h3 class="feature-title"><a href="/special/123/recent/他の物語">他の物語</a></h3>
+      </div></section></main>"""
+
+    def references(markup, product_url=product):
+        return _structured_work_references(
+            BeautifulSoup(markup, "html.parser"), article_url=article, verified_product_url=product_url,
+        )
+
+    assert [(item.relation, item.name) for item in references(html)] == [("about", "葬送のフリーレン")]
+    assert not references(html, "")
+    assert not references(html.replace("葬送のフリーレン アイコニック", "他の物語 アイコニック"))
+    assert not references(html.replace("『葬送のフリーレン』より", "『葬送のフリーレン』と『他の物語』より"))
+    assert not references(html.replace("より、", "よりも人気の別作品"))
+    assert not references(html.replace('class="main-feature"', 'class="recommendations"'))
 
 
 def test_one_piece_story_index_keeps_arc_episode_ranges() -> None:
