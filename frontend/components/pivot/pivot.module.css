@@ -25,6 +25,13 @@
 /* 아이폰 사파리는 화면 끝을 넘겨 끌 때 (튕김 · 키보드를 연 채 끌기) 드러나는 바깥을 html 보다 body 바탕색으로 칠한다.
    body 가 globals.css 의 옛 남색이라 화면이 떨어져 나간 것처럼 보여서, body 도 같은 색으로 (2026-11-26) */
 :global(body):has(.root) { background: #fff9fd; }
+/* 하단바가 있는 화면: 아이폰은 맨 아래 홈 표시줄 칸 (화면 밖) 도 이 바탕색으로 칠해서, 하단바 밑에 분홍빛 띠가 남았다.
+   2026-12 '추가 수정사항': 그 칸도 하단바 색 (#f8f8f6). 화면 안은 .root 가 제 바탕을 칠해서 그대로다.
+   폭 430px 이하 (휴대폰) 만: 데스크톱은 html 바탕이 오른쪽 스크롤바 자리에 보여서 건드리지 않는다.
+   보이는 하단바만 센다: 상세처럼 하단바 없는 화면을 여는 동안에도 홈은 숨긴 채 (hidden) 남아 있어서다. */
+@media (max-width: 430px) {
+  :global(html):has(.root [data-bottom-bar]:not([hidden] *)), :global(body):has(.root [data-bottom-bar]:not([hidden] *)) { background: #f8f8f6; }
+}
 .root button, .root input { font: inherit; }
 .root button, .root a, .root input { -webkit-tap-highlight-color: transparent; }
 .root button { cursor: pointer; }

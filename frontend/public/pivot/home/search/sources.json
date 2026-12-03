@@ -1,21 +1,25 @@
 {
-  "note": "결과 없음 화면 캐릭터 (2026-11-03): 헤더와 같은 mascot.png 에서 위쪽 빈 칸을 잘라 내고 LANCZOS 로 CSS 115x69 의 1x · 2x · 3x 로 줄임. UI 디자인 크기 = 카드 너비의 약 37%, 세로는 헤더 캐릭터(Figma 배치)처럼 원본 비율보다 1.111배",
-  "derivedFrom": {
-    "path": "/pivot/home/chrome/mascot.png",
-    "sha256": "ce71b1804e9afc4a2f24be9905aaf4e7716bf5f15297169a1f1359b4e759c807"
+  "note": "결과 없음 화면 캐릭터 (2026-12-02 피그마): 홈 2019:15786 · 토론방 2809:11676 의 126x67 그림(image 28, 두 화면 같은 그림)을 피그마에서 3배로 내보낸 원본, 1x · 2x 는 LANCZOS 로 줄임 (홈 · 토론방 검색 공용)",
+  "figma": {
+    "fileKey": "iLGLjporSKRHdHBdhsKEvV",
+    "page": "범수님",
+    "nodeIds": [
+      "2038:5518",
+      "2809:11907"
+    ]
   },
   "assets": [
     {
       "path": "/pivot/home/search/empty-mascot@1x.png",
-      "sha256": "7995a3f3f70c7f0aa4d279ed7e1484742df540eabe25cc2889b9eeb63ca036bd"
+      "sha256": "26bfaa2f3c9ba45db8cc599fb237a2bde3cddbe5214543c95ffd6f04aa23af8d"
     },
     {
       "path": "/pivot/home/search/empty-mascot@2x.png",
-      "sha256": "cd830c8734ce87fa96c3ec581ac71ea16b95a2b7610fba84b57c524d01b9a5bb"
+      "sha256": "2ceb66753f11ce0bd5c084c188af7e3d088987a9bf3d816d828e1db2e6ec5b46"
     },
     {
       "path": "/pivot/home/search/empty-mascot@3x.png",
-      "sha256": "99cca12f387ebda26a74017f81583013da76616f07e72f85798de4a42d2d4cbe"
+      "sha256": "f4c989dfccb9e3b0e07503f07fbad1e5933ffa071e8868d2807950818dd0ef00"
     }
   ]
 }

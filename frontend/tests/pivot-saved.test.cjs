@@ -148,8 +148,10 @@ test('Bookmark affordances are enabled only by a Demo source and explicit Demo c
   function home(demo, controls) { return renderToStaticMarkup(React.createElement(PivotHomeScreen, { state, demo, bookmarks: controls, query: '', onQueryChange() {}, onRetry() {} })); }
   assert.equal((home(true, bookmarks).match(/data-demo-bookmark=/g) || []).length, 3);
   assert.equal((home(true, bookmarks).match(/aria-pressed="true"/g) || []).length, 3);
-  assert.doesNotMatch(home(false, bookmarks), /data-demo-bookmark=|aria-pressed=/);
-  assert.doesNotMatch(home(true), /data-demo-bookmark=|aria-pressed=/);
+  // 2026-12 '추가 수정사항': a pressed 저장 keeps the grey circle with the filled icon instead of turning purple.
+  assert.equal((home(true, bookmarks).match(/src="\/pivot\/home\/chrome\/save-on\.svg"/g) || []).length, 3);
+  assert.doesNotMatch(home(false, bookmarks), /data-demo-bookmark=|aria-pressed=|save-on\.svg/);
+  assert.doesNotMatch(home(true), /data-demo-bookmark=|aria-pressed=|save-on\.svg/);
 });
 test('Saved return snapshots are scoped to pathname and source and reject unsafe scroll values', () => {
   const snapshot = { path: '/pivot/demo', kind: 'demo', scrollY: 120, focusContentId: 'demo-content-reading' };
