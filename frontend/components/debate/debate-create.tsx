@@ -172,7 +172,7 @@ export function DebateCreate() {
   const closeGuide = useCallback(() => setGuideOpen(false), []);
 
   return <DebateScreen label="토론 주제 올리기">
-    <DebateHomeHeader title="토론 주제 올리기" onGuide={() => setGuideOpen(true)} back={() => router.push("/pivot/debate/activity?tab=mine")} />
+    <DebateHomeHeader title="주제 올리기" onGuide={() => setGuideOpen(true)} back={() => router.push("/pivot/debate/activity?tab=mine")} />
     <form className={styles.createForm} onSubmit={onSubmit} noValidate>
       <div className={styles.field}>
         <label className={styles.label} htmlFor={`${ids}-work`}>애니메이션 이름 <span className={styles.required} aria-hidden="true">*</span></label>
@@ -233,8 +233,8 @@ export function DebateCreate() {
               <input id={`${ids}-side-${row.key}`} value={row.text} maxLength={DEBATE_RULES.sideLabelMax} onChange={(event) => setSide(row.key, event.target.value)}
                 placeholder={`후보 (최대 ${DEBATE_RULES.sideLabelMax}자)`} aria-required={!added} />
               {added
-                ? <button type="button" aria-label={`선택지 ${index + 1} 빼기`} onClick={() => removeSide(row.key)}><CloseIcon size={18} /></button>
-                : row.text ? <button type="button" aria-label={`선택지 ${index + 1} 지우기`} onClick={() => setSide(row.key, "")}><CloseIcon size={18} /></button> : null}
+                ? <button type="button" aria-label={`선택지 ${index + 1} 빼기`} onClick={() => removeSide(row.key)}><CloseIcon size={16} /></button>
+                : row.text ? <button type="button" aria-label={`선택지 ${index + 1} 지우기`} onClick={() => setSide(row.key, "")}><CloseIcon size={16} /></button> : null}
             </div>
           </div>;
         })}

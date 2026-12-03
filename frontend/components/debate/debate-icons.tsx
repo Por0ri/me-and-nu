@@ -29,15 +29,19 @@ export const BookmarkIcon = (props: IconProps) => <Icon {...props}><path d="M6.5
 export const UserIcon = (props: IconProps) => <Icon {...props}><circle cx="12" cy="8.5" r="3.5" /><path d="M5 20c.8-3.6 3.6-5.6 7-5.6s6.2 2 7 5.6" /></Icon>;
 export const CheckIcon = (props: IconProps) => <Icon {...props}><path d="m5 12.5 4.5 4.5L19 7.5" /></Icon>;
 export const PlusIcon = (props: IconProps) => <Icon {...props}><path d="M12 5v14M5 12h14" /></Icon>;
-export const CloseIcon = (props: IconProps) => <Icon {...props}><path d="m6 6 12 12M18 6 6 18" /></Icon>;
+/** 닫기 X (2026-12 피그마 'close' 16 · 20 · 24 모두 같은 꽉 찬 모양) */
+export const CloseIcon = (props: IconProps) => <Icon {...props} fill="currentColor" stroke="none"><path d="M6.4 19 5 17.6l5.6-5.6L5 6.4 6.4 5l5.6 5.6L17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6Z" /></Icon>;
 export const TrophyIcon = (props: IconProps) => <Icon {...props}><path d="M8 4.5h8v5a4 4 0 0 1-8 0zM8 6.5H4.5c0 3 1.5 4.5 3.8 4.6M16 6.5h3.5c0 3-1.5 4.5-3.8 4.6M12 13.5v4M8.5 20h7" /></Icon>;
 export const ListIcon = (props: IconProps) => <Icon {...props}><path d="m4 6.5 1.5 1.5L8 5.5M11 7h9M4 12.5 5.5 14 8 11.5M11 13h9M11 19h9M4.5 19h2" /></Icon>;
 export const SparkleIcon = (props: IconProps) => <Icon {...props}><path d="M12 3.5c.6 4.4 2.1 5.9 6.5 6.5-4.4.6-5.9 2.1-6.5 6.5-.6-4.4-2.1-5.9-6.5-6.5 4.4-.6 5.9-2.1 6.5-6.5zM18.5 15.5c.3 1.9.9 2.5 2.8 2.8-1.9.3-2.5.9-2.8 2.8-.3-1.9-.9-2.5-2.8-2.8 1.9-.3 2.5-.9 2.8-2.8z" /></Icon>;
 export const ChatPlusIcon = (props: IconProps) => <Icon {...props}><path d="M19 12.5c0 3.6-3.1 6.5-7 6.5-1 0-2-.2-2.9-.5L5 20l1.2-3.2C5.4 15.7 5 14.2 5 12.5 5 8.9 8.1 6 12 6s7 2.9 7 6.5z" /><path d="M12 9.8v5.4M9.3 12.5h5.4M17.5 3.5l1-1.5M20 6l1.5-1M19.5 3.8l1.3-.6" /></Icon>;
+/** 내가 고른 쪽 표시 (2026-12 피그마 'check_small' 12px 원본 그대로): 보라 테두리(#9c79e6 · 0.75) 동그라미 안 진보라(#7043b4) 작은 체크. 색이 정해진 아이콘이다. */
+export const CheckSmallIcon = () => <svg width={12} height={12} viewBox="0 0 12 12" fill="none" aria-hidden="true" focusable="false">
+  <rect x="0.375" y="0.375" width="11.25" height="11.25" rx="5.625" stroke="#9c79e6" strokeWidth={0.75} />
+  <path d="M5 8.19951L3 6.19951L3.7 5.49951L5 6.79951L8.3 3.49951L9 4.19951L5 8.19951Z" fill="#7043b4" />
+</svg>;
 /** 보라 동그라미 안 흰 체크 (완료 알림). 색이 정해진 아이콘이다.
  *  체크는 2026-11-25 시안을 재서 맞춘 크기 · 두께 (동그라미 지름 약 20px 에서 체크 폭 약 11px). */
 export const CheckCircleIcon = ({ size = 22 }: { size?: number }) => <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" focusable="false">
   <circle cx="12" cy="12" r="11" fill="#7043b4" /><path d="m5.5 12.2 4 4 8.5-8.5" fill="none" stroke="#fff" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" />
 </svg>;
-/** 동그라미 안 체크 (채팅방 진영 고르기 버튼, 2026-11-23 시안) */
-export const CircleCheckIcon = (props: IconProps) => <Icon {...props}><circle cx="12" cy="12" r="9" /><path d="m8.3 12.2 2.5 2.5 4.9-5" /></Icon>;
