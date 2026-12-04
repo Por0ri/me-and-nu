@@ -201,8 +201,9 @@
     {
       "file": "consent-imgStateOff.svg",
       "screen": "consent",
-      "nodeId": "100:2503",
-      "variable": "imgStateOff"
+      "nodeId": "1727:6695",
+      "variable": "imgStateOff",
+      "sha256": "CF0E1EAA78DAF66E6B1AEE2589A2D58E57B66D4C0E8FFB06EE14BFC86EB0DCB6"
     },
     {
       "file": "consent-img.svg",
@@ -259,8 +260,9 @@
     {
       "file": "accepted-imgStateOn.svg",
       "screen": "accepted",
-      "nodeId": "165:2619",
-      "variable": "imgStateOn"
+      "nodeId": "1727:6820",
+      "variable": "imgStateOn",
+      "sha256": "E08754C460DEB381AFCBC39F5C60CA55987B6B103DF45ACB745D4DA74D8ECAD5"
     },
     {
       "file": "accepted-img.svg",

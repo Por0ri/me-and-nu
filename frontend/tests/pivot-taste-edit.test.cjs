@@ -236,7 +236,7 @@ test('Taste edit questions use the signup words with the folded hint under them;
   const hint=edit.indexOf('최근 내가 많이 본 콘텐츠 유형 알아보기');
   assert.ok(hint>edit.indexOf('1개만 선택해도 되고'));
   assert.match(edit,/class="questionBody compactTop"/);
-  // The taste edit mock's sizes (search box, chips, hint box, button) apply to the edit only, not to signup.
+  // The taste edit mock's sizes (hint box, button) apply to the edit only, not to signup (검색칸 · 작품 칩은 최종 시안에서 가입과 같다).
   assert.match(edit,/class="[^"]*frame tasteEdit"/);
   assert.doesNotMatch(edit,/이전 열람 성향|더 보고싶나요|하나만/);
   // Without enough hints there is no hint line.

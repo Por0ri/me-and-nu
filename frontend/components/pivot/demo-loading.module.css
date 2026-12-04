@@ -1,7 +1,7 @@
-/* Figma section 165:3390, character set 879:3903. */
+/* Figma section 165:3390, character set 879:3903. 위치 = 최종 시안 1727:6968 y − 상태 표시줄 45. */
 .screen { position: relative; }
-.background { position: absolute; top: 234px; left: calc(50% - 187.5px); width: 375px; height: 375px; max-width: none; transform: rotate(180deg); pointer-events: none; }
-.intro { position: relative; margin: 156px 18px 0; text-align: center; }
+.background { position: absolute; top: 189px; left: calc(50% - 187.5px); width: 375px; height: 375px; max-width: none; transform: rotate(180deg); pointer-events: none; }
+.intro { position: relative; margin: 111px 18px 0; text-align: center; }
 .intro h1 { margin: 0; color: #3f3f46; font-size: 24px; font-weight: 700; line-height: 34px; word-break: keep-all; }
 .intro p { margin: 5px 0 0; color: #71717a; font-size: 14px; line-height: 20px; word-break: keep-all; }
 .figure { position: relative; display: flex; flex-direction: column; align-items: center; gap: 43.2px; width: 227.7px; margin: 52px auto 0; }

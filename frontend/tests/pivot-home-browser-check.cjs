@@ -12,7 +12,7 @@ async function enterDemo(page, consumptionType = 'world') {
   await page.goto(base + '/pivot/demo');
   await page.getByRole('button', { name: '로그인 없이 시연 계속하기' }).click();
   await page.getByRole('checkbox', { name: '모두 동의합니다' }).check();
-  await page.getByRole('button', { name: '시작하기', exact: true }).click();
+  await page.getByRole('button', { name: '동의하기', exact: true }).click();
   await page.getByRole('checkbox', { name: '애니메이션', exact: true }).focus();
   await page.keyboard.press('Space');
   await page.getByRole('button', { name: '애니메이션 선택하고 시작하기' }).click();

@@ -98,12 +98,15 @@ test('Work chips sit in one sideways-scrolling row even with long names, on card
   }
   const form = fs.readFileSync(path.join(__dirname, '..', 'components/debate/debate-create.tsx'), 'utf8');
   assert.match(form, /<ul className=\{`\$\{styles\.pickedWorks\} \$\{styles\.swipe\}`\} aria-label="고른 작품" \{\.\.\.pickedSwipe\}>/);
-  // 고른 작품 칩은 온보딩 작품 칩과 같은 모양 (2026-11-25 시안): 칩 · X 버튼 규칙이 글자 하나까지 같고, X 그림도 같다
+  // 고른 작품 칩은 온보딩 작품 칩과 같은 모양 (2026-12 최종 시안 choice_chip, 3040:23724 · 1748:9019): 칩 · X 버튼 · 누르는 칸 규칙이
+  // 글자 하나까지 같고, 12px 채운 X 그림도 같다
   const onboarding = fs.readFileSync(path.join(__dirname, '..', 'components/pivot/onboarding.module.css'), 'utf8');
   const onboardingRule = (selector) => onboarding.match(new RegExp(`(?:^|\\n)${selector.replace(/[.]/g, '\\.')} \\{([^}]*)\\}`))[1];
   assert.equal(rule('.pickedWorks li'), onboardingRule('.selectedWorks li'));
   assert.equal(rule('.screen .pickedWorks button'), onboardingRule('.selectedWorks button'));
-  const cross = '<svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true"><path d="m2.5 2.5 7 7m0-7-7 7" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>';
+  assert.equal(rule('.screen .pickedWorks button::after'), onboardingRule('.selectedWorks button::after'));
+  for (const part of [/height: 26px/, /padding: 0 4px/, /font-size: 14px/, /line-height: 20px/, /color: #252522/]) assert.match(rule('.pickedWorks li'), part);
+  const cross = '<svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M7.48492 6.0003L10.4548 8.97015L8.96985 10.4551L6 7.48523L3.03015 10.4551L1.54523 8.97015L4.51508 6.0003L1.54523 3.03046L3.03015 1.54553L6 4.51538L8.96985 1.54553L10.4548 3.03046L7.48492 6.0003Z" fill="currentColor" /></svg>';
   assert.ok(form.includes(cross), 'topic form X');
   assert.ok(fs.readFileSync(path.join(__dirname, '..', 'components/pivot/onboarding-catalog-screens.tsx'), 'utf8').includes(cross), 'onboarding X');
 });

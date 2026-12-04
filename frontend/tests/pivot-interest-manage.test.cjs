@@ -120,6 +120,8 @@ test('Management shows selected or unsubscribed from data, with no subscription 
     assert.match(html, /aria-label="뒤로가기"/);
     assert.match(html, /추가 예정/);
     assert.doesNotMatch(html, /type="checkbox"|애니메이션 선택하고 시작하기/);
+    // 관리 화면 도움말 전구는 옛 그림 그대로 (새 전구 1727:7006 은 온보딩만)
+    assert.match(html, /src="\/pivot\/bc-interest-img\.png"/); assert.doesNotMatch(html, /bc-interest-bulb/);
     if (selected) {
       assert.match(html, /class="interestCard selected fixedCard"/);
       assert.match(html, /선택중/); assert.match(html, /이미 애니메이션을 탐색중입니다/);
@@ -139,6 +141,8 @@ test('Onboarding retains its interactive selection, artwork and start button in 
     assert.match(html, /애니메이션 선택하고 시작하기/);
     assert.match(html, selected ? /선택 완료/ : /선택 가능/);
     assert.doesNotMatch(html, /선택중|미가입|aria-label="뒤로가기"/);
+    // 도움말 전구는 2026-12 최종 시안 1727:7006 그림 (선택 전후 같음)
+    assert.match(html, /src="\/pivot\/bc-interest-bulb\.png"/); assert.doesNotMatch(html, /bc-interest-img\.png/);
   }
 });
 

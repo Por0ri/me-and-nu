@@ -92,6 +92,15 @@
       "sha256": "F7F8996886447E50098263662F2D88E314D17970698A009BD0EFC3B07EE6E560"
     },
     {
+      "screen": "interest",
+      "nodeId": "1727:7006",
+      "variable": "bulb",
+      "file": "bc-interest-bulb.png",
+      "sha256": "485382DBE0BC12E1BBD29C18C2DD0AA0950D691551D347AF33F34F1528BD4079",
+      "bytes": 7443,
+      "note": "2026-12 최종 시안 1727:7001 · 1727:7026 도움말 전구 (피그마 3배 PNG 96x96, 32x32 로 보임). 온보딩만 쓰고 관심 분야 관리는 옛 전구 img1 · img2 그대로"
+    },
+    {
       "screen": "interest-on",
       "nodeId": "987:2374",
       "variable": "imgOutline",
@@ -170,6 +179,15 @@
       "variable": "img1",
       "file": "bc-interest-img2.svg",
       "sha256": "F7F8996886447E50098263662F2D88E314D17970698A009BD0EFC3B07EE6E560"
+    },
+    {
+      "screen": "interest-on",
+      "nodeId": "1727:7006",
+      "variable": "bulb",
+      "file": "bc-interest-bulb.png",
+      "sha256": "485382DBE0BC12E1BBD29C18C2DD0AA0950D691551D347AF33F34F1528BD4079",
+      "bytes": 7443,
+      "note": "2026-12 최종 시안 1727:7001 · 1727:7026 도움말 전구 (피그마 3배 PNG 96x96, 32x32 로 보임). 온보딩만 쓰고 관심 분야 관리는 옛 전구 img1 · img2 그대로"
     },
     {
       "screen": "interest-on",

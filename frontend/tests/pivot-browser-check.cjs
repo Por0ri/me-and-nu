@@ -83,7 +83,7 @@ async function quickResult(page) {
  await page.getByRole('button',{name:'로그인 없이 시연 계속하기'}).click();
  assert.equal(await page.getByRole('checkbox',{name:'모두 동의합니다'}).isChecked(),false);
  await page.getByRole('checkbox',{name:'모두 동의합니다'}).check();
- await page.getByRole('button',{name:'시작하기',exact:true}).click();
+ await page.getByRole('button',{name:'동의하기',exact:true}).click();
  const interest=page.getByRole('checkbox',{name:'애니메이션',exact:true});
  assert.equal(await interest.isChecked(),false); await interest.focus(); await page.keyboard.press('Space');
  await page.getByRole('button',{name:'애니메이션 선택하고 시작하기'}).click();
@@ -481,10 +481,10 @@ async function questionFlow(page, stem, enterHome = false, releaseFirstImage) {
    assert.match(await page.locator('#login-feedback').innerText(),/실제 로그인은 진행되지 않/);
    await page.getByRole('button',{name:'로그인 없이 시연 계속하기'}).click();
    await headingFocused(page);
-   assert.equal(await page.getByRole('button',{name:'시작하기',exact:true}).isDisabled(),true);
+   assert.equal(await page.getByRole('button',{name:'동의하기',exact:true}).isDisabled(),true);
    await page.getByRole('checkbox',{name:'서비스 설명 및 이용약관',exact:true}).check();
    assert.equal(await page.getByRole('checkbox',{name:'모두 동의합니다'}).evaluate(e=>e.indeterminate),true);
-   assert.equal(await page.getByRole('button',{name:'시작하기',exact:true}).isDisabled(),true);
+   assert.equal(await page.getByRole('button',{name:'동의하기',exact:true}).isDisabled(),true);
    await page.getByRole('button',{name:'서비스 설명 및 이용약관 내용 보기'}).click();
    await page.getByRole('dialog').waitFor();
    assert.match(await page.getByRole('dialog').innerText(),/이용약관 및 운영정책[\s\S]*이용약관 전문[\s\S]*버전 v1\.2[\s\S]*운영정책 전문/);
@@ -493,7 +493,7 @@ async function questionFlow(page, stem, enterHome = false, releaseFirstImage) {
    assert.equal(await page.getByRole('dialog').count(),0);
    await page.getByRole('checkbox',{name:'개인정보 수집 및 이용동의',exact:true}).check();
    await snapshot(page,prefix+'-demo-consent');
-   await page.getByRole('button',{name:'시작하기',exact:true}).evaluate(b=>{b.click();b.click();});
+   await page.getByRole('button',{name:'동의하기',exact:true}).evaluate(b=>{b.click();b.click();});
    const homeTitles=await questionFlow(page,prefix+'-demo',true,releaseImage);
    assert.deepEqual(requests,[],'Demo must make zero API requests');
    await page.evaluate(()=>window.dispatchEvent(new Event('api:unauthorized')));
@@ -506,7 +506,7 @@ async function questionFlow(page, stem, enterHome = false, releaseFirstImage) {
    assert.equal(await page.evaluate(()=>getComputedStyle(document.activeElement).outlineWidth),'3px');
    await page.getByRole('button',{name:'로그인 없이 시연 계속하기'}).click();
    assert.equal(await page.getByRole('checkbox',{name:'모두 동의합니다'}).isChecked(),false);
-   assert.equal(await page.getByRole('button',{name:'시작하기',exact:true}).isDisabled(),true);
+   assert.equal(await page.getByRole('button',{name:'동의하기',exact:true}).isDisabled(),true);
    // Already at consent after the first restart; return to login before the shared helper.
    await page.goto(base+'/pivot/demo');
    await quickResult(page); await pauseClock(page);
@@ -574,8 +574,8 @@ async function questionFlow(page, stem, enterHome = false, releaseFirstImage) {
    await page.getByRole('checkbox',{name:'서비스 설명 및 이용약관',exact:true}).check();
    await page.getByRole('checkbox',{name:'개인정보 수집 및 이용동의',exact:true}).check();
    assert.equal(await page.getByRole('checkbox',{name:'마케팅 수신 동의',exact:true}).isChecked(),false);
-   assert.equal(await page.getByRole('button',{name:'시작하기',exact:true}).isEnabled(),true);
-   await page.getByRole('button',{name:'시작하기',exact:true}).evaluate(b=>{b.click();b.click();});
+   assert.equal(await page.getByRole('button',{name:'동의하기',exact:true}).isEnabled(),true);
+   await page.getByRole('button',{name:'동의하기',exact:true}).evaluate(b=>{b.click();b.click();});
    await page.waitForURL('**/pivot/onboarding');
    await page.getByRole('textbox',{name:'닉네임',exact:true}).fill('브라우저검증회원');
    assert.equal(await page.locator('input[type=date]').count(),0,'Birth-date collection remains deferred');

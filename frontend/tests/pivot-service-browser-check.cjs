@@ -183,7 +183,7 @@ async function checkOnboardingEntry(browser) {
   try {
     await page.goto(`${base}/pivot/consent`);
     await page.getByRole('checkbox', { name: '모두 동의합니다', exact: true }).check();
-    await page.getByRole('button', { name: '시작하기', exact: true }).click();
+    await page.getByRole('button', { name: '동의하기', exact: true }).click();
     await page.getByRole('textbox', { name: '닉네임', exact: true }).fill('브라우저검증회원');
     await page.getByRole('button', { name: '시작하기', exact: true }).click();
     await page.getByRole('checkbox', { name: '애니메이션', exact: true }).focus();
