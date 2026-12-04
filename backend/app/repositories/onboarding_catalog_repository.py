@@ -1,11 +1,41 @@
 """Read the curated onboarding catalogue; these operations never persist choices."""
 
-from sqlalchemy import Boolean, exists, func, or_, select
+from sqlalchemy import Boolean, String, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.sql.functions import GenericFunction
 
 from app.models import Entity, EntityTag, PreferenceTag
+
+
+# Search ignores these on both sides, like spaces: titles are written with marks people
+# leave out when typing ("fate zero" → "Fate/Zero", "steins gate" → "Steins;Gate").
+IGNORED_MARKS = " 　/／;；:：.,!！?？~～'\"()（）[]「」【】〈〉&+-－–—…・·☆★×♪△’‘“”"
+
+
+def search_key(text: str) -> str:
+    """A title or query as search compares it: no spaces or ignored marks, lower case."""
+    return "".join(char for char in text if char not in IGNORED_MARKS and not char.isspace()).lower()
+
+
+class _WithoutMarks(GenericFunction):
+    type = String()
+    inherit_cache = True
+
+
+@compiles(_WithoutMarks)
+def _postgres_without_marks(element, compiler, **kwargs):
+    (column,) = list(element.clauses)
+    # translate() drops every listed character in one pass.
+    return compiler.process(func.translate(column, IGNORED_MARKS, ""), **kwargs)
+
+
+@compiles(_WithoutMarks, "sqlite")
+def _sqlite_without_marks(element, compiler, **kwargs):
+    (column,) = list(element.clauses)
+    for mark in IGNORED_MARKS:
+        column = func.replace(column, mark, "")
+    return compiler.process(column, **kwargs)
 
 
 class _AliasMatches(GenericFunction):
@@ -39,14 +69,14 @@ def _literal_pattern(query: str) -> str:
 
 
 def _compact(column):
-    # Spaces are ignored on both sides, so "장송의프리렌" finds "장송의 프리렌".
-    return func.replace(column, " ", "")
+    # Spaces and marks are ignored on both sides, so "장송의프리렌" finds "장송의 프리렌".
+    return _WithoutMarks(column)
 
 
 async def search_works(
     db: AsyncSession, topic_id: int, *, query: str, after_id: int | None, limit: int,
 ) -> list[Entity]:
-    compact = "".join(query.split())
+    compact = search_key(query)
     if not compact:
         return []
     pattern = _literal_pattern(compact)
