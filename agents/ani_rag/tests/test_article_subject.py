@@ -1,3 +1,4 @@
+import sqlite3
 from types import SimpleNamespace
 from unittest import IsolatedAsyncioTestCase, TestCase
 from unittest.mock import AsyncMock
@@ -11,8 +12,9 @@ from ani_rag.web_discovery import (
     WebCandidateAssessmentWorker, WebCandidateHit, _candidate_assessment_body, _candidate_rag_query,
     _firsthand_interview_publisher,
 )
-from ani_rag.article_credits import article_credits
+from ani_rag.article_credits import ann_interview_answer_hint, article_credits
 from ani_rag.models import RagContentType
+from ani_rag.storage.sqlite_core import SQLiteRagStore
 
 
 _ANN = "https://www.animenewsnetwork.com"
@@ -28,6 +30,94 @@ _BODY = (
 
 
 class ArticleSubjectTests(TestCase):
+    def test_episode_guide_requires_same_document_anime_categories_and_episode_body(self):
+        work = "신의 탑"
+        category = work + "/애니메이션"
+        document = category + "/에피소드 가이드"
+        root = "https://namu.wiki/w/"
+        url = root + quote(document)
+        anime = root + quote("분류:" + category)
+        episodes = root + quote("분류:" + work + "/에피소드")
+        title = document + " - 나무위키"
+        body = (f"# [{document}]({url})\n\n분류\n\n- [{category}]({anime})\n"
+                f"- [{work}/에피소드]({episodes})\n\n| 탐색 |\n\n### [2.1.]({url}#toc) 1화 BALL")
+        self.assertEqual(wiki_subject(title, url, body), work)
+        for address, article in (
+            (root + quote("다른 작품/애니메이션/에피소드 가이드"), body),
+            (url, body.replace(f"[{document}]({url})", f"[편집]({url})")),
+            (url, body.replace(anime, root + quote("분류:다른 작품/애니메이션"))),
+            (url, body.replace("1화 BALL", "참고 자료")),
+        ):
+            with self.subTest(address=address, article=article):
+                self.assertIsNone(wiki_subject(title, address, article))
+
+    def test_generic_fandom_characters_requires_the_work_in_the_index_description(self):
+        host = "https://overlordmaruyama.fandom.com/wiki/"
+        url = host + "Characters"
+        title = "Characters | Overlord Wiki | Fandom"
+        header = f"[Overlord Wiki]({host}Overlord_Wiki)\n\n# Characters\n\n"
+        lead = "This page shows a list of characters who made their appearance known in the Overlord series."
+        self.assertEqual(wiki_subject(title, url, header + lead), "Overlord")
+        for address, article in (
+            (url, header + lead.replace("Overlord", "Slayers")),
+            (url, header + "## Related pages\n\n" + lead),
+            (url, header.replace("wiki/Overlord_Wiki", "wiki/Other_Wiki") + lead),
+            (url, header.replace("# Characters", "# Video game characters") + lead),
+            (host + "Overlord_(game)", header + lead),
+        ):
+            with self.subTest(address=address, article=article):
+                self.assertIsNone(wiki_subject(title, address, article))
+
+    def test_generic_soundtrack_needs_matching_album_title_and_anime_link(self):
+        host = "https://86-eighty-six.fandom.com/wiki/"
+        url = host + "Original_Soundtrack"
+        title = "Original Soundtrack | 86 - Eighty Six - Wiki | Fandom"
+        header = f"[86 - Eighty Six - Wiki]({host}86_-_Eighty_Six_-_Wiki)\n\n# Original Soundtrack\n\n"
+        lead = (f'**86―EIGHTY-SIX― Original Soundtrack** (OST) is a soundtrack album composed by two '
+                f'musicians for the [86 -Eighty Six-]({host}Anime "Anime") anime adaptation.')
+        catalog = LocalWorkCatalog()
+        self.assertEqual(wiki_subject(title, url, header + lead, catalog=catalog), "86 - Eighty Six -")
+        for article in (
+            header + lead.replace("―EIGHTY-SIX―", " Days"),
+            header + lead.replace("[86 -Eighty Six-]", "[Overlord]"),
+            header + lead.replace(host + "Anime", "https://overlordmaruyama.fandom.com/wiki/Anime"),
+            header + lead.replace(host + "Anime", host + "Video_game"),
+            header + lead.replace(" anime adaptation.", " video game."),
+            header + "## Related albums\n\n" + lead,
+        ):
+            with self.subTest(article=article):
+                self.assertIsNone(wiki_subject(title, url, article, catalog=catalog))
+
+    def test_group_interview_identifies_only_the_single_linked_subject(self):
+        work = "Mob Psycho 100"
+        title = "Interview: The Staff of " + work
+        url = _ANN + "/feature/2019-09-09/interview-the-staff-of-mob-psycho-100/.150874"
+        entry = _ANN + "/encyclopedia/anime.php?id=18064"
+        intro = (f"[{work}]({entry}) deals with its next season. We sat down with "
+                 f"director [Yuzuru Tachikawa]({_ANN}/encyclopedia/people.php?id=84034) and "
+                 f"character designer [Yoshimichi Kameda]({_ANN}/encyclopedia/people.php?id=72522).")
+        turns = ("**What did you draw?**\n\n**Yoshimichi Kameda:** I drew the character.\n\n"
+                 "**How did you film it?**\n\n**Yuzuru Tachikawa:** We shot it in one take.")
+        body = f"# {title}\n\nby Reporter\n\n{intro}\n\n{turns}"
+        self.assertEqual(ann_interview_subject(title, url, body), (work, entry))
+        credits = article_credits(RagContentType.PEOPLE, body, title=title, url=url)
+        staff = SimpleNamespace(text="Director\n:\nYuzuru Tachikawa\nCharacter Design\n:\nYoshimichi Kameda",
+                                source_id="ann_encyclopedia", source_url=entry, title=work)
+        self.assertIsNone(ann_interview_answer_hint(title, url, body, credits, {"R1": staff}))
+        for headline, address, source in (
+            (title + " II", url, body.replace(title, title + " II")),
+            (title, url.replace("/feature/", "/news/"), body),
+            (title, url, body.replace(intro, intro + f" [Another work]({_LINK}) also aired.")),
+            (title, url, body.replace("We sat down with", "Credits include")),
+            (title, url, body.replace("and character designer", "who praised")),
+            (title, url, body.replace("72522", "84034")),
+            (title, url, body.replace("**Yoshimichi Kameda:**", "**Reporter:**")
+                             .replace("**Yuzuru Tachikawa:**", "**Guest:**")),
+            (title, url, body.replace(turns, "**Who drew the character?**")),
+        ):
+            with self.subTest(headline=headline, url=address, source=source):
+                self.assertIsNone(ann_interview_subject(headline, address, source))
+
     def test_feature_interview_uses_its_linked_lead_after_an_image(self):
         registry = SimpleNamespace(approved_sources=())
         page = SimpleNamespace(title=_HEAD, body=_BODY, final_url=_ARTICLE)
@@ -109,6 +199,28 @@ class ArticleSubjectTests(TestCase):
 
 
 class CatalogArticleTests(IsolatedAsyncioTestCase):
+    async def test_linked_encyclopedia_title_with_publisher_still_requires_same_edition_and_work_link(self):
+        db = sqlite3.connect(":memory:", check_same_thread=False)
+        self.addCleanup(db.close)
+        db.executescript("""
+            CREATE TABLE rag_document(document_id TEXT, source_id TEXT, canonical_url TEXT, title TEXT,
+                                      parse_status TEXT, metadata_json TEXT);
+            CREATE TABLE rag_work_link(document_id TEXT, menu_work_id INTEGER, status TEXT);
+            INSERT INTO rag_work_link VALUES('doc',18,'matched');
+        """)
+        entry = _ANN + "/encyclopedia/anime.php?id=18064"
+        db.execute("INSERT INTO rag_document VALUES('doc','ann_encyclopedia',?,?,'parsed','{}')",
+                   (entry, "Mob Psycho 100 (TV) - Anime News Network"))
+        store = SQLiteRagStore(db)
+        self.assertEqual(await store.linked_ann_work_ids("Mob Psycho 100", entry), (18,))
+        self.assertEqual(await store.linked_ann_work_ids("Mob Psycho 100 II", entry), ())
+        self.assertEqual(await store.linked_ann_work_ids("Mob Psycho 100", entry + "0"), ())
+        db.execute("UPDATE rag_work_link SET status='ambiguous'")
+        self.assertEqual(await store.linked_ann_work_ids("Mob Psycho 100", entry), ())
+        db.execute("UPDATE rag_work_link SET status='matched'")
+        db.execute("UPDATE rag_document SET metadata_json=?", ('{"work_match_method":"ann_explicit_relationship_graph"}',))
+        self.assertEqual(await store.linked_ann_work_ids("Mob Psycho 100", entry), ())
+
     async def test_translated_wiki_requires_a_catalog_host_and_anime_link_in_the_song_credit(self):
         song = "Seishun Satsubatsuron"
         work = "Assassination Classroom"

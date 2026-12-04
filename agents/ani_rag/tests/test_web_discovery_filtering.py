@@ -8,11 +8,36 @@ from ani_rag.queues import QueueItem, QueueName, QueueStatus
 from ani_rag.web_discovery import (
     WebCandidateHit, WebCandidatePage, _candidate_assessment_body,
     _candidate_assessment_trace, _candidate_mentions_work, _candidate_pre_read_rejection_reason,
-    _candidate_rag_query, _failure,
+    _candidate_quote_text, _candidate_rag_query, _failure,
 )
 
 
 class WebDiscoveryFilteringTests(unittest.TestCase):
+    def test_music_prose_preserves_words_but_not_markdown_link_destinations_or_titles(self):
+        raw = ('" **Tank!**" is the opening. Performed by '
+               '[Seatbelts](https://example.org/wiki/Seatbelts_(band) "Seatbelts (band)"), '
+               'featuring [Mai Yamane](https://example.org/artist "credited on the sequel").')
+        visible = '"Tank!" is the opening. Performed by Seatbelts, featuring Mai Yamane.'
+        self.assertEqual(_candidate_quote_text(raw), visible)
+        self.assertNotIn('credited on the sequel', _candidate_quote_text(raw))
+        self.assertNotIn('"Tank!" is the ending.', _candidate_quote_text(raw))
+        self.assertNotIn('by Mai Yamane', _candidate_quote_text(raw))
+        self.assertEqual(_candidate_quote_text('ending theme for _Cowboy Bebop_.'), 'ending theme for Cowboy Bebop.')
+        self.assertEqual(_candidate_quote_text('music_entry_id and *Asterisk'), 'music_entry_id and *Asterisk')
+
+    def test_modal_buttons_are_not_an_article_but_a_short_fact_is(self):
+        hit = WebCandidateHit("Cast guide", "https://example.org/cast/")
+        now = datetime.now(timezone.utc)
+        def body(text):
+            return _candidate_assessment_body(WebCandidatePage(hit, hit.title, hit.url, text, "en", None, now))
+        self.assertEqual(body("Close\n\nClose"), "")
+        self.assertIn("Close voices", body("Close voices the lead."))
+
+    def test_search_redirect_is_filtered_before_scraping(self):
+        for host, result in (("www.google.com", "search_redirect_not_article"), ("example.org", None)):
+            hit = WebCandidateHit("Your Lie in April opening theme", f"https://{host}/goto?url=opaque")
+            self.assertEqual(_candidate_pre_read_rejection_reason(hit, RagContentType.MUSIC), result)
+
     def test_provider_indexes_do_not_block_editorial_routes(self):
         for url in (
             "https://onepiece.fandom.com/wiki/Episodes_and_Volumes",

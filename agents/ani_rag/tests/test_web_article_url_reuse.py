@@ -5,10 +5,10 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from ani_rag.adapter import canonical_source_url, canonical_web_candidate_url
+from ani_rag.adapter import TemporarySourcePageError, canonical_source_url, canonical_web_candidate_url
 from ani_rag.models import RagContentType
 from ani_rag.storage.sqlite_core import SQLiteRagStore
-from ani_rag.web_discovery import WebCandidateHit, _assessment_key_prefix, _candidate_page_from_cache
+from ani_rag.web_discovery import WebCandidateHit, WebCandidatePage, _assessment_key_prefix, _candidate_page_from_cache
 
 
 class ArticleKeyTests(unittest.TestCase):
@@ -47,6 +47,23 @@ class HistoricalCandidateURLTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(self.connection.close)
         schema = Path(__file__).resolve().parents[1] / "src/ani_rag/storage/schema.sql"
         self.connection.executescript(schema.read_text(encoding="utf-8"))
+
+    async def test_legacy_maintenance_page_is_refetched_under_one_lease(self):
+        url = "https://www.animenewsnetwork.com/interview/example"
+        store = SQLiteRagStore(self.connection)
+        claim = await store.claim_web_candidate_page(url, now=self.now)
+        error = {"title": "503 Service Temporarily Unavailable", "body": "# Anime News Network is Temporarily Unavailable", "final_url": url}
+        await store.complete_web_candidate_page(claim["claim_id"], source_url=url, final_url=url,
+                                                page=error, fetched_at=self.now)
+        self.assertEqual((await store.claim_web_candidate_page(url, now=self.now))["status"], "acquired")
+        self.assertEqual((await store.claim_web_candidate_page(url, now=self.now))["status"], "busy")
+        hit = WebCandidateHit(url=url, title="Interview")
+        with self.assertRaises(TemporarySourcePageError):
+            WebCandidatePage(hit, error["title"], url, error["body"], "en", None, self.now)
+        valid = WebCandidatePage(hit, "Director interview", url, "We saw a 503 Service Unavailable error that day.", "en", None, self.now)
+        await store.complete_web_candidate_page(claim["claim_id"], source_url=url, final_url=url,
+                                                page={"title": valid.title, "body": valid.body, "final_url": url}, fetched_at=self.now)
+        self.assertEqual((await store.claim_web_candidate_page(url, now=self.now))["status"], "cached")
 
     def ledger(self, url, error=None):
         now = self.now.isoformat()

@@ -21,7 +21,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Iterator, Mapping, Sequence
 from urllib.parse import urlsplit
 
-from ani_rag.adapter import canonical_source_item_url, canonical_source_url, canonical_web_candidate_url
+from ani_rag.adapter import canonical_source_item_url, canonical_source_url, canonical_web_candidate_url, is_temporary_error_page
 from ani_rag.storage.candidate_url_history import CandidateURLHistory
 from ani_rag.storage.excerpt_order import excerpt_index_digest, ordered_excerpt_rows
 from ani_rag.fact_subject import fact_subjects
@@ -716,7 +716,9 @@ class SQLiteRagStore:
             if row is not None:
                 current_id = str(row["cache_id"])
                 if row["status"] == "ready" and row["expires_at"] and str(row["expires_at"]) > now_text:
-                    return {"status": "cached", "claim_id": current_id, "page": json.loads(row["page_json"])}
+                    page = json.loads(row["page_json"])
+                    if not is_temporary_error_page(page.get("title", ""), page.get("body", "")):
+                        return {"status": "cached", "claim_id": current_id, "page": page}
                 if row["status"] == "failed" and row["last_error_code"] == "unsupported_target":
                     return {"status": "unsupported", "claim_id": current_id, "error_code": "unsupported_target"}
                 if row["status"] == "fetching" and row["lease_expires_at"] and str(row["lease_expires_at"]) > now_text:
@@ -1520,10 +1522,12 @@ class SQLiteRagStore:
             with self._lock:
                 rows = self._connection.execute(
                     """SELECT DISTINCT l.menu_work_id,l.status FROM rag_document d JOIN rag_work_link l USING(document_id)
-                       WHERE d.source_id='ann_encyclopedia' AND d.canonical_url=? AND d.title=? COLLATE NOCASE
+                       WHERE d.source_id='ann_encyclopedia' AND d.canonical_url=?
+                         AND d.title COLLATE NOCASE IN (?, ?, ?, ?)
                          AND d.parse_status IN ('parsed','partial') AND COALESCE(
                              json_extract(d.metadata_json,'$.work_match_method'),'') <> 'ann_explicit_relationship_graph'""",
-                    (canonical_source_url(url), title),
+                    (canonical_source_url(url), title, title + " (TV)", title + " - Anime News Network",
+                     title + " (TV) - Anime News Network"),
                 ).fetchall()
                 if any(row["status"] != "matched" or row["menu_work_id"] is None for row in rows):
                     return ()

@@ -10,7 +10,8 @@ from typing import Any, Sequence
 from urllib.parse import parse_qs, unquote, urlencode, urlsplit
 
 from ani_rag.adapter import (
-    PageReadProvenanceError, ReadRequest, ReadResult, SearchHit, SearchRequest, canonical_source_url,
+    PageReadProvenanceError, ReadRequest, ReadResult, SearchHit, SearchRequest, TemporarySourcePageError,
+    canonical_source_url, is_temporary_error_page,
 )
 from ani_rag.firecrawl_errors import error_detail, error_status, response_parts, tool_credit_refusal
 from ani_rag.mcp_transport import DEFAULT_MCP_CONFIG_PATH, StreamableHTTPMCPClient, load_mcp_endpoints
@@ -128,7 +129,7 @@ class FirecrawlMCPAdapter:
             raise ValueError("Firecrawl search does not expose a verified continuation cursor")
         return WebSearchPage(tuple(await self.search_web(query, limit=limit)), next_cursor=None)
 
-    async def search_images(self, query: str, *, limit: int = 8) -> tuple[WebImageSearchHit, ...]:
+    async def search_images(self, query: str, *, limit: int = 8, person_portrait: bool = False) -> tuple[WebImageSearchHit, ...]:
         """Search image results only; returned URLs remain untrusted until downloaded and visually checked."""
         self._ensure_firecrawl_active("firecrawl")
         if not query.strip() or not 1 <= limit <= 10:
@@ -137,24 +138,33 @@ class FirecrawlMCPAdapter:
         if "firecrawl_search" not in live_tools:
             raise PermissionError("Firecrawl MCP server does not expose firecrawl_search")
         try:
-            return await asyncio.to_thread(self._search_images_sync, query.strip(), limit)
+            return await asyncio.to_thread(self._search_images_sync, query.strip(), limit, person_portrait)
         except Exception as error:
             self._pause_firecrawl_if_needed("firecrawl", error)
             raise
 
-    def _search_images_sync(self, query: str, limit: int) -> tuple[WebImageSearchHit, ...]:
-        result = self._client("firecrawl").call_tool("firecrawl_search", {
-            "query": query,
-            "sources": ["images"],
-            "limit": limit,
-            "objective": (
+    def _search_images_sync(self, query: str, limit: int, person_portrait: bool = False) -> tuple[WebImageSearchHit, ...]:
+        if person_portrait:
+            objective = (
+                "Find a clear photograph of the named real person. Prefer a full-size official or editorial "
+                "portrait, headshot or event photo whose original publisher identifies that person in a "
+                "photo caption, credit or individual profile. A film or interview title naming the person "
+                "does not establish who is pictured. Exclude anime stills, fictional characters, posters, "
+                "merchandise, collages, and photographs of someone else."
+            )
+        else:
+            objective = (
                 "Find distinct, clean anime art for the requested subject. For a character feature, show "
                 "the character clearly. For a season feature, find artwork identified with that season. "
                 "For a series overview, find representative artwork. Exclude multi-character "
                 "collages, manga-panel grids, merchandise product photos, framed posters, and images whose "
-                "embedded text competes with the subject. Return direct image and original page URLs. "
-                "Search only; do not crawl domains."
-            ),
+                "embedded text competes with the subject."
+            )
+        result = self._client("firecrawl").call_tool("firecrawl_search", {
+            "query": query,
+            "sources": ["images"],
+            "limit": limit,
+            "objective": objective + " Return direct image and original page URLs. Search only; do not crawl domains.",
         })
         payload = _extract_payload(result, "web_image_search")
         data = payload.get("data")
@@ -254,8 +264,15 @@ class FirecrawlMCPAdapter:
         live_tools = await self.list_tools("firecrawl")
         if "firecrawl_scrape" not in live_tools:
             raise PermissionError("Firecrawl MCP server does not expose firecrawl_scrape")
+        read_url = hit.url
+        parsed = urlsplit(read_url)
+        # Crunchyroll News drops Google's search tag without reporting a redirect
+        # chain. Request the article directly and verify that exact route as usual.
+        if (hit.host == "www.crunchyroll.com" and parsed.path.startswith("/news/")
+                and re.fullmatch(r"srsltid=[A-Za-z0-9_-]+", parsed.query)):
+            read_url = parsed._replace(query="").geturl()
         request = ReadRequest(
-            source_id="web_discovery_candidate", url=hit.url,
+            source_id="web_discovery_candidate", url=read_url,
             mcp_server_alias="firecrawl", tool_name="firecrawl_scrape",
             allowed_hosts=frozenset({hit.host}),
         )
@@ -464,10 +481,14 @@ class FirecrawlMCPAdapter:
             raise PageReadProvenanceError("redirect_missing_metadata")
         source_url = metadata.get("sourceURL")
         final_url, redirect_chain = _verified_read_route(request, metadata)
+        if str(metadata.get("statusCode")) in {"502", "503", "504"}:
+            raise TemporarySourcePageError()
         body = payload.get("markdown")
         if not isinstance(body, str) or not body.strip():
             raise RuntimeError("Firecrawl response contained no markdown body")
         title = metadata.get("title") or metadata.get("og:title") or request.url
+        if isinstance(title, str) and is_temporary_error_page(title, body):
+            raise TemporarySourcePageError()
         source_native_id = _source_native_id(request.source_id, source_url) or _source_native_id(request.source_id, final_url)
         raw_payload: dict[str, Any] = {"metadata": metadata, "response_fields": sorted(payload.keys())}
         if is_kitsu:

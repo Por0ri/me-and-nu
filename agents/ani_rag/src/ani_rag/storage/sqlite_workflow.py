@@ -238,20 +238,43 @@ def _check_draft_images(
             raise DuplicateContentError("cover_image_already_used_by_another_content")
 
 
+def _revision_work_ids(connection: sqlite3.Connection, draft: sqlite3.Row) -> set[int]:
+    stored = set(json.loads(draft["menu_work_ids_json"]))
+    if len(stored) < 2 or draft["status"] != "revision_requested":
+        return stored
+    # Older web drafts copied all work links from their cited documents. Recover the
+    # assessed subject only when both the original retrieval and primary web source survive.
+    scope = connection.execute(
+        """SELECT r.work_ids_json FROM rag_retrieval r
+           JOIN rag_content_source s ON s.draft_id=:draft_id AND s.is_primary=1
+           JOIN rag_document d ON d.raw_document_id=s.raw_document_id
+           WHERE r.retrieval_id=:retrieval_id AND r.content_type=:content_type
+             AND d.source_id GLOB 'web_discovery:*'
+             AND s.source_url=json_extract(CASE WHEN json_valid(:ai_judgment_basis_json)
+                   THEN :ai_judgment_basis_json END, '$.web_discovery_candidate.url')""",
+        dict(draft),
+    ).fetchone()
+    if scope is not None:
+        subjects = set(json.loads(scope["work_ids_json"]))
+        if subjects and subjects < stored:
+            return subjects
+    return stored
+
+
 def _revision_ancestors(connection: sqlite3.Connection, revision_of: str | None, work_ids: set[int]) -> list[str]:
     """Follow explicit revision links while holding the store lock."""
     earlier: set[str] = set()
     content_type = None
     while isinstance(revision_of, str) and revision_of and revision_of not in earlier:
         row = connection.execute(
-            """SELECT content_type, menu_work_ids_json, ai_judgment_basis_json
+            """SELECT draft_id,content_type,menu_work_ids_json,ai_judgment_basis_json,retrieval_id,status
                FROM rag_content_draft WHERE draft_id=? AND status='revision_requested'""",
             (revision_of,),
         ).fetchone()
         if row is None or (content_type is not None and row["content_type"] != content_type):
             break
         try:
-            if set(json.loads(row["menu_work_ids_json"])) != work_ids:
+            if _revision_work_ids(connection, row) != work_ids:
                 break
             basis = json.loads(row["ai_judgment_basis_json"] or "{}")
         except (TypeError, ValueError):
@@ -346,6 +369,8 @@ class SQLiteDraftRepository:
     ) -> None:
         if draft.retrieval_id != retrieval.retrieval_id:
             raise ValueError("Draft retrieval ID does not match the supplied retrieval record")
+        if retrieval.menu_work_ids and set(draft.menu_work_ids) != set(retrieval.menu_work_ids):
+            raise ValueError("Draft subjects differ from the original retrieval work IDs")
         documents = {item.document_id: item for item in retrieval.documents}
         chunks = {item.chunk_id: item for item in retrieval.chunks}
         if not set(draft.evidence_ids) <= set(documents):
@@ -522,10 +547,11 @@ class SQLiteDraftRepository:
             with self.store._lock:
                 db = self.store._connection
                 draft = db.execute(
-                    "SELECT title,summary,body,menu_work_ids_json FROM rag_content_draft WHERE draft_id=?",
+                    """SELECT draft_id,title,summary,body,menu_work_ids_json,ai_judgment_basis_json,
+                              retrieval_id,content_type,status FROM rag_content_draft WHERE draft_id=?""",
                     (draft_id,),
                 ).fetchone()
-                if draft is None or set(json.loads(draft["menu_work_ids_json"])) != set(menu_work_ids):
+                if draft is None or _revision_work_ids(db, draft) != set(menu_work_ids):
                     raise ValueError("Revision draft missing or linked to different works")
                 cards = db.execute(
                     "SELECT page_no,role,title AS headline,body FROM rag_content_card WHERE draft_id=? ORDER BY page_no",
@@ -895,8 +921,10 @@ class SQLiteImageReader:
 
     async def candidates_for(
         self, evidence: Sequence[EvidenceDocument], *, revision_of: str | None = None,
+        menu_work_ids: Sequence[int] | None = None,
     ) -> Sequence[ImageAsset]:
-        work_ids = tuple(sorted({work_id for item in evidence for work_id in item.menu_work_ids}))
+        work_ids = (tuple(menu_work_ids) if menu_work_ids is not None else
+                    tuple(sorted({work_id for item in evidence for work_id in item.menu_work_ids})))
         if not work_ids:
             return ()
         return await asyncio.to_thread(self._candidates_for, work_ids, revision_of)

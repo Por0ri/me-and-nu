@@ -17,6 +17,7 @@ from ani_rag.agents.content_generation.layout_director import ImageCopyMismatchE
 from ani_rag.content import CardDraft, CardLayout, ContentDraft, ImageAsset, SupportedClaim
 from ani_rag.firecrawl_adapter import FirecrawlMCPAdapter
 from ani_rag.image_ingest import kitsu_image_references
+from ani_rag.model_services import _exact_character_asset_for_claims
 from ani_rag.models import CollectionMethod, EvidenceDocument, EvidenceType, RagContentType, WorkLinkStatus
 from ani_rag.quality import validate_draft
 from ani_rag.retrieval import RetrievedEvidence, chunk_document
@@ -83,6 +84,44 @@ class CoverSourcePipelineTests(unittest.TestCase):
         packet = _generation_image_packet(retrieval, [*distractors, image])
         self.assertEqual(len(packet), 20)
         self.assertIn(image, packet)
+
+    def test_generation_excludes_small_images_even_when_returned_by_a_focused_search(self):
+        retrieval = RetrievedEvidence("r", (), (), "Fullmetal Alchemist: Brotherhood", RagContentType.PEOPLE,
+                                      (10,), (), self.document.retrieved_at)
+        cover = ImageAsset("cover", "https://images.example/cover", "kitsu_anime_catalog", "matched",
+                           (10,), None, None, "", width=1920, height=1200)
+        poster = replace(cover, asset_id="poster", width=569, height=798)
+        with TemporaryDirectory() as tmp:
+            thumbnail_path = Path(tmp) / "actor.png"
+            Image.new("RGB", (300, 330)).save(thumbnail_path)
+            labelled = replace(cover, asset_id="small", width=300, height=330)
+            legacy = replace(cover, asset_id="unmeasured", width=None, height=None, local_path=str(thumbnail_path))
+            boundary = replace(cover, asset_id="boundary", width=450, height=450)
+            packet = _generation_image_packet(retrieval, (labelled, legacy, poster, boundary, cover),
+                                              priority_asset_ids=("small", "unmeasured"))
+        self.assertEqual([a.asset_id for a in packet], ["cover", "poster", "boundary"])
+
+    def test_verified_speaker_portrait_ranks_above_equally_sharp_art(self):
+        retrieval = RetrievedEvidence("r", (), (), "Test series", RagContentType.PEOPLE,
+                                      (1,), (), self.document.retrieved_at)
+        common = ImageAsset("a", "https://images.example/a", "web", "matched", (1,),
+                            None, None, "", width=900, height=1200, image_role="character")
+        portrait = replace(common, asset_id="z", source_url="https://images.example/z",
+                           image_role="web_search_candidate", alt_text="Portrait of Jane Doe")
+        self.assertEqual(_generation_image_packet(retrieval, (common, portrait)), (common, portrait))
+        self.assertEqual(_generation_image_packet(retrieval, (common, portrait), interview_speaker="Jane Doe"),
+                         (portrait, common))
+
+    def test_character_claim_prefers_sharper_image_of_that_character_only(self):
+        claim = SupportedClaim("Kiki is a young witch", ("doc",), ("chunk",))
+        small = ImageAsset("a", "https://images.example/a", "catalog", "matched", (1,), None, None, "",
+                           width=450, height=450, image_role="character", alt_text="Kiki")
+        sharper = replace(small, asset_id="b", width=900, height=900, recent_use_count=5)
+        wrong = replace(sharper, asset_id="c", alt_text="Other character", recent_use_count=0)
+        result = _exact_character_asset_for_claims((claim,), documents={"doc": self.document},
+                                                  image_candidates=(small, wrong, sharper),
+                                                  used_assets=set(), reserved_asset_ids=set())
+        self.assertEqual(result, sharper)
 
     def test_vision_checks_the_composed_cover_in_one_image_and_retains_the_design(self):
         with TemporaryDirectory() as folder:

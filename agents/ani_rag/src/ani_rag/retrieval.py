@@ -19,6 +19,7 @@ from typing import Iterable, Mapping, Protocol, Sequence
 from ani_rag.adapter import canonical_article_comparison_url
 from ani_rag.article_credits import ArticleCredit, chunk_credit_matches
 from ani_rag.episode_evidence import EpisodeTarget, episode_reference_matches
+from ani_rag.theme_evidence import ThemeTarget, preferred_theme_chunks
 from ani_rag.excerpt_citations import chunk_digest, cited_excerpt_index, legacy_excerpt_order
 from ani_rag.fact_subject import fact_subjects
 from ani_rag.models import EvidenceDocument, RagContentType, WorkLinkStatus
@@ -95,6 +96,7 @@ class RetrievalRequest:
     corroborating_chunks: tuple[str, ...] = ()
     article_credits: tuple[ArticleCredit, ...] = ()
     episode_targets: tuple[EpisodeTarget, ...] = ()
+    theme_targets: tuple[ThemeTarget, ...] = ()
 
     def __post_init__(self) -> None:
         if not self.query.strip():
@@ -139,7 +141,7 @@ def _preferred_credit_chunks(
     ranked = []
     for score, chunk in chunks:
         if score >= request.min_retrieval_score:
-            matches = chunk_credit_matches(request.article_credits, chunk.text, source_url=chunk.source_url)
+            matches = chunk_credit_matches(request.article_credits, chunk.text, source_url=chunk.source_url, title=chunk.title)
             if matches:
                 ranked.append((-matches, -score, chunk.chunk_id))
     # Retain general story and production context for the rest of the verifier's references.
@@ -476,8 +478,11 @@ class DatabaseEvidenceRetriever:
                 if score > 0:
                     ranked.append((score, document, chunk))
         preferred = _preferred_credit_chunks(request, ((score, chunk) for score, _, chunk in ranked))
+        theme_chunks = preferred_theme_chunks(request.theme_targets, ((score, chunk) for score, _, chunk in ranked),
+                                             request.min_retrieval_score)
         ranked.sort(key=lambda row: (
             not (row[2].chunk_id in pinned and row[0] >= request.min_retrieval_score),
+            row[2].chunk_id not in theme_chunks,
             not _matches_dictionary_field(row[1], fields),
             row[2].chunk_id not in preferred,
             not (row[0] >= request.min_retrieval_score and episode_reference_matches(
@@ -623,8 +628,11 @@ class VectorEvidenceRetriever:
                 chunk = _pinned_excerpt(chunk, document, original, pinned)
             ranked.append((score, chunk, document))
         preferred = _preferred_credit_chunks(request, ((score, chunk) for score, chunk, _ in ranked))
+        theme_chunks = preferred_theme_chunks(request.theme_targets, ((score, chunk) for score, chunk, _ in ranked),
+                                             request.min_retrieval_score)
         ranked.sort(key=lambda item: (
             item[1].chunk_id not in pinned,
+            item[1].chunk_id not in theme_chunks,
             not _matches_dictionary_field(item[2], fields),
             item[1].chunk_id not in preferred,
             not episode_reference_matches(request.episode_targets, item[1].title, item[1].text),
