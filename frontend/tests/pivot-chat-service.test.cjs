@@ -178,3 +178,19 @@ test('the home dock keeps its AI label; the face and the bar share one 48px circ
   assert.match(css, /\.dockFace \{[^}]*width: 48px; height: 48px;/);
   assert.match(css, /\.dockLayer \{[^}]*height: 48px;/);
 });
+
+test('The chat sheet rises at most to 48px from the top: it covers the home search bar but not the header mascot, on every device (2026-12-04)', () => {
+  const css = fs.readFileSync(path.join(root, 'components/pivot/chat.module.css'), 'utf8');
+  const home = fs.readFileSync(path.join(root, 'components/pivot/home.module.css'), 'utf8');
+  const detail = fs.readFileSync(path.join(root, 'components/pivot/detail.module.css'), 'utf8');
+  const panel = css.match(/\n\.panel \{([^}]*)\}/)[1];
+  assert.match(panel, /max-height: calc\(var\(--report-viewport-height, 100dvh\) - 48px - env\(safe-area-inset-top, 0px\)\);/);
+  assert.doesNotMatch(panel, /720px/, 'no fixed cap that stops lower on tall PC screens');
+  // 홈: 머리줄 40px 안에서 캐릭터가 위 12px · 높이 36px → 아래 끝 48px, 검색창 (위아래 안쪽 8px) 입력칸도 48px 에서 시작한다.
+  assert.match(home, /\.header \{[^}]*height: 40px;/);
+  assert.match(home, /\.headerMascot \{[^}]*top: 12px; width: 68px; height: 36px;/);
+  assert.match(home, /\.search \{[^}]*height: 52px; padding-block: 8px;/);
+  assert.match(home, /\.stickyHeader \{[^}]*padding: env\(safe-area-inset-top, 0px\) 24px 0;/);
+  // 상세: 머리줄 48px 바로 아래에서 멈춘다.
+  assert.match(detail, /\.header \{[^}]*height: 48px;/);
+});
