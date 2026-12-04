@@ -114,17 +114,18 @@ export function WorksQuestion({ state, dispatch, catalog, onBack, onNext, busy, 
       {demo && <p className={styles.catalogNotice}>미리보기용 가상 작품이에요.</p>}
       <label className={styles.srOnly} htmlFor="onboarding-work-search">작품 검색</label>
       <div className={styles.searchBox}>
-        <svg className={styles.searchIcon} viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" strokeWidth="1.8" /><path d="m16 16 4 4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>
+        {/* 돋보기 · 지우기 · 칩 X · 체크 그림은 시안 그대로 (1748:8970 · 1748:8990 · 1748:9019) */}
+        <svg className={styles.searchIcon} viewBox="0 0 17 17" width="17" height="17" aria-hidden="true"><path d="M14.8751 14.8751L11.8009 11.8009M13.4583 7.79167C13.4583 10.9213 10.9213 13.4583 7.79167 13.4583C4.66205 13.4583 2.125 10.9213 2.125 7.79167C2.125 4.66205 4.66205 2.125 7.79167 2.125C10.9213 2.125 13.4583 4.66205 13.4583 7.79167Z" fill="none" stroke="currentColor" strokeLinecap="round" /></svg>
         <input ref={searchInput} id="onboarding-work-search" className={styles.workSearch} type="search" value={query} maxLength={200} placeholder={demo ? "별빛, 구름으로 검색해보세요" : "작품명을 검색해보세요"}
           onChange={event => search(event.target.value)} disabled={busy || !topicReady} autoComplete="off" />
         {query && <button type="button" className={styles.searchClear} aria-label="검색어 지우기" onClick={() => { search(""); searchInput.current?.focus(); }} disabled={busy}>
-          <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><circle cx="10" cy="10" r="9" fill="currentColor" /><path d="m7 7 6 6m0-6-6 6" stroke="#fff" strokeWidth="1.6" strokeLinecap="round" /></svg>
+          <svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true"><circle cx="9" cy="9" r="9" fill="currentColor" /><path d="M12 6 6 12M6 6l6 6" stroke="#fff" strokeWidth="1.4" strokeLinecap="round" /></svg>
         </button>}
       </div>
       <span className={styles.srOnly} aria-live="polite">{`선택한 작품 ${state.favoriteWorks.length}/5`}</span>
       <ul className={styles.selectedWorks} aria-label="선택한 작품" {...dragScroll}>
         {state.favoriteWorks.map(work => <li key={work.entityId}><span>{work.name}</span><button type="button" aria-label={`${work.name} 선택 해제`} onClick={() => toggle(work)} disabled={busy}>
-          <svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true"><path d="m2.5 2.5 7 7m0-7-7 7" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
+          <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M7.48492 6.0003L10.4548 8.97015L8.96985 10.4551L6 7.48523L3.03015 10.4551L1.54523 8.97015L4.51508 6.0003L1.54523 3.03046L3.03015 1.54553L6 4.51538L8.96985 1.54553L10.4548 3.03046L7.48492 6.0003Z" fill="currentColor" /></svg>
         </button></li>)}
       </ul>
       {state.favoriteWorks.length === 5 && <p className={styles.catalogNotice}>5개를 모두 골랐어요.</p>}
@@ -140,7 +141,7 @@ export function WorksQuestion({ state, dispatch, catalog, onBack, onNext, busy, 
                 disabled={busy || !work.selectable || (!selected && state.favoriteWorks.length >= 5)} onClick={() => toggle(work)}>
                 <span className={styles.workName}>{work.name}{!work.selectable && <small>장르·소재 준비 중</small>}</span>
                 <span className={`${styles.workCheck} ${selected ? styles.workChecked : ""}`} aria-hidden="true">
-                  {selected && <svg viewBox="0 0 12 12" width="10" height="10"><path d="m2.5 6.2 2.3 2.3 4.7-4.9" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>}
+                  {selected && <svg viewBox="1 1 14 14" width="14" height="14"><path d="M6.66667 10.9332L4 8.2665L4.93333 7.33317L6.66667 9.0665L11.0667 4.6665L12 5.59984L6.66667 10.9332Z" fill="currentColor" /></svg>}
                 </span>
               </button></li>;
             })}
@@ -155,8 +156,8 @@ export function WorksQuestion({ state, dispatch, catalog, onBack, onNext, busy, 
   </PivotFrame>;
 }
 
-/** Q2 chip order from the 2026-11 design: wrapping naturally it gives 5·5·5·1 genres and 5·5·4·4·1 themes on a
- * 375px screen. The server sends model/catalog order (most common first); codes the design does not list follow. */
+/** Q2 chip order from the 2026-11 design: wrapping naturally it gives 5·5·5·1 genres and 6·5·4·4 themes on a
+ * 375px screen (칩 사이 7px, 시안 3040:27426). The server sends model/catalog order (most common first); codes the design does not list follow. */
 const DESIGN_CHIP_ORDER: Record<string, readonly string[]> = {
   genre: ["comedy", "action", "drama", "romance", "sci_fi", "fantasy", "slice_of_life", "adventure", "supernatural", "mecha",
     "mystery", "psychological", "sports", "horror", "music", "thriller"],
@@ -215,7 +216,7 @@ export function TagsQuestion({ state, dispatch, catalog, onBack, onNext, busy, c
     </QuestionTop>
     <section className={styles.questionChoices} aria-labelledby="question-heading">
       <div className={styles.hintSlot}>{copy?.hint}{found.length > 0 && <HintToggle label="선택한 작품에서 찾은 장르·소재 취향"
-        titles={["선택한 작품에서 선호 취향 알아보기!", "선택한 작품에서 이런 취향을 발견했어요!"]}>
+        titles={["선택한 작품에서 발견한 취향 알아보기!", "선택한 작품에서 이런 취향을 발견했어요!"]}>
         <div className={styles.discovered}><dl>{found.map(([kind, tags]) => <div key={kind}><dt>{kind === "genre" ? "장르" : "소재"}</dt><dd><ul>{tags.map(tag => <li key={tag.tagId}>{tag.label}</li>)}</ul></dd></div>)}</dl></div>
       </HintToggle>}</div>
       {message && <p className={styles.catalogError} role="alert">{message}</p>}
@@ -234,6 +235,6 @@ export function TagsQuestion({ state, dispatch, catalog, onBack, onNext, busy, c
       </>}
     </section>
     {/* The design shows just "다음"; the spoken name stays the same so existing checks still find it. */}
-    <div className={styles.actions}><PrimaryButton aria-label="장르·소재 선택 완료" disabled={busy || loading || !!error || !canAdvance(state)} onClick={onNext}>다음</PrimaryButton></div>
+    <div className={`${styles.actions} ${styles.tagActions}`}><PrimaryButton aria-label="장르·소재 선택 완료" disabled={busy || loading || !!error || !canAdvance(state)} onClick={onNext}>다음</PrimaryButton></div>
   </PivotFrame>;
 }

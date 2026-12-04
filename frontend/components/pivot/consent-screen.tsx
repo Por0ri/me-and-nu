@@ -17,7 +17,7 @@ function ConsentCheckbox({ label, checked, partial = false, onChange, all = fals
   return <label className={`${styles.checkboxLabel} ${all ? styles.allLabel : ""}`}>
     <span className={styles.checkboxSlot}>
       <input ref={input} type="checkbox" checked={checked} onChange={(event) => onChange(event.target.checked)} />
-      <PivotAsset screen={checked ? "accepted" : "consent"} name={checked ? "imgStateOn" : "imgStateOff"} width={23} height={23} />
+      <PivotAsset screen={checked ? "accepted" : "consent"} name={checked ? "imgStateOn" : "imgStateOff"} width={24} height={24} />
       {partial && <span className={styles.partial} aria-hidden="true" />}
     </span><span>{label}</span>
   </label>;
@@ -67,7 +67,7 @@ function ConsentView({ model, preview = false, onContinue }: ConsentScreenProps 
       </div>}
     </section>
     <div className={styles.consentActions}>
-      <PrimaryButton disabled={continuing || model.status !== "ready" || !model.summary.canContinue} onClick={continueOnce} aria-describedby="consent-feedback">시작하기</PrimaryButton>
+      <PrimaryButton disabled={continuing || model.status !== "ready" || !model.summary.canContinue} onClick={continueOnce} aria-describedby="consent-feedback">동의하기</PrimaryButton>
       <p id="consent-feedback" className={styles.consentFeedback} role="status" aria-live="polite">
         {model.reachedBoundary ? preview
           ? "미리보기 선택을 확인했어요. 가입이나 서버 저장은 진행되지 않아요."

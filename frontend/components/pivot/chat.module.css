@@ -29,7 +29,9 @@
 }
 @keyframes chatSheetIn { from { transform: translate(-50%, 0); } to { transform: translate(-50%, -100%); } }
 @keyframes chatFadeIn { from { opacity: 0; } to { opacity: 1; } }
-.panel { display: flex; flex-direction: column; max-height: min(720px, calc(var(--report-viewport-height, 100dvh) - 40px)); padding-bottom: max(20px, env(safe-area-inset-bottom)); }
+/* 올라오는 상한 = 화면 위 48px: 홈 머리줄의 미뉴 캐릭터 아래 끝 (= 검색창 위 끝), 상세는 머리줄 아래 끝.
+   검색창은 다 가리고 캐릭터는 안 가린다. PC · 갤럭시 · 아이폰 모두 같은 자리, 아이폰 앱 모드는 위 안전 영역만큼 더 (2026-12-04 사용자, 예전 상한 720px · 위 40px 없앰). */
+.panel { display: flex; flex-direction: column; max-height: calc(var(--report-viewport-height, 100dvh) - 48px - env(safe-area-inset-top, 0px)); padding-bottom: max(20px, env(safe-area-inset-bottom)); }
 .header { flex: none; display: flex; flex-direction: column; align-items: center; padding: 4px 24px 18px; touch-action: none; user-select: none; }
 .handle { position: relative; width: 64px; height: 24px; padding: 0; border: 0; border-radius: 8px; background: transparent; cursor: grab; }
 .handle::before { content: ""; position: absolute; top: 10px; left: 50%; width: 36px; height: 5px; border-radius: 999px; background: #d8d8d4; transform: translateX(-50%); }
@@ -41,7 +43,7 @@
 .examples { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; margin: 0; padding: 0; list-style: none; }
 /* 버튼 · 입력창 글자는 pivot.module.css 의 `.root button, .root input { font: inherit }` 보다 구체적인 선택자로 정한다 */
 .sheet .examples button { min-height: 35px; padding: 8px 10px; border: 0; border-radius: 8px; background: #efe7ff; color: #3f3f46; font: inherit; font-size: 13px; line-height: 19px; text-align: left; }
-.aiNotice { margin: 0; color: #a1a1aa; font-size: 11px; line-height: 16px; text-align: center; }
+.aiNotice { margin: 0; color: #a1a1aa; font-size: 11px; line-height: 16px; text-align: center; white-space: pre-line; }
 .question { align-self: flex-end; max-width: 80%; margin: 0; padding: 10px 14px; border-radius: 16px 16px 4px 16px; background: var(--pivot-primary, #7043b4); color: #fff; font-size: 14px; line-height: 21px; white-space: pre-wrap; }
 .answer { display: flex; align-items: flex-start; gap: 8px; }
 .avatar { flex: none; width: 32px; height: 32px; }

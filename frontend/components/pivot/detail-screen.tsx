@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { DetailArticle, DetailState } from "@/lib/pivot/detail";
-import { dismissActionNotice } from "@/lib/pivot/action-notice";
+import { dismissActionNotice, isTimedNotice, noticeKey } from "@/lib/pivot/action-notice";
 import { bookmarkPending, bookmarkValue, type BookmarkControls } from "@/lib/pivot/bookmark-service";
 import { ContentCover, ContentMetadata } from "./content-carousel";
 import { PublicationSources } from "../publication-sources";
@@ -188,7 +188,7 @@ export function PivotDetailScreen({ state, demo, onBack, onRetry, fromSaved = fa
         onOpen={() => { if (chatPlace) setChatOpen(true); else setNotice("AI 질문 기능은 준비 중이에요. 질문을 전송하지 않아요."); }} />
     </div>
     {/* 앱 공용 안내 토스트 (home .pendingNotice). 더 볼래요 · 그만 볼래요 결과만 체크 아이콘 (시안 3349:29923) */}
-    {notice ? <p role="status" className={homeStyles.pendingNotice}>
+    {notice ? <p key={noticeKey(noticeState)} role="status" className={homeStyles.pendingNotice} data-timed={isTimedNotice(notice) || undefined}>
       {noticeState.check ? <img src="/pivot/detail/toast-check.svg" alt="" width={20} height={20} /> : null}{notice}
     </p> : null}
     {reportOpen && readyArticle ? <ReportDialog contentId={readyArticle.contentId} source={reportSource} demo={demo} onClose={closeReport} /> : null}

@@ -401,11 +401,12 @@
 .workOptions { position: absolute; z-index: 3; top: calc(100% + 6px); left: 0; right: 0; display: flex; flex-direction: column; overflow: hidden; padding: 0; border: 1px solid #d4d4d8; border-radius: 8px; background: #fff; box-shadow: 0 4px 16px rgb(0 0 0 / 25%); }
 .screen .workOptions button { display: block; width: 100%; padding: 8px 11px; border: 0; border-radius: 0; background: transparent; color: #27272a; font-size: 12px; font-weight: 500; line-height: 18px; text-align: left; }
 .screen .workOptions button:is(:hover, :focus-visible) { background: #f5f1fe; }
-/* 고른 작품 칩: 온보딩 작품 칩(onboarding.module.css .selectedWorks)과 같은 모양 (2026-11-25 시안).
-   진한 1px 테두리, 연보라 바탕, 보통 굵기 글씨, 오른쪽에 굵은 X. 줄은 한 줄이고 넘치면 옆으로 민다 (.swipe) */
+/* 고른 작품 칩: 온보딩 작품 칩(onboarding.module.css .selectedWorks)과 같은 모양 (2026-12 최종 시안 choice_chip, 3040:23724 · 1748:9019).
+   높이 26, 진한 1px 테두리, 연보라 바탕, 14/400/20 글씨, 오른쪽에 12px 채운 X (누르는 칸 26px). 줄은 한 줄이고 넘치면 옆으로 민다 (.swipe) */
 .pickedWorks { display: flex; flex-wrap: nowrap; gap: 8px; }
-.pickedWorks li { display: flex; flex: none; align-items: center; box-sizing: border-box; height: 28px; border: 1px solid #27272a; border-radius: 14px; background: #efe7ff; color: #27272a; padding-left: 10px; font-size: 13px; line-height: 18px; white-space: nowrap; }
-.screen .pickedWorks button { display: grid; place-items: center; flex: none; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 13px; background: transparent; color: inherit; }
+.pickedWorks li { display: flex; flex: none; align-items: center; gap: 4px; box-sizing: border-box; height: 26px; border: 1px solid #27272a; border-radius: 13px; background: #efe7ff; color: #252522; padding: 0 4px; font-size: 14px; line-height: 20px; white-space: nowrap; }
+.screen .pickedWorks button { position: relative; display: grid; place-items: center; flex: none; width: 12px; height: 12px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: inherit; }
+.screen .pickedWorks button::after { content: ""; position: absolute; inset: -7px; }
 /* 투표 선택지 두 칸 (시안): 이름표 63×26 · 모서리 8 · 14/600/줄 18, 입력칸 높이 28 · 테두리 1px #d4d4d8 · 바탕 없음 (화면 바탕이 비침) · 글자는 왼쪽 9px */
 .choiceRow { display: flex; align-items: center; gap: 8px; }
 .choiceTag { flex: none; display: grid; place-items: center; width: 63px; height: 26px; padding: 0; border-radius: 8px; background: #efe7ff; color: var(--debate-primary); font-size: 14px; font-weight: 600; line-height: 18px; }

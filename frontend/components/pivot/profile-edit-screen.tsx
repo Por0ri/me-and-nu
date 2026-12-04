@@ -1,6 +1,7 @@
 "use client";
 // My Page 프로필 수정 screen (2026-12 연주님 '추가 수정사항' 3297:24123), apart from loading and saving (profile-edit-route.tsx) so tests can render it.
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
+import { dismissActionNotice, isTimedNotice, noticeKey } from "@/lib/pivot/action-notice";
 import type { EditableProfile } from "@/lib/pivot/profile-edit";
 import { HomeHeader } from "./home-screen";
 import { NicknameField, useNicknameStatus, type NicknameCheckRequest } from "./nickname-field";
@@ -15,7 +16,11 @@ export function ProfileEditScreen({ profile, onBack, onNotifications, onSave, on
   saving?: boolean; message?: string; check?: NicknameCheckRequest;
 }) {
   const [typed, setTyped] = useState(profile.nickname);
-  const [notice, setNotice] = useState("");
+  const [noticeState, setNoticeState] = useState({ message: "" });
+  const notice = noticeState.message;
+  useEffect(() => dismissActionNotice(noticeState.message, () => {
+    setNoticeState(current => current === noticeState ? { message: "" } : current);
+  }), [noticeState]);
   const status = useNicknameStatus(typed, check, profile.nickname);
   const ready = typed !== profile.nickname && status.ready && !saving;
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -32,7 +37,7 @@ export function ProfileEditScreen({ profile, onBack, onNotifications, onSave, on
           <span className={styles.avatar} aria-hidden="true">{Array.from(profile.nickname)[0] ?? ""}</span>
           <div className={styles.who}>
             <p className={styles.name}>{profile.nickname}</p><p className={styles.email}>{profile.maskedEmail}</p>
-            <button type="button" className={styles.photo} onClick={() => setNotice("프로필 사진 변경 기능은 준비 중이에요.")}>
+            <button type="button" className={styles.photo} onClick={() => setNoticeState({ message: "프로필 사진 변경 기능은 준비 중이에요." })}>
               <span><img src="/pivot/my/camera.svg" alt="" width={16} height={16} />프로필 사진 변경</span>
             </button>
           </div>
@@ -44,6 +49,6 @@ export function ProfileEditScreen({ profile, onBack, onNotifications, onSave, on
       </div>
       <div className={styles.actions}><PrimaryButton type="submit" disabled={!ready}>{saving ? "저장하고 있어요…" : "저장하기"}</PrimaryButton></div>
     </form>
-    {notice ? <p role="status" className={homeStyles.pendingNotice}>{notice}</p> : null}
+    {notice ? <p key={noticeKey(noticeState)} role="status" className={homeStyles.pendingNotice} data-timed={isTimedNotice(notice) || undefined}>{notice}</p> : null}
   </main>;
 }

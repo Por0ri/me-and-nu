@@ -40,6 +40,11 @@
     "file": "bc-interest-img2.svg"
   },
   {
+    "screen": "interest",
+    "variable": "bulb",
+    "file": "bc-interest-bulb.png"
+  },
+  {
     "screen": "interest-on",
     "variable": "imgOutline",
     "file": "splash-imgOutline.svg"
@@ -73,6 +78,11 @@
     "screen": "interest-on",
     "variable": "img1",
     "file": "bc-interest-img2.svg"
+  },
+  {
+    "screen": "interest-on",
+    "variable": "bulb",
+    "file": "bc-interest-bulb.png"
   },
   {
     "screen": "interest-on",

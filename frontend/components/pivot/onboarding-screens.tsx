@@ -49,7 +49,8 @@ export function InterestScreen({ selected, onToggle, onNext, busy, chrome = fals
           <strong>추가 예정</strong>
         </div>
       </div>
-      <div className={styles.hint}><Asset screen={assetScreen} variable={chosen ? "img2" : "img1"} width={32} height={32} />
+      {/* 도움말 전구: 온보딩은 2026-12 최종 시안 1727:7006 그림, 관심 분야 관리는 옛 그림 그대로 */}
+      <div className={styles.hint}><Asset screen={assetScreen} variable={manage ? (chosen ? "img2" : "img1") : "bulb"} width={32} height={32} />
         <p role={manage ? "status" : undefined}>{manage ? selected ? "이미 애니메이션을 탐색중입니다" : "가입된 애니메이션 관심 분야가 없어요."
           : "분야를 선택한 뒤 취향을 고를 수 있어요"}</p></div>
     </section>

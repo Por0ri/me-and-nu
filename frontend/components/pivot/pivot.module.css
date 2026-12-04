@@ -53,8 +53,9 @@
   background: var(--pivot-bg);
 }
 .decorations { position: absolute; inset: 0; pointer-events: none; z-index: -1; }
-.decorationTop { position: absolute; left: -235px; top: -237px; max-width: none; }
-.decorationSide { position: absolute; left: calc(100% - 110px); top: 153px; max-width: none; }
+/* 배경 장식 원 위치 = 시안 (1727:6852 · 1727:6695 · 2501:18073) y − 상태 표시줄 45 */
+.decorationTop { position: absolute; left: -235px; top: -282px; max-width: none; }
+.decorationSide { position: absolute; left: calc(100% - 110px); top: 108px; max-width: none; }
 .brand { width: 140px; height: 27.9811px; flex: none; margin-inline: auto; }
 .brand img { display: block; max-width: none; }
 .srOnly { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
@@ -68,7 +69,8 @@
 .splashLeaving { animation: pivot-splash-dissolve var(--splash-dissolve-duration, 300ms) ease-out both; }
 @keyframes pivot-splash-dissolve { from { opacity: 1; } to { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .splashLeaving { animation: none; } }
-.splashRings { position: absolute; top: calc(50% - 220px); left: 50%; width: 375px; height: 375px; transform: translateX(-50%); }
+/* 스플래시 원 · 로고 (시안 1727:6975): 767 화면 가운데 383.5 기준으로 시안 y − 상태 표시줄 45 (원 141 · 로고 315) */
+.splashRings { position: absolute; top: calc(50% - 242.5px); left: 50%; width: 375px; height: 375px; transform: translateX(-50%); }
 .splashRings > img { position: absolute; max-width: none; width: 375px; height: 375px; }
 .splashLiveCircle { position: absolute; inset: 0; border-radius: 50%; overflow: hidden; background: linear-gradient(180deg, #fffdfa 0%, #f6edfd 100%); visibility: hidden; }
 .splashGradientCanvas { display: block; width: 375px; height: 375px; opacity: .2; }
@@ -78,7 +80,7 @@
   .splashRings[data-splash-background="animated"] .splashLiveCircle { visibility: hidden; }
   .splashRings[data-splash-background="animated"] .splashStaticCircle { visibility: visible; }
 }
-.splashBrand { position: absolute; top: calc(50% - 46px); left: calc(50% - 70.5px); }
+.splashBrand { position: absolute; top: calc(50% - 68.5px); left: calc(50% - 70.5px); }
 .splashMascot { position: absolute; width: 322px; height: 207px; bottom: 0; left: calc(50% - 155.5px); pointer-events: none; }
 /* Figma CHANGE_TO has no transition: swap the two authored crops every 800ms.
    The raised pose is 35px taller and uses a different expression, not a translated still. */
@@ -96,16 +98,17 @@
 }
 .skip { position: absolute; top: 48px; left: 24px; background: white; padding: 12px; transform: translateY(-200px); }
 .skip:focus { transform: none; }
-.loginIntro { display: flex; flex-direction: column; align-items: center; gap: 48px; padding-top: 152px; margin-inline: 24px; }
+/* 시작 화면 (시안 1727:6852): 위치 = 시안 y − 상태 표시줄 45. 버튼 묶음은 맨 아래에 붙어서 767 화면에서 아래 여백 64 */
+.loginIntro { display: flex; flex-direction: column; align-items: center; gap: 48px; padding-top: 107px; margin-inline: 24px; }
 .loginIntro h1 { margin: 0; font-size: 16px; line-height: 24px; font-weight: 600; text-align: center; color: var(--pivot-muted); }
 .loginMascot { position: relative; flex: none; width: 169px; height: 213px; overflow: hidden; }
 .loginMascot img { position: absolute; width: 100%; height: 96.33%; left: 0; top: 3.67%; max-width: none; }
-.loginActions { display: flex; flex-direction: column; position: relative; margin: 75.0189px 24px 0; padding-bottom: 64px; }
+.loginActions { display: flex; flex-direction: column; position: relative; margin: auto 24px 0; padding-bottom: 64px; }
 .bubble { display: flex; flex-direction: column; align-items: center; align-self: center; height: 30px; margin-bottom: 10px; }
 .bubble span { background: var(--pivot-primary); color: #fff9fd; border-radius: 4px; font-size: 12px; line-height: 16.2px; font-weight: 500; padding: 4px 8px; }
-.bubble img { transform: rotate(180deg); max-width: none; margin-top: -2px; }
+.bubble img { transform: rotate(180deg); max-width: none; }
 .kakao, .naver { position: relative; display: flex; align-items: center; justify-content: center; height: 40px; flex: none; border: 0; border-radius: 5px; font-family: PivotRoboto, PivotPretendard, sans-serif !important; font-weight: 600 !important; font-size: 12px !important; }
-.kakao { background: #fee500; color: #191919; }
+.kakao { background: #fee500; color: #191919; letter-spacing: -0.2px; }
 .kakaoBackground { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; }
 .kakaoBackground img { position: absolute; left: 50%; transform: translateX(-50%); max-width: none; }
 .providerLabel { position: relative; display: flex; align-items: center; gap: 9.67px; }
@@ -115,30 +118,34 @@
 .naverCrop img { position: absolute; width: 1187.1%; height: 171.56%; left: -380.65%; top: -35.78%; max-width: none; }
 .loginFeedback, .consentFeedback { margin: 10px 0 0; color: var(--pivot-primary); text-align: center; font-size: 13px; line-height: 20px; overflow-wrap: anywhere; }
 .loginFeedback:empty, .consentFeedback:empty { display: none; }
-.restorationIntro { gap: 16px; padding-top: clamp(48px, 14vh, 112px); text-align: center; }
-.restorationIntro h1 { color: inherit; font-size: 20px; }
-.restorationIntro p { margin: 0; font-size: 14px; line-height: 22px; }
-.restorationDeadline { display: flex; flex-direction: column; gap: 4px; width: 100%; margin-top: 8px; padding: 16px 8px; border-radius: 8px; background: #f3f3f3; color: var(--pivot-muted); }
-.restorationDeadline p.restorationDeadlineTime { margin-top: 4px; font-size: 12px; line-height: 18px; }
-.restorationIntro + .loginActions { gap: 12px; margin-top: 24px; }
+/* 계정 복구 (시안 2501:18073): 블록 사이 32 · 버튼 위 48 · 버튼과 링크 사이 24 (링크 누르는 칸이 44 라 14).
+   클래스 두 개로 묶어서 시작 화면의 줄인 배치 (아래 @media) 와 상관없이 늘 이 배치를 쓴다. */
+.loginIntro.restorationIntro { gap: 32px; padding-top: clamp(48px, 14vh, 107px); padding-bottom: 0; text-align: center; color: #27272a; }
+.restorationIntro h1 { color: inherit; font-size: 24px; line-height: 34px; font-weight: 700; }
+.restorationIntro p { margin: 0; font-size: 16px; line-height: 24px; font-weight: 600; }
+.restorationDeadline { display: flex; flex-direction: column; width: 100%; color: var(--pivot-muted); }
+.restorationDeadline p.restorationDeadlineTime { margin-top: 4px; font-size: 12px; line-height: 18px; font-weight: 400; }
+.restorationIntro + .loginActions { gap: 14px; margin-top: 48px; }
 .textButton { align-self: center; border: 0; background: none; color: var(--pivot-primary); text-decoration: underline; min-height: 44px; padding: 8px; font-size: 14px; }
-.consentBrand { margin-top: 152px; }
+.restorationIntro + .loginActions .textButton { color: #6439a6; font-weight: 600; }
+/* 약관 동의 (시안 1727:6695 · 2947:21694): 위치 = 시안 y − 상태 표시줄 45 */
+.consentBrand { margin-top: 107px; }
 .consentBody { margin: 68px 24px 0; }
 .consentIntro { text-align: center; }
 .consentIntro h1 { margin: 0; font-size: 20px; line-height: 28px; font-weight: 700; }
 .consentIntro p { margin: 6px 0 0; color: var(--pivot-muted); font-size: 14px; line-height: 20px; }
-.agreement { border: 0; padding: 5px 5px 4px; margin: 41px 0 0; min-width: 0; border-radius: 14px; background: white; box-shadow: 0 5px 25px rgba(199, 167, 137, .07); }
+.agreement { border: 0; padding: 5px; margin: 41px 0 0; min-width: 0; border-radius: 14px; background: white; box-shadow: 0 5px 25px rgba(199, 167, 137, .07); }
 .allRow { min-height: 57px; border-radius: 10px; background: #f6edfd; padding-inline: 18px; display: flex; align-items: center; }
 .checkboxLabel { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; min-height: 44px; cursor: pointer; font-size: 12px; font-weight: 400; line-height: 18px; }
 .allLabel { gap: 14px; font-size: 18px; line-height: 26px; font-weight: 600; }
-.checkboxSlot { position: relative; display: flex; align-items: center; flex: 0 0 23px; width: 23px; height: 44px; }
-.checkboxSlot input { position: absolute; width: 44px; height: 44px; left: -10.5px; top: 0; margin: 0; opacity: 0; cursor: pointer; }
+.checkboxSlot { position: relative; display: flex; align-items: center; flex: 0 0 24px; width: 24px; height: 44px; }
+.checkboxSlot input { position: absolute; width: 44px; height: 44px; left: -10px; top: 0; margin: 0; opacity: 0; cursor: pointer; }
 .checkboxSlot:has(input:focus-visible) { outline: 3px solid var(--pivot-primary); outline-offset: 3px; border-radius: 7px; }
 .checkboxSlot img { pointer-events: none; max-width: none; }
-.partial { position: absolute; top: 20px; left: 6px; width: 11px; height: 3px; border-radius: 2px; background: #9c79e6; pointer-events: none; }
-.policyRow { position: relative; min-height: 57px; display: flex; align-items: center; gap: 4px; padding: 0 7px 0 18px; }
-.policyRow + .policyRow::before { position: absolute; content: ""; height: .6px; top: 0; left: 10px; right: 0; background: #f1f0ee; }
-.requirement { margin-left: 8px; flex: none; color: var(--pivot-primary); font-size: 12px; line-height: 18px; }
+.partial { position: absolute; top: 20.5px; left: 6.5px; width: 11px; height: 3px; border-radius: 2px; background: #9c79e6; pointer-events: none; }
+.policyRow { position: relative; min-height: 57px; display: flex; align-items: center; gap: 6px; padding: 0 10px 0 18px; }
+.policyRow + .policyRow::before { position: absolute; content: ""; height: .6px; top: -1px; left: 10px; right: -2px; background: #f1f0ee; }
+.requirement { margin-left: 6px; flex: none; color: var(--pivot-primary); font-size: 12px; line-height: 18px; }
 .details { display: grid; place-items: center; flex: 0 0 36px; width: 36px; height: 44px; border: 0; background: none; }
 .details img { max-width: none; }
 .consentActions { margin: auto 24px 0; padding-top: 44px; padding-bottom: max(56px, env(safe-area-inset-bottom)); }
@@ -191,12 +198,21 @@
 .demoNext h1 { margin: 0; font-size: 20px; line-height: 28px; font-weight: 700; }
 .demoNext p { margin-block: 16px 24px; color: var(--pivot-muted); font-size: 14px; line-height: 22px; }
 .demoRoot h1 { scroll-margin-top: 60px; }
-/* The full login/consent layout needs the whole 812px design height; below that the compact one is used
-   (it was 700px, so 701~811px phones scrolled by up to ~110px). Compact login buttons sit at the bottom. */
-@media (max-height: 811px) {
+/* 시작 화면 큰 배치는 767px (시안 812 − 상태 표시줄 45) 이 있어야 다 들어가서, 그보다 낮으면 줄인 배치를 쓴다
+   (11/24: 예전 700 기준일 때 701~811px 폰이 최대 ~110px 스크롤됐음). 버튼 묶음은 두 배치 모두 맨 아래에 붙는다. */
+@media (max-height: 766px) {
   .loginIntro { padding-top: 72px; padding-bottom: 28px; gap: 24px; }
   .loginMascot { width: 143px; height: 180.231px; }
-  .loginActions { margin-top: auto; padding-bottom: 28px; }
+  .loginActions { padding-bottom: 28px; }
+}
+/* 시연 로그인은 위 시연 띠 (44px) 와 시연 버튼만큼 길어서 811px 까지 줄인 배치를 그대로 쓴다 (빼면 767px 에서 약 2px 넘침). */
+@media (max-height: 811px) {
+  .demoRoot .loginIntro { padding-bottom: 28px; }
+  .demoRoot .loginMascot { width: 143px; height: 180.231px; }
+}
+/* 약관 동의는 상태 표시줄 45 를 뺀 시안 배치가 약관 2줄이면 631px, 운영처럼 선택 약관 (마케팅) 1줄이 더 있으면
+   688px 이면 다 들어가서 687px 아래에서만 줄인다. */
+@media (max-height: 687px) {
   .consentBrand { margin-top: 92px; }
   .consentBody { margin-top: 36px; }
   .agreement { margin-top: 28px; }

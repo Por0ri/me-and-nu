@@ -181,9 +181,20 @@
    앱 공용 안내 토스트 (실패 · 준비 중 안내, 홈 카드 · 상세 · 머리줄 · 하단바 · 마이페이지 · 새로고침 공용).
    모양 = 더 볼래요 토스트 시안 (2026-12 '추가 수정사항' 3349:29923): #efe7ff 바탕 + #9c79e6 1px 테두리, 곡률 8, 안쪽 8,
    12/500/18 검정 가운데 (2026-12-03 사용자: 실패 · 준비 중 안내도 같은 상자, 체크 아이콘은 성공 토스트만).
-   자리 = 아래 것 (하단바 · AI 마스코트) 의 12px 위 (시안: 마스코트 위 12px). --pending-notice-bottom 으로 화면마다 정한다. */
-.pendingNotice { position: fixed; z-index: 8; left: 50%; bottom: calc(var(--pending-notice-bottom, 70px) + env(safe-area-inset-bottom)); display: flex; align-items: center; justify-content: center; gap: 10px; width: min(327px, calc(100vw - 48px)); min-height: 38px; margin: 0; padding: 8px; transform: translateX(-50%); border: 1px solid #9c79e6; border-radius: 8px; background: #efe7ff; color: #000; font-size: 12px; font-weight: 500; line-height: 18px; text-align: center; pointer-events: none; }
+   자리 = 아래 것 (하단바 · AI 마스코트) 의 12px 위 (시안: 마스코트 위 12px). --pending-notice-bottom 으로 화면마다 정한다.
+   가로 = 화면 폭에서 좌우 24px 뺀 만큼 꽉 차게 (PC 는 앱 칸 430px 안 382px). 토론 토스트와 같다 (2026-12-04 디자이너: 고정 폭 풀기). */
+.pendingNotice { position: fixed; z-index: 8; left: 50%; bottom: calc(var(--pending-notice-bottom, 70px) + env(safe-area-inset-bottom)); display: flex; align-items: center; justify-content: center; gap: 10px; width: min(382px, calc(100vw - 48px)); min-height: 38px; margin: 0; padding: 8px; transform: translateX(-50%); border: 1px solid #9c79e6; border-radius: 8px; background: #efe7ff; color: #000; font-size: 12px; font-weight: 500; line-height: 18px; text-align: center; pointer-events: none; }
 .pendingNotice img { flex: none; }
+/* 저절로 사라지는 안내 (lib/pivot/action-notice.ts) 는 주제 올리기 임시 저장 토스트 (debate.module.css .toast) 와 같은 3.6초:
+   아래에서 6px 올라오며 나타나 약 3초 보이고 0.6초 동안 흐려진다. 실패 안내는 그대로 남는다. */
+.pendingNotice[data-timed] { animation: pendingNoticeTimed 3.6s ease forwards; }
+@keyframes pendingNoticeTimed {
+  0% { opacity: 0; transform: translate(-50%, 6px); }
+  6%, 83% { opacity: 1; transform: translate(-50%, 0); }
+  100% { opacity: 0; transform: translate(-50%, 0); }
+}
+@keyframes pendingNoticeTimedStill { 0%, 83% { opacity: 1; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .pendingNotice[data-timed] { animation-name: pendingNoticeTimedStill; } }
 @media (max-width: 340px) {
   .brand { gap: 6px; } .headerMascot { right: 51px; }
 }
