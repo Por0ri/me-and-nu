@@ -1,7 +1,7 @@
 # 챗봇 지시문 · 규칙 · 말투
 
 - 담당: 서원. 11/17 부터 다음 작업은 준성 님이 이어 받는다 (정책 문서 9장)
-- 마지막 수정: 2026-12-03 (Asia/Seoul)
+- 마지막 수정: 2026-12-04 (Asia/Seoul)
 - 이 문서는 챗봇이 "무엇을 어떻게 말하는지"를 한곳에 모은다: LLM 에 주는 지시문, 답 앞뒤에서 코드가 지키는 규칙, 말투 · 캐릭터, 찾기 낱말, 화면 문구. 구조 · 정책 · 기록은 [CHATBOT_DESIGN_AND_POLICY.md](CHATBOT_DESIGN_AND_POLICY.md) 에 있다.
 - 현재 서비스 코드의 지시문은 2장, 미뉴의 말투는 4장에 있다. 3장의 '시험에서 본 점'은 11/17에 실행한 53개 질문의 기록이다.
 
@@ -237,7 +237,7 @@
 | 모델 | `gpt-6-luna` | llm.py `CHAT_MODEL` |
 | LLM 제한 시간 | 25초 | llm.py `ask_json` |
 | 화면이 답을 기다리는 시간 | 40초 (0.8초마다 확인) | chat-service.ts |
-| 하루 질문 수 | 한 사람 30 · 모든 사용자 합쳐 100 (베타 전, 베타 때 5,000. 한국 날짜 기준, Checking · 실서비스 합산) | 설정 `CHAT_DAILY_QUESTION_LIMIT` · `CHAT_DAILY_TOTAL_LIMIT` (서버 파일 `CHECKING_` · `MAIN_CHAT_DAILY_TOTAL_LIMIT`) |
+| 하루 질문 수 | 한 사람 50 · 모든 사용자 합쳐 3,000 (한국 날짜 기준, Checking · 실서비스 합산) | 설정 `CHAT_DAILY_QUESTION_LIMIT` · `CHAT_DAILY_TOTAL_LIMIT` (실서비스 서버 파일 `MAIN_CHAT_DAILY_QUESTION_LIMIT` · `MAIN_CHAT_DAILY_TOTAL_LIMIT`) |
 | 질문 길이 | 500자 | ai-question.ts · 백엔드 스키마 |
 | 고른 문장 길이 | 500자 | 백엔드 스키마 |
 | 답 출력 상한 | 2,000 토큰 (생각 토큰 포함, 넘으면 답 실패) | llm.py `MAX_OUTPUT_TOKENS` |

@@ -578,3 +578,99 @@ async def test_llm_call_caps_output_tokens(monkeypatch):
     monkeypatch.setattr(llm.settings, "llm_key", "test-key")
     assert await llm.ask_json("지시", "질문") == {"answer": "응"}
     assert sent["max_output_tokens"] == llm.MAX_OUTPUT_TOKENS == 2000
+
+
+# ---------- OpenAI 사용량 기록 (비용을 나중에 센다) ----------
+
+def _mock_openai(monkeypatch, payload):
+    import httpx
+
+    from app.integrations import llm
+
+    real_client = httpx.AsyncClient
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, json=payload))
+    monkeypatch.setattr(llm.httpx, "AsyncClient", lambda **kw: real_client(transport=transport, **kw))
+    monkeypatch.setattr(llm.settings, "llm_key", "test-key")
+    return llm
+
+
+@pytest.mark.asyncio
+async def test_llm_usage_is_kept_even_when_the_reply_is_broken(monkeypatch):
+    """출력 상한에 걸려 끊긴 답도 OpenAI 는 돈을 받는다. 답을 읽기 전에 사용량부터 넘긴다."""
+    llm = _mock_openai(monkeypatch, {
+        "model": "gpt-6-luna-2026-11-01",
+        "usage": {"input_tokens": 3400, "input_tokens_details": {"cached_tokens": 1600},
+                  "output_tokens": 2000, "output_tokens_details": {"reasoning_tokens": 1500}},
+        "output": [{"content": [{"type": "output_text", "text": '{"answer": "끊긴'}]}],
+    })
+    spent = []
+    with pytest.raises(llm.LlmUnavailable):
+        await llm.ask_json("지시", "질문", spent=spent)
+    assert len(spent) == 1 and spent[0]["seconds"] >= 0
+    assert {key: value for key, value in spent[0].items() if key != "seconds"} == {
+        "model": "gpt-6-luna-2026-11-01", "input": 3400, "cached": 1600, "output": 2000, "reasoning": 1500}
+
+
+def test_llm_usage_with_missing_or_odd_fields_becomes_zero():
+    """사용량 모양이 달라도 답은 실패하지 않는다."""
+    from app.integrations import llm
+
+    odd = {"usage": {"input_tokens": "많이", "output_tokens": -1, "input_tokens_details": None}}
+    assert llm._usage(odd, 1.234) == {
+        "model": llm.CHAT_MODEL, "input": 0, "cached": 0, "output": 0, "reasoning": 0, "seconds": 1.23}
+    assert llm._usage([], 0)["input"] == 0
+
+
+@pytest.mark.asyncio
+async def test_answer_keeps_llm_usage_without_showing_it(monkeypatch):
+    """답 줄에 합계(token_count)와 자세한 수(내부 표시)를 남긴다. 화면 응답에는 안 나가고, 저장 횟수는 그대로다."""
+    reply = {"kind": "chat", "answer": "그 장면은 다시 봐도 좋아.", "used": [], "usedFacts": [], "evidence": None}
+    db, job, _, ask = _answer_setup(monkeypatch, facts=[], reply=reply)
+    usage = {"model": "gpt-6-luna", "input": 3400, "cached": 1600, "output": 230, "reasoning": 156, "seconds": 4.0}
+
+    async def answer(*args, spent, **kwargs):
+        spent.append(usage)
+        return reply
+
+    ask.side_effect = answer
+    await chat_service._fill_answer(db, job)
+    assert job.token_count == 3630
+    assert job.notices == [{"code": chat_service.GENERAL}, {"code": chat_service.USAGE, **usage}]
+    assert db.commit.await_count == 2  # 연결 돌려주기 1번 + 답 저장 1번 (사용량 때문에 늘지 않음)
+
+    message = _assistant(message_body=job.message_body, result_type=job.result_type, notices=job.notices,
+                         answer_sources=job.answer_sources)
+    result = (await chat_service.get_job(_db_returning((message, object())), 1, 9001)).result
+    assert result.notices == []
+    assert result.context_coverage == "none"
+
+
+@pytest.mark.asyncio
+async def test_failed_answer_still_keeps_llm_usage(monkeypatch):
+    """OpenAI 가 응답한 뒤 실패해도 비용은 나갔다. 실패 표시와 같이, 원래 하던 실패 저장 한 번에 남긴다."""
+    from contextlib import asynccontextmanager
+
+    from app.db import session as db_session
+
+    job = SimpleNamespace(chat_message_id=12, notices=None, token_count=None)
+    db = SimpleNamespace(get=AsyncMock(return_value=job), rollback=AsyncMock(), commit=AsyncMock())
+    usage = {"model": "gpt-6-luna", "input": 3400, "cached": 0, "output": 2000, "reasoning": 1900, "seconds": 9.5}
+
+    @asynccontextmanager
+    async def session_factory():
+        yield db
+
+    async def fail_after_llm(_db, _job, spent):
+        spent.append(usage)
+        raise chat_service.llm.LlmUnavailable("LLM did not return JSON")
+
+    monkeypatch.setattr(db_session, "AsyncSessionLocal", session_factory)
+    monkeypatch.setattr(chat_service, "_fill_answer", fail_after_llm)
+    await chat_service.generate_answer(12)
+    assert job.notices == [{"code": chat_service.FAILED, "message": "답변 생성에 실패했습니다."},
+                           {"code": chat_service.USAGE, **usage}]
+    assert job.token_count == 5400
+    db.commit.assert_awaited_once()
+
+    failed = await chat_service.get_job(_db_returning((_assistant(notices=job.notices), object())), 1, 9001)
+    assert failed.status == "failed"
