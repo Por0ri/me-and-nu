@@ -22,7 +22,7 @@ test('design records are retained outside public and no public JSON carries Figm
   for (const expected of [
     'admin/sources.json', 'admin/member-sources.json', 'admin/notice-sources.json',
     'admin/report-sources.json', 'admin/statistics-sources.json',
-    'pivot/sources.json', 'pivot/bc-sources.json', 'pivot/detail/sources.json',
+    'pivot/sources.json', 'pivot/bc-sources.json', 'pivot/debate/sources.json', 'pivot/detail/sources.json',
     'pivot/home/sources.json', 'pivot/home/chrome/sources.json', 'pivot/home/search/sources.json',
     'pivot/inquiry/sources.json', 'pivot/loading/sources.json', 'pivot/my/sources.json',
     'pivot/report/sources.json', 'pivot/saved/sources.json', 'pivot/splash/sources.json',
