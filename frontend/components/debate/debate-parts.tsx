@@ -175,7 +175,7 @@ export function DebateGuide({ onClose }: { onClose: () => void }) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
-  // 단계 아이콘 · 화살표 · 전구는 피그마에서 내보낸 원본 그대로 (흰 32 상자 포함, public/pivot/debate/sources.json)
+  // 단계 아이콘 · 화살표 · 전구는 피그마에서 내보낸 원본 그대로 (흰 32 상자 포함, docs/asset-provenance/pivot/debate/sources.json)
   const steps: { icon: string; text: ReactNode }[] = [
     { icon: "/pivot/debate/guide-edit.svg", text: <>주제를 올리고<br />투표를 받아요<br />({RULES.votingDays}일)</> },
     { icon: "/pivot/debate/guide-groups.svg", text: <>{RULES.voteThreshold}표가 모이면<br />채팅방이 열려요<br />({RULES.roomHours}시간)</> },

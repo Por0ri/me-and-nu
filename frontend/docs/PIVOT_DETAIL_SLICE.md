@@ -41,7 +41,7 @@ Detail 진입 시 맨 위에서 제목에 포커스를 준다. 복귀 시 캐러
 원본은 [범수님 Detail 1272:3720](https://www.figma.com/design/iLGLjporSKRHdHBdhsKEvV?node-id=1272-3720), [AI 질문 바 1272:4128](https://www.figma.com/design/iLGLjporSKRHdHBdhsKEvV?node-id=1272-4128)이다.
 
 - 375px에서 대표 이미지 327×408, 좌우 여백 24px, 본문 14/20px, 모서리 8px, 피드백 상단 간격 48px, 하단 내비게이션 200×40px을 적용했다. 390px에서는 이미지 비율을 유지하며 폭을 늘린다.
-- 표지·공유·좋아요·저장은 기존 Home 에셋과 SHA-256이 같아 재사용했다. 뒤로가기와 Detail AI 아이콘을 추가했으며 `public/pivot/detail/sources.json`에 원본 노드와 해시를 기록했다. 임시 Figma URL은 런타임에서 사용하지 않는다.
+- 표지·공유·좋아요·저장은 기존 Home 에셋과 SHA-256이 같아 재사용했다. 뒤로가기와 Detail AI 아이콘을 추가했으며 `docs/asset-provenance/pivot/detail/sources.json`에 원본 노드와 해시를 기록했다. 임시 Figma URL은 런타임에서 사용하지 않는다.
 - 시안의 표지는 하이큐!!, 본문은 달빛천사 OST로 섞여 있다. Home과 Detail의 정합성을 위해 하이큐!! Mock 본문으로 교체했다. 현재 행사·가격 정보로 해석되지 않도록 예시임을 명시했다.
 - OS 상태바는 재현하지 않고 기존 44px Demo 안내를 유지한다. 시안의 45px 상태바와 차이로 대표 이미지 시작점은 y=93 대신 y=92이다.
 - 고정 좌표의 잘린 본문 대신 문서 스크롤을 사용한다. 스크롤 중에도 뒤로가기를 사용할 수 있도록 헤더를 고정하고, 하단 컨트롤과 본문이 겹치지 않도록 끝 여백을 둔다.
@@ -84,7 +84,7 @@ Detail 브라우저 검사는 세 콘텐츠 ID의 직접 접속·새로고침, �
 
 - `components/pivot/detail-controller.tsx`, `detail-screen.tsx`, `detail.module.css`, `home-detail-experience.tsx`.
 - `lib/pivot/detail.ts`, `detail-mock.ts`, `detail-service.ts`, `detail-navigation.ts`, `magazine-mock.ts`.
-- `public/pivot/detail/back.svg`, `ai.svg`, `sources.json`.
+- `public/pivot/detail/back.svg`, `ai.svg`; 제작 기록은 `docs/asset-provenance/pivot/detail/sources.json`.
 - `tests/pivot-detail.test.cjs`, `pivot-detail-browser-check.cjs`.
 - `docs/PIVOT_DETAIL_SLICE.md`.
 

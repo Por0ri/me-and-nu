@@ -160,7 +160,7 @@ test('Saved return snapshots are scoped to pathname and source and reject unsafe
   assert.equal(readHomeReturn({ path: snapshot.path, kind: 'demo', scrollY: 0, query: '', focusContentId: '', tracks: [], focusNavigation: 'external' }, snapshot.path, 'demo'), null);
 });
 test('Saved records the latest list and empty frames and reuses exact Figma assets', () => {
-  const manifest = JSON.parse(fs.readFileSync(path.join(root, 'public/pivot/saved/sources.json'), 'utf8'));
+  const manifest = JSON.parse(fs.readFileSync(path.join(root, 'docs/asset-provenance/pivot/saved/sources.json'), 'utf8'));
   assert.equal(manifest.nodeId, '1569:8811'); assert.equal(manifest.emptyNodeId, '1363:9389');
   assert.equal(manifest.layout.columns, 2); assert.equal(manifest.layout.panelWidth, 327);
   assert.equal(manifest.layout.cardWidth, 148); assert.equal(manifest.layout.cardHeight, 184.661);

@@ -7,6 +7,7 @@ are covered separately; these tests never connect to the configured database.
 import pytest
 from pydantic import ValidationError
 from sqlalchemy import Integer, JSON, MetaData, func, select
+from sqlalchemy.dialects import postgresql
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -14,6 +15,7 @@ from app.models import (
     ConsentHistory, Entity, EntityTag, NotificationSetting, OnboardingAnswersRecord,
     PreferenceTag, Tap, TapConsumptionType, TapEntity, TapPreferenceTag, TapTopic, Topic, UserAccount,
 )
+from app.repositories import onboarding_catalog_repository as works_repo
 from app.schemas.onboarding import OnboardingAnswersV2, OnboardingRequest, PreferenceOptionsRequest
 from app.services.cursor import encode_cursor
 from test_oauth_postgres_flow import (
@@ -191,6 +193,8 @@ def test_search_and_candidates_require_pending_authentication_and_post_csrf(v2_f
 @pytest.mark.parametrize("query,expected", [
     (None, []), ("   ", []), ("not present", []), ("ALIAS match", [11]),
     ("영웅", [11]), ("%_", [12]), ("Inactive", []),
+    # Marks are ignored like spaces, in the query and in names and aliases.
+    ("hero-academy!", [11]), ("영웅/학교", [11]), ("/;!", []),
 ])
 def test_search_handles_blank_aliases_literal_wildcards_and_inactive_rows(v2_flow, query, expected):
     flow = v2_flow
@@ -203,6 +207,12 @@ def test_search_handles_blank_aliases_literal_wildcards_and_inactive_rows(v2_flo
     assert [row["entityId"] for row in response.json()["items"]] == expected
     assert response.json()["nextCursor"] is None
     assert_no_onboarding_writes(flow)
+
+
+def test_postgres_search_drops_marks_in_one_translate_call():
+    sql = str(select(works_repo._compact(Entity.name)).compile(dialect=postgresql.dialect()))
+    assert sql.count("translate(") == 1 and "replace(" not in sql
+    assert works_repo.search_key(" Fate/Zero ") == works_repo.search_key("fate zero") == "fatezero"
 
 
 def test_search_pagination_is_stable_scoped_and_lets_untagged_works_be_chosen(v2_flow):

@@ -1,6 +1,6 @@
 "use client";
 import { Fragment, useEffect, useRef, useState, type Dispatch, type ImgHTMLAttributes } from "react";
-import assetManifest from "@/public/pivot/bc-sources.json";
+import onboardingAssets from "@/lib/pivot/onboarding-assets.json";
 import { useDragScroll } from "@/lib/pivot/drag-scroll";
 import { q1Choices, canAdvance, isStateComplete, selectionSummary, MAX_CONSUMPTION_TYPES, type OnboardingAction, type OnboardingState, type OnboardingStep } from "@/lib/pivot/onboarding";
 import { serviceCatalog, demoCatalog, type OnboardingCatalog } from "@/lib/pivot/onboarding-catalog";
@@ -11,7 +11,7 @@ import { useOnboardingNavigation } from "./use-onboarding-navigation";
 import styles from "./onboarding.module.css";
 
 function Asset({ screen, variable, ...props }: { screen: string; variable: string } & ImgHTMLAttributes<HTMLImageElement>) {
-  const asset = assetManifest.assets.find((item) => item.screen === screen && item.variable === variable);
+  const asset = onboardingAssets.find((item) => item.screen === screen && item.variable === variable);
   if (!asset) throw new Error("Missing local Figma asset: " + screen + "/" + variable);
   return <img src={"/pivot/" + asset.file} alt="" aria-hidden="true" {...props} />;
 }

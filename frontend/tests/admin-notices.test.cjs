@@ -81,7 +81,7 @@ test('production route excludes fixtures, unsafe HTML and browser draft storage 
   inspect('app/admin/notices/page.tsx'); assert.ok(seen.has('components/admin/notice-detail-panel.tsx')); assert.ok(seen.has('lib/admin-notice-write.ts')); assert.equal(model.noticeUnavailable.status, 'unavailable');
 });
 test('all seventeen original Figma SVG assets preserve their LF source hashes and root dimensions', () => {
-  const manifest = require('../public/admin/notice-sources.json'); assert.equal(manifest.assets.length, 17);
+  const manifest = require('../docs/asset-provenance/admin/notice-sources.json'); assert.equal(manifest.assets.length, 17);
   for (const asset of manifest.assets) {
     const bytes = fs.readFileSync(path.join(root, 'public/admin', asset.file)); assert.ok(bytes.length);
     // Git may check text out with CRLF on Windows; manifests hash the committed LF SVG source.

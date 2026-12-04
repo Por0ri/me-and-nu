@@ -599,6 +599,9 @@ async def test_search_ignores_spaces_and_names_a_work_without_cards(engine, monk
     frieren = await search(engine, "장송의프리렌")
     assert (frieren.works, frieren.contents) == (["장송의 프리렌"], [])
     assert (await search(engine, "sousounofrieren")).works == ["장송의 프리렌"]
+    # Marks are ignored like spaces.
+    assert (await search(engine, "sousou-no-frieren!")).works == ["장송의 프리렌"]
+    assert [card.id for card in (await search(engine, "하이-큐")).contents] == [503, 507, 508]
 
 
 @pytest.mark.asyncio

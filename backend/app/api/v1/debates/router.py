@@ -11,8 +11,12 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import AuthContext, get_auth_context, require_csrf, require_onboarding
+from app.core.exceptions import ApiError
+from app.core.security import hash_token
 from app.db.session import get_db
 from app.models import UserAccount
+from app.repositories.auth_session_repository import find_auth_session
+from app.repositories.user_repository import get_user_by_id
 from app.schemas.common import COMMON_ERRORS, ErrorResponse
 from app.schemas.debate import (
     DebateCreateRequest, DebateListResponse, DebateMessageRequest, DebateMessagesResponse, DebateMessageView,
@@ -232,10 +236,28 @@ async def stream(
     after: Annotated[int | None, Query(ge=0, le=9223372036854775807)] = None,
     last_event_id: Annotated[str | None, Header(alias="Last-Event-ID", max_length=30)] = None,
 ) -> StreamingResponse:
+    # Snapshot primitive values before prepare_stream rolls back its read
+    # transaction and expires ORM objects. No raw credential enters StreamPlan.
+    user_id, expires_at = user.user_id, context.session.expires_at
+    raw_token, store = context.raw_token, context.session_store
+    local_bypass = context.is_dev_bypass
+
+    async def revalidate_session() -> None:
+        # The existing explicitly opted-in loopback bypass has no stored
+        # session. Its eligibility was checked by the authentication dependency.
+        if not local_bypass:
+            session = await find_auth_session(db, raw_token, store=store, refresh=True)
+            if session is None or session.user_id != user_id or session.session_state != "active":
+                raise ApiError(401, "AUTH_REQUIRED", "로그인이 필요합니다.")
+        current_user = await get_user_by_id(db, user_id)
+        if current_user is None or current_user.account_status != "active" or current_user.onboarding_completed_at is None:
+            raise ApiError(401, "AUTH_REQUIRED", "로그인이 필요합니다.")
+
     # prepare_stream이 끝나면 DB 연결을 돌려주고 세션의 객체도 만료된다. 필요한 값은 그 전에 꺼낸다.
     plan = await room.prepare_stream(
-        db, user.user_id, debate_id,
-        resume_after=_resume_point(last_event_id, after), session_expires_at=context.session.expires_at,
+        db, user_id, debate_id,
+        resume_after=_resume_point(last_event_id, after), session_expires_at=expires_at,
+        session_token_hash=hash_token(raw_token), revalidate_session=revalidate_session,
     )
     return DebateStreamResponse(plan)
 

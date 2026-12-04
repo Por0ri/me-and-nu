@@ -13,6 +13,7 @@ import threading
 import time
 from datetime import timedelta
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 from fastapi.testclient import TestClient
@@ -171,7 +172,7 @@ def test_stream_sends_missed_chat_first_then_live_events_once(stream_clock):
 def test_stream_pings_while_quiet_and_says_closed_after_sending_what_is_left(stream_clock):
     async def scenario():
         subscriber = hub.subscribe(5, 7, limit=3)
-        frames = room.stream_events(_plan(subscriber))
+        frames = room.stream_events(_plan(subscriber, session_in=timedelta(hours=2)))
         assert await anext(frames) == "retry: 3000\n\n"
         assert await anext(frames) == "retry: 3000\n: ping\n\n"  # 빈 신호에 지금 기준 재연결 간격을 같이 싣는다
         hub.publish(5, _chat(1, sender=8))
@@ -457,10 +458,12 @@ def open_stream(debate_api, member, debate_id, **kwargs):
     client = TestClient(debate_api.api, cookies=dict(member.client.cookies))
     result = {}
     thread = threading.Thread(target=lambda: result.update(response=client.get(f"/api/v1/debates/{debate_id}/stream", **kwargs)), daemon=True)
+    existing = set(hub._rooms.get(debate_id, ()))
     thread.start()
-    # 스트림 쪽이 DB 일을 끝내고(prepare_stream) 기다리기 시작할 때까지 기다린다. 시험용 SQLite는 연결이 하나뿐이다.
+    # 이번 호출이 새로 연 스트림의 DB 작업이 끝나야 한다. 이미 열린 다른
+    # 스트림의 started는 시험용 SQLite 단일 연결이 준비됐다는 뜻이 아니다.
     deadline = time.monotonic() + 5
-    while not any(subscriber.started for subscriber in list(hub._rooms.get(debate_id, ()))):
+    while not any(subscriber not in existing and subscriber.started for subscriber in list(hub._rooms.get(debate_id, ()))):
         assert time.monotonic() < deadline and thread.is_alive(), result
         time.sleep(0.01)
     return thread, result
@@ -551,7 +554,9 @@ def test_prepare_stream_gives_the_db_connection_back_before_waiting(debate_api):
     async def scenario():
         with Session(debate_api.engine, expire_on_commit=False) as session:
             db = DebateSqliteSession(session, SimpleNamespace(enabled=False, answers_insert=False))
-            plan = await room.prepare_stream(db, author.user_id, debate_id, resume_after=0, session_expires_at=START + timedelta(hours=1))
+            plan = await room.prepare_stream(db, author.user_id, debate_id, resume_after=0,
+                session_expires_at=START + timedelta(hours=1), session_token_hash="a" * 64,
+                revalidate_session=AsyncMock())
             try:
                 # 스트림이 열려 있는 동안 DB 연결을 붙잡고 있지 않는다 (실서비스 연결은 2개뿐).
                 assert not session.in_transaction()

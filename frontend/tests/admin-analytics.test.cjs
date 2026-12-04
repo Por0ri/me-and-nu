@@ -139,7 +139,7 @@ test('shared metric cards preserve observed zero and distinguish a zero denomina
 });
 
 test('Figma SVG sources remain intact with their natural root dimensions', () => {
-  const manifest = require('../public/admin/statistics-sources.json'); assert.equal(manifest.assets.length, 14);
+  const manifest = require('../docs/asset-provenance/admin/statistics-sources.json'); assert.equal(manifest.assets.length, 14);
   for (const asset of manifest.assets) {
     const bytes = fs.readFileSync(path.join(root, 'public/admin', asset.file)); assert.ok(bytes.length);
     assert.equal(crypto.createHash('sha256').update(bytes).digest('hex'), asset.sha256, asset.file);

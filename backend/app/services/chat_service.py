@@ -54,7 +54,8 @@ INSUFFICIENT_MESSAGE = "확인된 자료가 부족해서 단정하진 않았어.
 GENERAL = "GENERAL_ANSWER"  # 내부 표시: 자료 없이 답한 잡담 · 일반 설명 · 분야 밖 안내 (contextCoverage none)
 SPOILER_CONFIRMATION = "스포일러가 포함돼. 그래도 알려줄까?"
 NO_CONTENT = "NO_MATCHING_CONTENT"  # 내부 표시: 글 찾기에서 맞는 글이 없었다 (contextCoverage none)
-INTERNAL_NOTICES = {TOPIC_SWITCH, GENERAL, NO_CONTENT}
+USAGE = "LLM_USAGE"  # 내부 표시: 이 답에 쓴 OpenAI 토큰 수 (비용을 나중에 센다, 정책 문서 6장)
+INTERNAL_NOTICES = {TOPIC_SWITCH, GENERAL, NO_CONTENT, USAGE}
 # LLM 이 나누는 질문 종류: 사실(근거 필요) · 글 찾기(카드로 답) · 잡담(혼자 답해도 됨) · 분야 밖(정중히 거절)
 ANSWER_KINDS = ("fact", "find", "chat", "out_of_scope")
 # answer_sources 안에서 답에 고른 글(카드)을 구분하는 표시. 글 번호만 저장하고 카드는 조회할 때 새로 만든다
@@ -416,15 +417,26 @@ async def generate_answer(job_id: int) -> None:
         job = await db.get(ChatMessage, job_id)
         if job is None:
             return
+        spent: list[dict] = []  # OpenAI 사용량. 답을 못 만들어도 OpenAI 가 응답했으면 비용은 나갔다
         try:
-            await _fill_answer(db, job)
+            await _fill_answer(db, job, spent)
         except Exception:  # 어떤 실패든 사용자에게는 실패 상태로 알린다.
             logger.exception("chat answer failed: job=%s", job_id)
             await db.rollback()
             job = await db.get(ChatMessage, job_id)
             if job is not None:
-                job.notices = [{"code": FAILED, "message": "답변 생성에 실패했습니다."}]
+                _set_notices(job, [{"code": FAILED, "message": "답변 생성에 실패했습니다."}], spent)
                 await db.commit()
+
+
+def _set_notices(job: ChatMessage, notices: list[dict], spent: list[dict]) -> None:
+    """답 줄에 표시와 OpenAI 사용량을 같이 적는다. 쿼리를 더 하지 않고 원래 하던 저장에 같이 실린다.
+
+    합계(입력 + 출력)는 token_count, 자세한 수는 화면에 안 나가는 내부 표시 USAGE 로 남긴다.
+    금액은 적지 않고 볼 때 가격을 곱한다 (가격이 바뀌어도 기록은 그대로 쓴다).
+    """
+    job.notices = notices + [{"code": USAGE, **usage} for usage in spent]
+    job.token_count = sum(usage["input"] + usage["output"] for usage in spent) if spent else None
 
 
 async def _anchor_work_ids(db: AsyncSession, content_id: int | None) -> list[int]:
@@ -508,7 +520,8 @@ def _evidence_history(history: list[ChatMessage]) -> list[ChatMessage]:
     return history
 
 
-async def _fill_answer(db: AsyncSession, job: ChatMessage) -> None:
+async def _fill_answer(db: AsyncSession, job: ChatMessage, spent: list[dict] | None = None) -> None:
+    spent = [] if spent is None else spent
     session = await db.get(ChatSession, job.chat_session_id)
     tap = await db.get(Tap, session.tap_id)
     topic = await catalog_repo.get_active_topic(db, tap.topic_id)
@@ -549,7 +562,7 @@ async def _fill_answer(db: AsyncSession, job: ChatMessage) -> None:
     # 실서비스 API 는 DB 연결이 2개뿐이라 쥐고 있으면 다른 화면이 DB 를 기다린다.
     # 여기까지는 읽기만 했고, 세션이 expire_on_commit=False 라 읽어 둔 값은 커밋 뒤에도 그대로 쓴다.
     await db.commit()
-    reply = await llm.ask_json(_instructions(), prompt)
+    reply = await llm.ask_json(_instructions(), prompt, spent=spent)
     if reply.get("kind") == "spoiler_check":
         # 근거 제목에도 반전이 들어갈 수 있으므로 확인 턴은 질문만 반환한다.
         reply = {"kind": "chat", "answer": SPOILER_CONFIRMATION}
@@ -595,6 +608,6 @@ async def _fill_answer(db: AsyncSession, job: ChatMessage) -> None:
     job.result_type = "blocked" if kind == "out_of_scope" else "answer"
     job.message_body = answer
     job.answer_sources = sources + fact_sources + cards
-    job.notices = notices
+    _set_notices(job, notices, spent)
     job.written_at = datetime.now(timezone.utc)
     await db.commit()

@@ -124,9 +124,9 @@ for (const cause of ['lost', 'uncapturederror']) test(`Device ${cause} returns t
 test('Original setup/render and WGSL are preserved independently of the Figma editor registration', () => {
   const source = fs.readFileSync(path.join(folder, 'figma-source.js'), 'utf8').replace(/\r\n/g, '\n');
   const original = source.slice(source.indexOf('export function setup'), source.indexOf('defineProperties(Effect'));
-  const manifest = JSON.parse(fs.readFileSync(path.join(folder, 'source.json')));
+  const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, '../docs/asset-provenance/pivot/moving-gradient/source.json')));
   assert.equal(crypto.createHash('sha256').update(original).digest('hex'), manifest.setupRenderSha256);
-  assert.equal(JSON.parse(fs.readFileSync(path.join(folder, 'features.json'))).isAnimated, true);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(__dirname, '../docs/asset-provenance/pivot/moving-gradient/features.json'))).isAnimated, true);
 });
 test('Original renderer receives milliseconds and exact Figma settings instead of its editor defaults', () => {
   const writes = [], buffers = [], pass = { setPipeline() {}, setBindGroup() {}, setVertexBuffer() {}, setIndexBuffer() {}, draw() {}, drawIndexed() {}, end() {} };

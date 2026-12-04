@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const { chromium } = require(process.env.PIVOT_PLAYWRIGHT_MODULE || 'playwright');
 const base = process.argv[2] || 'http://127.0.0.1:3197';
 const output = process.argv[3] || path.resolve(__dirname, '../../.preview-pivot/admin-members-1117/icon-results');
-const manifest = require('../public/admin/member-sources.json');
+const manifest = require('../docs/asset-provenance/admin/member-sources.json');
 const results = [];
 assert.ok(['127.0.0.1', 'localhost'].includes(new URL(base).hostname));
 for (const asset of manifest.assets) {

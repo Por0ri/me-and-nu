@@ -45,11 +45,13 @@ RUNTIME_KEYS = ("MAIN_POSTGRES_PASSWORD", "MAIN_REDIS_PASSWORD", "MAIN_FORWARDED
     "MAIN_KAKAO_OAUTH_ENABLED", "MAIN_KAKAO_CLIENT_ID", "MAIN_KAKAO_CLIENT_SECRET",
     "MAIN_NAVER_OAUTH_ENABLED", "MAIN_NAVER_CLIENT_ID", "MAIN_NAVER_CLIENT_SECRET",
     "MAIN_LLM_KEY", "MAIN_DICT_DATABASE_URL", "MAIN_CHAT_DAILY_TOTAL_LIMIT")
-OPTIONAL_DEFAULTS = {"MAIN_DEBATE_ENABLED": "false", "MAIN_DEBATE_VOTE_THRESHOLD": "10"}
+# Optional, so older server files keep working; the chatbot default matches the backend.
+OPTIONAL_DEFAULTS = {"MAIN_DEBATE_ENABLED": "false", "MAIN_DEBATE_VOTE_THRESHOLD": "10",
+    "MAIN_CHAT_DAILY_QUESTION_LIMIT": "50"}
 KEYS = set(FIXED) | set(ATTESTATIONS) | set(CHOICES) | set(GENERATION_LIMITS) | set(RUNTIME_KEYS) | set(OPTIONAL_DEFAULTS)
 # Chatbot dictionary: the read-only menu_dict database inside the shared Checking PostgreSQL (same as Checking).
 DICT_URL = re.compile(r"postgresql\+psycopg://menu_dict_reader:([0-9a-f]{64})@postgres:5432/menu_dict")
-# All users' chatbot questions per day: an explicit 1-999999 so a typo can never mean "unlimited" (0).
+# Chatbot questions per day (all users, and one user): an explicit 1-999999 so a typo can never mean "unlimited" (0).
 DAILY_LIMIT = re.compile(r"[1-9][0-9]{0,5}")
 
 
@@ -114,6 +116,9 @@ def validate(values: dict[str, str]) -> dict:
     if not DAILY_LIMIT.fullmatch(values["MAIN_CHAT_DAILY_TOTAL_LIMIT"]):
         raise GuardError("MAIN_CHAT_DAILY_TOTAL_LIMIT must be a whole number from 1 to 999999 "
                          "(all users' chatbot questions per day, shared with Checking)")
+    if not DAILY_LIMIT.fullmatch(values["MAIN_CHAT_DAILY_QUESTION_LIMIT"]):
+        raise GuardError("MAIN_CHAT_DAILY_QUESTION_LIMIT must be a whole number from 1 to 999999 "
+                         "(one user's chatbot questions per day)")
     try:
         address = ip_address(values["MAIN_FORWARDED_ALLOW_IPS"])
         if address.is_unspecified:
@@ -166,6 +171,7 @@ def validate(values: dict[str, str]) -> dict:
         "chatbot_llm_key": "set" if values["MAIN_LLM_KEY"] else "empty",
         "chatbot_dictionary": "set" if values["MAIN_DICT_DATABASE_URL"] else "empty",
         "chatbot_daily_total_limit": int(values["MAIN_CHAT_DAILY_TOTAL_LIMIT"]),
+        "chatbot_daily_question_limit": int(values["MAIN_CHAT_DAILY_QUESTION_LIMIT"]),
     }
 
 
@@ -209,6 +215,7 @@ def validate_config(config: dict, values: dict[str, str]) -> None:
         # Only the chatbot key and dictionary come from the server file; empty keeps the chatbot off.
         "LLM_KEY": values["MAIN_LLM_KEY"], "DICT_DATABASE_URL": values["MAIN_DICT_DATABASE_URL"],
         "CHAT_DAILY_TOTAL_LIMIT": values["MAIN_CHAT_DAILY_TOTAL_LIMIT"],
+        "CHAT_DAILY_QUESTION_LIMIT": values["MAIN_CHAT_DAILY_QUESTION_LIMIT"],
         "DEBATE_ENABLED": values["MAIN_DEBATE_ENABLED"],
         "DEBATE_VOTE_THRESHOLD": values["MAIN_DEBATE_VOTE_THRESHOLD"],
         "ADMIN_RECOMMENDATION_EVALUATION_PATH": "/app/admin-evaluation/evaluation.json",

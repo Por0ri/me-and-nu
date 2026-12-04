@@ -32,7 +32,7 @@
 
 ## 원본 에셋
 
-`frontend/public/admin/report-sources.json`에 슬롯·노드·출처 URL·SHA-256·원본 크기를 기록했다. TLS 인증서 검증을 유지한 curl 다운로드로 비교했다.
+`frontend/docs/asset-provenance/admin/report-sources.json`에 슬롯·노드·출처 URL·SHA-256·원본 크기를 기록했다. TLS 인증서 검증을 유지한 curl 다운로드로 비교했다.
 
 - SVG 12개 중 11개는 기존 파일과 바이트 단위로 일치하여 재사용했다. 새 파일은 20×20 `reports-active.svg`이며 `-text` 속성으로 원본 바이트를 보존한다.
 - 필터의 네 원본 화살표는 모두 기존 24×24 `sort-down.svg`와 일치했다. 열림 상태는 이미지 크기를 바꾸지 않고 래퍼를 회전한다.
@@ -66,7 +66,7 @@
 - `frontend/components/admin/admin-navigation.tsx`, `admin-status.tsx`: 공통 메뉴·브레드크럼·조회 상태 재사용.
 - `frontend/lib/admin-reports.ts`: 화면 모델·문구·날짜·출처 URL 처리.
 - `frontend/next-env.d.ts`: Next가 생성한 빌드 route type 참조.
-- `frontend/public/admin/reports-active.svg`, `report-sources.json`, `.gitattributes`: 원본 에셋·출처·바이트 보존.
+- `frontend/public/admin/reports-active.svg`, `frontend/docs/asset-provenance/admin/report-sources.json`, `.gitattributes`: 원본 에셋·출처·바이트 보존.
 - `frontend/tests/admin-reports.test.cjs`, `admin-reports-browser-check.cjs`, `prepare-admin-reports-preview.cjs`: 단위·브라우저·격리 복사본 검사.
 - `frontend/tests/fixtures/admin-reports.ts`, `admin-reports-page.tsx`, `assets/report-cover.png`: 테스트 전용 샘플·페이지·원본 이미지.
 - `docs/ADMIN_REPORTS_FIGMA_2026-11-18.md`: 구현과 검증 기록.
