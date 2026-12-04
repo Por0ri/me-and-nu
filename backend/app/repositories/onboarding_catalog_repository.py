@@ -1,6 +1,6 @@
 """Read the curated onboarding catalogue; these operations never persist choices."""
 
-from sqlalchemy import Boolean, String, exists, func, or_, select
+from sqlalchemy import Boolean, String, exists, func, literal, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.sql.functions import GenericFunction
@@ -33,9 +33,19 @@ def _postgres_without_marks(element, compiler, **kwargs):
 @compiles(_WithoutMarks, "sqlite")
 def _sqlite_without_marks(element, compiler, **kwargs):
     (column,) = list(element.clauses)
-    for mark in IGNORED_MARKS:
-        column = func.replace(column, mark, "")
-    return compiler.process(column, **kwargs)
+    # A nested replace() per mark overflows the fixed parser stack in Linux
+    # SQLite builds. Apply one mark per recursive row instead, keeping SQL
+    # expression depth constant. The scalar subquery stays correlated with
+    # either the outer entity name or the current json_each alias value.
+    value = compiler.process(column, **kwargs)
+    marks = compiler.process(literal(IGNORED_MARKS), **kwargs)
+    return (
+        "(WITH RECURSIVE search_marks(value, remaining) AS ("
+        f"SELECT {value}, {marks} UNION ALL "
+        "SELECT replace(value, substr(remaining, 1, 1), ''), substr(remaining, 2) "
+        "FROM search_marks WHERE remaining != ''"
+        ") SELECT value FROM search_marks WHERE remaining = '')"
+    )
 
 
 class _AliasMatches(GenericFunction):
