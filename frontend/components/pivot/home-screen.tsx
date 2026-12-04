@@ -3,7 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { orderedHomeSlides, type HomeCardModel, type HomeDetailHandler, type HomeSlideModel, type HomeState, type HomeWorkSuggestion } from "@/lib/pivot/home";
 import type { RecentSearch } from "@/lib/pivot/recent-search";
-import { dismissActionNotice } from "@/lib/pivot/action-notice";
+import { dismissActionNotice, isTimedNotice, noticeKey } from "@/lib/pivot/action-notice";
 import { bookmarkPending, bookmarkValue, type BookmarkControls } from "@/lib/pivot/bookmark-service";
 import { ContentCarousel } from "./content-carousel";
 import { HomeEntryImage } from "./home-entry-image";
@@ -100,7 +100,7 @@ export function HomeNavigation({ onHome, onSaved, onTalk, onMy, active = "home",
       {chat ? <HomeAIChat expanded={aiExpanded} onExpandedChange={setAiExpanded} onViewDetail={onViewDetail} />
         : <HomeAIButton onNotice={onNotice ?? setNotice} />}
     </div>}
-    {notice ? <p className={styles.pendingNotice} role="status">{notice}</p> : null}
+    {notice ? <p key={noticeKey(localNotice)} className={styles.pendingNotice} role="status" data-timed={isTimedNotice(notice) || undefined}>{notice}</p> : null}
   </>;
 }
 
@@ -348,7 +348,7 @@ export function HomeCard({ card, demo, onViewDetail, bookmarks, notice, onNotice
       })}
     </div>
     {/* 카드 안 흰 상자 대신 앱 공용 안내 토스트 (화면 아래, 마스코트 위 12px) */}
-    {actionNotice ? <p role="status" className={styles.pendingNotice}>{actionNotice}</p> : null}
+    {actionNotice ? <p key={noticeKey(notice ?? localNotice)} role="status" className={styles.pendingNotice} data-timed={isTimedNotice(actionNotice) || undefined}>{actionNotice}</p> : null}
     <div className={styles.detail}>
       <button type="button" className={styles.detailButton} data-home-detail={card.detailContentId}
         aria-label={`${card.title} 자세히 보기`} aria-describedby={!onViewDetail ? `${id}-detail-help` : undefined}
@@ -453,6 +453,6 @@ export function PivotHomeScreen({ state, demo, query, onQueryChange, onSearch, s
     </section> : null}
     {demo && onRestart ? <footer className={styles.footer}><button type="button" onClick={onRestart} className={styles.button}>처음부터 시연</button></footer> : null}
     <HomeNavigation onMy={onMy} onSaved={onSaved} onNotice={pending} chat={!demo} onViewDetail={onViewDetail} />
-    {notice.message && !notice.postId ? <p className={styles.pendingNotice} role="status">{notice.message}</p> : null}
+    {notice.message && !notice.postId ? <p key={noticeKey(notice)} className={styles.pendingNotice} role="status" data-timed={isTimedNotice(notice.message) || undefined}>{notice.message}</p> : null}
   </main>;
 }
