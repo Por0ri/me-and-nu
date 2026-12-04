@@ -162,6 +162,8 @@ def test_real_pg_search_candidates_and_atomic_completion(api_pg):
     response = client.get("/api/v1/onboarding/works",params={"topicId":1,"q":"100%_literal"})
     assert response.status_code == 200, response.text
     assert [r["entityId"] for r in response.json()["items"]] == [1]
+    marked = client.get("/api/v1/onboarding/works",params={"topicId":1,"q":"alias/100%_literal!"})
+    assert [r["entityId"] for r in marked.json()["items"]] == [1]
     first = client.get("/api/v1/onboarding/works",params={"topicId":1,"q":"가상","limit":1}).json()
     second = client.get("/api/v1/onboarding/works",params={"topicId":1,"q":"가상","limit":1,"cursor":first["nextCursor"]}).json()
     assert [first["items"][0]["entityId"],second["items"][0]["entityId"]] == [1,2]
