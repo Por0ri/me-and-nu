@@ -1,6 +1,7 @@
 """OpenAI Responses API 호출. 에이전트와 같은 키(LLM_KEY)와 모델을 쓴다."""
 
 import json
+import time
 
 import httpx
 
@@ -25,10 +26,36 @@ def _output_text(payload: dict) -> str:
     return payload.get("output_text") or ""
 
 
-async def ask_json(instructions: str, prompt: str, *, timeout: float = 25.0) -> dict:
-    """JSON 한 덩어리로 답하라고 시키고, 파싱한 dict를 돌려준다."""
+def _number(data, *path: str) -> int:
+    """사용량 숫자 하나. 모양이 다르면 0 으로 둔다 (사용량 때문에 답이 실패하지 않게)."""
+    for key in path:
+        data = data.get(key) if isinstance(data, dict) else None
+    return data if isinstance(data, int) and data >= 0 else 0
+
+
+def _usage(payload, seconds: float) -> dict:
+    """OpenAI 가 응답에 같이 보내는 사용량. 금액은 볼 때 가격을 곱해 센다 (정책 문서 6장)."""
+    model = payload.get("model") if isinstance(payload, dict) else None
+    return {
+        "model": model if isinstance(model, str) else CHAT_MODEL,
+        "input": _number(payload, "usage", "input_tokens"),  # 캐시된 토큰 포함
+        "cached": _number(payload, "usage", "input_tokens_details", "cached_tokens"),
+        "output": _number(payload, "usage", "output_tokens"),  # 생각 토큰 포함
+        "reasoning": _number(payload, "usage", "output_tokens_details", "reasoning_tokens"),
+        "seconds": round(seconds, 2),
+    }
+
+
+async def ask_json(
+    instructions: str, prompt: str, *, timeout: float = 25.0, spent: list[dict] | None = None
+) -> dict:
+    """JSON 한 덩어리로 답하라고 시키고, 파싱한 dict를 돌려준다.
+
+    spent 를 주면 이번 호출의 사용량을 넣는다. 답이 깨져 실패해도 비용은 나갔으니 답을 읽기 전에 넣는다.
+    """
     if not settings.llm_key:
         raise LlmUnavailable("LLM_KEY is not configured")
+    started = time.perf_counter()
     try:
         async with httpx.AsyncClient(timeout=timeout) as client:
             response = await client.post(
@@ -47,7 +74,10 @@ async def ask_json(instructions: str, prompt: str, *, timeout: float = 25.0) -> 
         raise LlmUnavailable(str(exc)) from exc
     if response.is_error:
         raise LlmUnavailable(f"HTTP {response.status_code}: {response.text[:300]}")
-    text = _output_text(response.json()).strip()
+    payload = response.json()
+    if spent is not None:
+        spent.append(_usage(payload, time.perf_counter() - started))
+    text = _output_text(payload).strip()
     try:
         return json.loads(text)
     except json.JSONDecodeError as exc:
