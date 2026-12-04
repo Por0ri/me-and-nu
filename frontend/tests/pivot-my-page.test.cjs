@@ -117,7 +117,7 @@ test('Service uses the shared client without direct fetch, storage, OAuth or Moc
   }
 });
 test('My Page assets retain their source hashes; shared chrome is an exact Figma match', () => {
-  const manifest = JSON.parse(fs.readFileSync(path.join(root, 'public/pivot/my/sources.json'), 'utf8'));
+  const manifest = JSON.parse(fs.readFileSync(path.join(root, 'docs/asset-provenance/pivot/my/sources.json'), 'utf8'));
   assert.equal(manifest.nodeId, '1299:4600');
   for (const asset of manifest.assets) {
     const bytes = fs.readFileSync(path.join(root, 'public', asset.path));

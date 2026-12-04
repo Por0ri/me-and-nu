@@ -19,6 +19,7 @@ from app.core.redis import get_redis
 from app.core.security import hash_token, set_session_cookie
 from app.db.session import get_db
 from app.repositories.auth_session_repository import (
+    close_session_streams,
     create_auth_session,
     discard_uncommitted_session,
     find_auth_session,
@@ -187,6 +188,7 @@ async def login_callback(
         )
         await revoke_auth_session(previous, store=store)
         await db.commit()
+        close_session_streams(hash_token(raw_cookie))
         response = _redirect("/pivot/login" if restoring else "/pivot/home" if complete else "/pivot/consent")
         set_session_cookie(response, raw_token)
         return response

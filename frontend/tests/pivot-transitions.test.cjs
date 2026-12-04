@@ -286,7 +286,7 @@ test('Splash preserves authored poses and server-renders the static fallback bef
 });
 
 test('Splash pose animation uses 800ms states, respects reduced motion, and leaves navigation timing unchanged', () => {
-  const manifest = JSON.parse(fs.readFileSync(path.join(root, 'public/pivot/splash/sources.json'), 'utf8'));
+  const manifest = JSON.parse(fs.readFileSync(path.join(root, 'docs/asset-provenance/pivot/splash/sources.json'), 'utf8'));
   assert.equal(manifest.stateDurationMs, 800); assert.equal(manifest.periodMs, 1600);
   assert.equal(manifest.shaderImplemented, true);
   const css = fs.readFileSync(path.join(root, 'components/pivot/pivot.module.css'), 'utf8');
@@ -296,7 +296,7 @@ test('Splash pose animation uses 800ms states, respects reduced motion, and leav
 });
 test('All scoped loading assets are present and retain their recorded source hashes', () => {
   const folder = path.join(root, 'public/pivot/loading');
-  const manifest = JSON.parse(fs.readFileSync(path.join(folder, 'sources.json'), 'utf8'));
+  const manifest = JSON.parse(fs.readFileSync(path.join(root, 'docs/asset-provenance/pivot/loading/sources.json'), 'utf8'));
   assert.equal(manifest.assets.length, 7);
   for (const asset of manifest.assets) {
     const content = fs.readFileSync(path.join(folder, asset.file));

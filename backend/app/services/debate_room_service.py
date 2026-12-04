@@ -16,7 +16,7 @@ import asyncio
 import json
 import math
 import random
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
@@ -257,6 +257,7 @@ class StreamPlan:
 
 async def prepare_stream(
     db: AsyncSession, user_id: int, debate_id: int, *, resume_after: int | None, session_expires_at: datetime,
+    session_token_hash: str, revalidate_session: Callable[[], Awaitable[None]],
 ) -> StreamPlan:
     """구독을 먼저 등록하고 놓친 메시지를 읽은 뒤 DB 연결을 돌려준다 (구독 → 다시 읽기 순서라 빈틈이 없다)."""
     debate = await _open_debate(db, debate_id, lock=False)
@@ -265,7 +266,8 @@ async def prepare_stream(
         # 참여하기 전의 채팅은 다시 보내지 않는다.
         resume_after = max(resume_after, member.history_after_message_id)
     try:
-        subscriber = hub.subscribe(debate_id, user_id, settings.debate_stream_per_user)
+        subscriber = hub.subscribe(debate_id, user_id, settings.debate_stream_per_user,
+                                   session_token_hash=session_token_hash)
     except StreamLimitError as exc:
         raise ApiError(429, "DEBATE_STREAM_LIMIT", "동시에 열 수 있는 실시간 연결 수를 넘었습니다. 다른 창을 닫고 다시 시도해 주세요.") from exc
     try:
@@ -282,9 +284,18 @@ async def prepare_stream(
             else:
                 replay = [_view(message, nickname, user_id) for message, nickname in rows]
         closes_at = core._aware(debate.closes_at)
-        # 여기서부터는 DB를 쓰지 않는다. 연결을 풀에 돌려줘야 스트림이 열려 있어도 다른 요청이 막히지 않는다.
-        # (롤백하면 세션에 읽어 둔 객체가 만료되므로, 필요한 값은 위에서 모두 꺼내 두었다.)
+        # 이전 읽기 트랜잭션을 끝내고 세션을 새로 검사한다. 최종 검사 뒤에도
+        # 연결을 돌려줘야 열린 스트림이 다른 요청을 막지 않는다. 롤백은 ORM
+        # 객체를 만료시키므로 필요한 값은 위에서 모두 꺼내 두었다.
         await db.rollback()
+        # Authentication ran before subscription. Re-read after registration and
+        # after ending the old transaction, so a completed logout cannot slip
+        # between the initial dependency and this stream. A later logout closes
+        # the registered subscriber, including one waiting for its response.
+        await revalidate_session()
+        await db.rollback()
+        if subscriber.session_revoked:
+            raise ApiError(401, "AUTH_REQUIRED", "로그인이 필요합니다.")
     except BaseException:
         hub.unsubscribe(subscriber)
         raise
@@ -313,19 +324,25 @@ async def stream_events(plan: StreamPlan) -> AsyncIterator[str]:
     replayed = {message.message_id for message in plan.replay}
     try:
         yield f"retry: {retry_milliseconds()}\n\n"
+        if _session_ended(plan):
+            yield _frame("session-expired", {})
+            return
         if plan.resync:
             yield _frame("resync", {})
         for message in plan.replay:
+            if _session_ended(plan):
+                yield _frame("session-expired", {})
+                return
             yield _frame("chat", message.model_dump(by_alias=True, mode="json"), event_id=message.message_id)
         while True:
+            if _session_ended(plan):
+                yield _frame("session-expired", {})
+                return
             if subscriber.queue.empty():
                 # 받아 둔 이벤트를 다 보낸 뒤에만 종료 시각을 본다 (끝나기 직전 채팅도 빠짐없이 보내게).
                 now = core.utcnow()
                 if now >= plan.closes_at:
                     yield _frame("closed", {"debateId": subscriber.debate_id})
-                    return
-                if now >= plan.session_expires_at:
-                    yield _frame("session-expired", {})
                     return
                 wait = min(settings.debate_stream_heartbeat_seconds, (min(plan.closes_at, plan.session_expires_at) - now).total_seconds())
                 try:
@@ -336,6 +353,11 @@ async def stream_events(plan: StreamPlan) -> AsyncIterator[str]:
                     continue
             else:
                 batch = []
+            # queue.get() can resume after logout or expiry. Never drain a
+            # confidential batch just because it was queued while authorized.
+            if _session_ended(plan):
+                yield _frame("session-expired", {})
+                return
             # 밀려 있으면 쌓인 이벤트를 한 번에 묶어 보낸다. 보내는 횟수가 줄어서 바쁠 때 따라잡기 쉽다.
             while len(batch) < BATCH_MAX and not subscriber.queue.empty():
                 batch.append(subscriber.queue.get_nowait())
@@ -353,11 +375,21 @@ async def stream_events(plan: StreamPlan) -> AsyncIterator[str]:
                     continue
                 chunks.append(_render(event, subscriber.user_id))
             if chunks:
+                if _session_ended(plan):
+                    yield _frame("session-expired", {})
+                    return
                 yield "".join(chunks)
             if closing:
                 return
     finally:
+        plan.replay.clear()
+        while not subscriber.queue.empty():
+            subscriber.queue.get_nowait()
         hub.unsubscribe(subscriber)
+
+
+def _session_ended(plan: StreamPlan) -> bool:
+    return plan.subscriber.session_revoked or core.utcnow() >= plan.session_expires_at
 
 
 def _render(event: HubEvent, user_id: int) -> str:

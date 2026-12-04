@@ -8,7 +8,7 @@ const production = process.argv[3] || 'http://127.0.0.1:3198';
 const output = process.argv[4] || path.resolve(__dirname, '../../.preview-pivot/admin-reports-1118/results');
 const local = url => url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname);
 assert.ok(local(new URL(fixture)) && local(new URL(production)));
-const results = [], manifest = require('../public/admin/report-sources.json');
+const results = [], manifest = require('../docs/asset-provenance/admin/report-sources.json');
 
 async function verify(browser, width) {
   const context = await browser.newContext({ viewport: { width, height: 1117 }, serviceWorkers: 'block' });

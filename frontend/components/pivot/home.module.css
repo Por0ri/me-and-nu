@@ -96,7 +96,7 @@
 /* Centred on the screen under the result title: 156px are above it (header and search box 100px +
    title row 56px), so leaving 156px below as well puts its middle at the middle of the screen. */
 .searchEmpty { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: calc(100svh - 312px); }
-/* 결과 없음 (2026-12 피그마 2019:15786, 홈 · 토론방 공용): 피그마가 126×67 로 잘라 둔 마스코트 원본 (public/pivot/home/search/sources.json,
+/* 결과 없음 (2026-12 피그마 2019:15786, 홈 · 토론방 공용): 피그마가 126×67 로 잘라 둔 마스코트 원본 (docs/asset-provenance/pivot/home/search/sources.json,
    1x/2x/3x) 바로 아래 연보라 상자 (#efe7ff · 모서리 8 · 위아래 14 · 좌우 8), 제목 600 16/24 #3f3f46 → 4 → 도움말 500 11/16 */
 .searchEmptyMascot { display: block; width: 126px; height: 67px; }
 .searchEmptyCard { position: relative; width: 100%; padding: 14px 8px; border-radius: 8px; background: #efe7ff; }

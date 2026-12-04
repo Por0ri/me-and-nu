@@ -47,6 +47,7 @@ def auth_environment(monkeypatch: pytest.MonkeyPatch):
         raw = create_session_id()
         row = SimpleNamespace(
             user_id=user_id, session_state=session_state,
+            session_token_hash=hash_token(raw),
             csrf_token_hash=hash_token(csrf_token_for_session(raw)),
             revoked_at=None,
             expires_at=datetime.now(timezone.utc) + timedelta(minutes=30),

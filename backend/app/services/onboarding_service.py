@@ -3,8 +3,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import AuthContext
 from app.core.exceptions import ApiError
+from app.core.security import hash_token
 from app.models import NotificationSetting, OnboardingAnswersRecord, Tap, TapEntity, TapPreferenceTag, UserAccount
 from app.repositories.auth_session_repository import (
+    close_session_streams,
     create_auth_session,
     discard_uncommitted_session,
     revoke_auth_session,
@@ -130,6 +132,7 @@ async def complete_onboarding(
             db, user_id=user.user_id, session_state="active", store=context.session_store
         )
         await db.commit()
+        close_session_streams(hash_token(context.raw_token))
 
         active_topic = ActiveTopic(
             id=topic.topic_id,

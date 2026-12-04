@@ -31,7 +31,7 @@ clean 작업 트리에서 `git fetch origin Checking`으로 최신 `66494e1406e7
 
 ## 원본 에셋
 
-`frontend/public/admin/notice-sources.json`은 원본 노드·프레임·다운로드 URL·SHA-256·root 크기를 기록한다. 인증서 검증을 유지한 curl 다운로드로 기존 파일과 비교했다. SVG 17개 중 11개는 기존 파일과 바이트가 같아 재사용했고, 다음 6개를 추가했다.
+`frontend/docs/asset-provenance/admin/notice-sources.json`은 원본 노드·프레임·다운로드 URL·SHA-256·root 크기를 기록한다. 인증서 검증을 유지한 curl 다운로드로 기존 파일과 비교했다. SVG 17개 중 11개는 기존 파일과 바이트가 같아 재사용했고, 다음 6개를 추가했다.
 
 - `notices-active.svg`: 20×20 활성 메뉴 아이콘.
 - `notice-forward.svg`: 15×24 목록 상세 화살표.
@@ -77,7 +77,7 @@ node tests/prepare-admin-notices-preview.cjs
 - `frontend/components/admin/admin-navigation.tsx`, `admin-status.tsx`: 기존 공통 메뉴·브레드크럼·조회 상태 확장.
 - `frontend/lib/admin-notices.ts`: 화면 모델과 한국 시간 표시.
 - `frontend/public/admin/notices-active.svg`, `notice-forward.svg`, `notice-switch-off.svg`, `notice-switch-on.svg`, `notice-calendar.svg`, `notice-clock.svg`: 원본 SVG 6개.
-- `frontend/public/admin/notice-sources.json`, `.gitattributes`: 출처·크기·해시와 바이트 보존.
+- `frontend/docs/asset-provenance/admin/notice-sources.json`, `.gitattributes`: 출처·크기·해시와 바이트 보존.
 - `frontend/tests/admin-notices.test.cjs`, `admin-notices-browser-check.cjs`, `prepare-admin-notices-preview.cjs`: 단위·브라우저·fixture 격리 검증.
 - `frontend/tests/fixtures/admin-notices.ts`, `admin-notices-page.tsx`: 테스트 전용 예시 데이터와 화면 연결.
 - `docs/ADMIN_NOTICES_FIGMA_2026-11-18.md`: 구현·검증 기록.

@@ -56,6 +56,8 @@ class Subscriber:
     # 스트림이 실제로 흐르기 시작했는지. 시작하지 못한 채 오래된 구독은 허브가 치운다.
     started: bool = False
     registered_at: float = field(default_factory=time.monotonic)
+    session_token_hash: str | None = field(default=None, repr=False)
+    session_revoked: bool = False
 
 
 class DebateHub:
@@ -64,8 +66,9 @@ class DebateHub:
         self._rooms: dict[int, set[Subscriber]] = defaultdict(set)
         self._per_user: Counter[int] = Counter()
 
-    def subscribe(self, debate_id: int, user_id: int, limit: int) -> Subscriber:
-        subscriber = Subscriber(debate_id=debate_id, user_id=user_id, loop=asyncio.get_running_loop())
+    def subscribe(self, debate_id: int, user_id: int, limit: int, *, session_token_hash: str | None = None) -> Subscriber:
+        subscriber = Subscriber(debate_id=debate_id, user_id=user_id, loop=asyncio.get_running_loop(),
+                                session_token_hash=session_token_hash)
         with self._lock:
             self._drop_unstarted()
             if self._per_user[user_id] >= limit:
@@ -118,6 +121,25 @@ class DebateHub:
             self._deliver(subscriber, CLOSE)
         return len(subscribers)
 
+    def close_session(self, session_token_hash: str) -> int:
+        """Revoke only this browser session, including its streams in other rooms."""
+        return self._revoke(lambda subscriber: subscriber.session_token_hash == session_token_hash)
+
+    def revoke_user(self, user_id: int) -> int:
+        """Account withdrawal invalidates all of the user's existing streams."""
+        return self._revoke(lambda subscriber: subscriber.user_id == user_id)
+
+    def _revoke(self, matches) -> int:
+        with self._lock:
+            subscribers = [subscriber for room in self._rooms.values() for subscriber in room if matches(subscriber)]
+            # Set the flag before scheduling cross-loop cleanup. A stream may
+            # already have removed confidential events from its queue.
+            for subscriber in subscribers:
+                subscriber.session_revoked = True
+        for subscriber in subscribers:
+            self._deliver(subscriber, CLOSE)
+        return len(subscribers)
+
     def close_all(self) -> None:
         """열린 연결을 모두 끝낸다 (테스트, 서버 정리용)."""
         with self._lock:
@@ -127,6 +149,11 @@ class DebateHub:
 
     @staticmethod
     def _put(subscriber: Subscriber, event: HubEvent) -> None:
+        if subscriber.session_revoked:
+            while not subscriber.queue.empty():
+                subscriber.queue.get_nowait()
+            subscriber.queue.put_nowait(CLOSE)
+            return
         if subscriber.overflowed:
             return
         try:

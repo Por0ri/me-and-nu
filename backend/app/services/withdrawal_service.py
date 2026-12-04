@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.exceptions import ApiError
 from app.models import AdminAccount, AuthSession, CreatorChannel, UserAccount
 from app.repositories.auth_session_repository import (
+    close_session_streams,
     create_auth_session,
     discard_uncommitted_session,
     revoke_auth_session,
@@ -78,9 +79,13 @@ async def request_withdrawal(
     now = utcnow()
     user.account_status = "withdrawn"
     user.withdrawn_at = now
+    withdrawing_user_id = user.user_id
     if store is None:
         session.revoked_at = now
     await db.commit()
+    from app.services.debate_hub import hub
+
+    hub.revoke_user(withdrawing_user_id)
     # 다른 기기의 세션은 계정 상태 검사에서 바로 거절되고 만료 시각에 사라집니다.
     if store is not None:
         try:
@@ -107,11 +112,13 @@ async def restore_withdrawal(
         user.account_status = "active"
         user.withdrawn_at = None
         user.withdrawal_reason = None
+        previous_session_hash = session.session_token_hash
         await revoke_auth_session(session, store=store)
         new_session, raw_token = await create_auth_session(
             db, user_id=user.user_id, session_state="active", store=store
         )
         await db.commit()
+        close_session_streams(previous_session_hash)
         return user, raw_token
     except Exception:
         await db.rollback()

@@ -20,7 +20,7 @@
 
 초기 목록은 기존 Home·Detail과 일치하는 세 콘텐츠다. Figma의 동일 샘플 10개를 복제해 중복 ID를 만들지 않았다. 첫 두 항목은 기존 Home과 같은 표지를 사용하고, 세 번째는 해당 콘텐츠의 협업 소품 이미지를 사용한다. 제목은 버튼의 접근 가능한 이름에 포함한다. 시안처럼 이미지 자체를 카드로 표시하며 별도 제목 영역은 추가하지 않았다.
 
-Saved의 표지·로고·알림 에셋을 Figma에서 다운로드해 기존 파일과 SHA-256을 비교했고 모두 일치했다. 같은 파일을 재사용하므로 새 이미지 파일이나 임시 Figma URL은 런타임에 추가하지 않았다. 세 번째 콘텐츠 이미지도 기존 공통 Mock 원본을 사용한다. `public/pivot/saved/sources.json`에 레이아웃과 에셋 해시를 기록했다.
+Saved의 표지·로고·알림 에셋을 Figma에서 다운로드해 기존 파일과 SHA-256을 비교했고 모두 일치했다. 같은 파일을 재사용하므로 새 이미지 파일이나 임시 Figma URL은 런타임에 추가하지 않았다. 세 번째 콘텐츠 이미지도 기존 공통 Mock 원본을 사용한다. `docs/asset-provenance/pivot/saved/sources.json`에 레이아웃과 에셋 해시를 기록했다.
 
 Figma 대비 남은 차이는 샘플 카드 수 10개 대신 고유 콘텐츠 3개, Demo 설명 문구, 기존 공통 내비게이션의 바닥 20px 간격이다. 시안의 45px iOS 상태바는 재현하지 않고 기존 44px Demo 안내를 유지해 카드 시작은 y=101 대신 y=100이다. 시안 카드 내부 이미지 높이 204px와 외곽 203px 중 외곽 203px를 기준으로 클리핑했다.
 
@@ -114,7 +114,7 @@ Saved 브라우저 검사는 2열 치수와 에셋 크기, 세 콘텐츠 ID·제
 - `frontend/lib/pivot/saved-mock.ts`
 - `frontend/lib/pivot/saved-service.ts`
 - `frontend/lib/pivot/saved-navigation.ts`
-- `frontend/public/pivot/saved/sources.json`
+- `frontend/docs/asset-provenance/pivot/saved/sources.json`
 - `frontend/tests/pivot-saved.test.cjs`
 - `frontend/tests/pivot-saved-browser-check.cjs`
 - `frontend/docs/PIVOT_SAVED_SLICE.md`

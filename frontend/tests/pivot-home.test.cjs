@@ -161,7 +161,7 @@ test('Home search results replace the feed; no result has the same title row to 
 });
 
 test('The no-result mascot images match their recorded hashes (2026-12: the 126x67 Figma export shared by home and debate search)', () => {
-  const manifest = JSON.parse(fs.readFileSync(path.join(root, 'public/pivot/home/search/sources.json'), 'utf8'));
+  const manifest = JSON.parse(fs.readFileSync(path.join(root, 'docs/asset-provenance/pivot/home/search/sources.json'), 'utf8'));
   assert.deepEqual(manifest.figma.nodeIds, ['2038:5518', '2809:11907']);
   for (const asset of manifest.assets) {
     assert.equal(sourceAssetHash(asset.path, fs.readFileSync(path.join(root, 'public', asset.path))), asset.sha256);
@@ -397,7 +397,7 @@ test('Native CSS keeps horizontal snap and vertical document chaining with reduc
 });
 
 test('All five Figma slide assets are local, match provenance hashes, and are used by the fixed Mock', async () => {
-  const manifest = JSON.parse(fs.readFileSync(path.join(root, 'public/pivot/home/sources.json'), 'utf8'));
+  const manifest = JSON.parse(fs.readFileSync(path.join(root, 'docs/asset-provenance/pivot/home/sources.json'), 'utf8'));
   const { home } = await mockHomeSource.load({ signal: new AbortController().signal });
   const used = new Set(home.cards.flatMap(card => card.slides.flatMap(slide => slide.image ? [slide.image.src] : [])));
   assert.equal(manifest.nodeId, '1011:3544'); assert.equal(manifest.assets.length, 5);
@@ -435,7 +435,7 @@ test('H2-B reaction placeholders announce pending work without claiming a saved 
 });
 
 test('H2-B chrome and authored Splash pose assets retain their recorded hashes', () => {
-  for (const file of ['public/pivot/home/chrome/sources.json', 'public/pivot/splash/sources.json']) {
+  for (const file of ['docs/asset-provenance/pivot/home/chrome/sources.json', 'docs/asset-provenance/pivot/splash/sources.json']) {
     const manifest = JSON.parse(fs.readFileSync(path.join(root, file), 'utf8'));
     assert.equal(manifest.page, '범수님');
     for (const asset of manifest.assets) {

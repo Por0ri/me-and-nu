@@ -8,9 +8,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import AuthContext, get_optional_auth_context, require_csrf
 from app.api.session_store import get_session_store
 from app.core.exceptions import ApiError
-from app.core.security import set_session_cookie
+from app.core.security import hash_token, set_session_cookie
 from app.db.session import get_db
 from app.repositories.auth_session_repository import (
+    close_session_streams,
     create_auth_session,
     discard_uncommitted_session,
     revoke_auth_session,
@@ -80,6 +81,8 @@ async def login(
         )
         user.last_login_at = utcnow()
         await db.commit()
+        if context is not None:
+            close_session_streams(hash_token(context.raw_token))
     except Exception:
         await db.rollback()
         await discard_uncommitted_session(new_session, store=store)

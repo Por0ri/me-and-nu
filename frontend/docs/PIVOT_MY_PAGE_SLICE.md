@@ -50,7 +50,7 @@ Service 어댑터는 네트워크·쿠키·브라우저 저장소·Consumer 세�
 
 배경 `#fff9fd`, 흰 카드, 모서리 8px, 카드 간격 12px, 보라색 그림자, 프로필 16/24px·이메일 14/20px·메뉴 12/18px·그룹 제목 11/16px을 적용했다. 375px에서는 프로필 카드 327×68px, 390px에서는 342×68px이다. 내 정보·알림 카드 높이는 96px이다.
 
-화살표 네 종류와 켜짐·꺼짐 토글은 Figma 원본 SVG를 로컬에 저장했다. 표시 크기는 각각 16×24px, 33×18px이다. 로고와 알림 아이콘은 My Page 원본 다운로드와 기존 Home 파일의 SHA-256이 일치해 기존 파일을 재사용했다. 에셋 출처·크기·해시는 `public/pivot/my/sources.json`에 기록했고 12개 표시 이미지의 로딩과 실제 크기를 브라우저에서 확인했다.
+화살표 네 종류와 켜짐·꺼짐 토글은 Figma 원본 SVG를 로컬에 저장했다. 표시 크기는 각각 16×24px, 33×18px이다. 로고와 알림 아이콘은 My Page 원본 다운로드와 기존 Home 파일의 SHA-256이 일치해 기존 파일을 재사용했다. 에셋 출처·크기·해시는 `docs/asset-provenance/pivot/my/sources.json`에 기록했고 12개 표시 이미지의 로딩과 실제 크기를 브라우저에서 확인했다.
 
 남은 차이는 다음과 같다.
 
@@ -111,7 +111,7 @@ My Page 검사는 프로필·이미지 크기, 두 토글의 포인터/키보드
 - `frontend/public/pivot/my/chevron-muted-last.svg`
 - `frontend/public/pivot/my/switch-on.svg`
 - `frontend/public/pivot/my/switch-off.svg`
-- `frontend/public/pivot/my/sources.json`
+- `frontend/docs/asset-provenance/pivot/my/sources.json`
 - `frontend/tests/pivot-my-page.test.cjs`
 - `frontend/tests/pivot-my-page-browser-check.cjs`
 - `frontend/docs/PIVOT_MY_PAGE_SLICE.md`
