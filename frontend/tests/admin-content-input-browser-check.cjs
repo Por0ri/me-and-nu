@@ -156,7 +156,7 @@ async function verify(browser, width) {
 (async () => {
   fs.mkdirSync(output, { recursive: true });
   const browser = await chromium.launch({ headless: true, channel: process.env.PIVOT_BROWSER_CHANNEL || 'msedge' });
-  try { for (const width of [1728, 390]) await verify(browser, width); }
+  try { for (const width of [375, 390, 1728]) await verify(browser, width); }
   finally { await browser.close(); fs.writeFileSync(path.join(output, 'results.json'), JSON.stringify(results, null, 2)); }
   console.log(JSON.stringify(results, null, 2));
 })().catch(error => { console.error(error); process.exitCode = 1; });

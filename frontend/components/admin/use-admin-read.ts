@@ -1,11 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { API_UNAUTHORIZED_EVENT, ApiError, getSession } from "@/lib/api";
+import { API_UNAUTHORIZED_EVENT, ApiError, getSession, type Session } from "@/lib/api";
 import { adminFailure, type AdminFailure, type AdminReadState } from "@/lib/admin-content";
 import { withRequestDeadline } from "@/lib/request-deadline";
 
-export function useAdminRead<T>(key: string, read: (signal: AbortSignal) => Promise<T>, failure: (error: unknown) => AdminFailure = adminFailure) {
+export function useAdminRead<T>(key: string, read: (signal: AbortSignal, session: Session) => Promise<T>, failure: (error: unknown) => AdminFailure = adminFailure) {
   const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState<{ key: string; attempt: number; state: AdminReadState<T> }>();
   useEffect(() => {
@@ -19,7 +19,7 @@ export function useAdminRead<T>(key: string, read: (signal: AbortSignal) => Prom
     // Session authentication only controls UX. It never grants admin permission.
     withRequestDeadline(signal => getSession({ fresh: true, signal }), { signal: controller.signal }).then(async session => {
       if (!session.authenticated) throw new ApiError("", 401, "AUTH_REQUIRED");
-      return read(controller.signal);
+      return read(controller.signal, session);
     }).then(data => { if (!controller.signal.aborted) publish({ status: "ready", data }); })
       .catch(error => { if (!controller.signal.aborted) publish(failure(error)); });
     const refresh = () => { controller.abort(); setAttempt(value => value + 1); };
