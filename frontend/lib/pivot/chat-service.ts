@@ -41,7 +41,9 @@ export type ChatConversation = {
 export const POLL_INTERVAL_MS = 800;
 // 답은 보통 6~10초. LLM 이 느린 날도 기다리되 끝없이 기다리지는 않는다.
 export const ANSWER_TIMEOUT_MS = 40_000;
-export const DEFAULT_AI_NOTICE = "AI가 생성한 답변입니다. 부정확한 내용이 포함될 수 있으니 출처와 근거를 확인해 주세요.";
+// 대화 창 맨 위 안내 두 줄 (2026-12-04 사용자 문구, 줄바꿈 그대로 보임). 서버 세션 응답의 aiNotice 는 옛 문구라 화면에서는 이 글을 쓴다.
+// 둘째 줄의 '매일 자정 삭제' 는 서버 삭제 작업 · 개인정보 처리방침 (챗봇 대화 30일 보관) 수정이 따로 남아 있다.
+export const DEFAULT_AI_NOTICE = "AI 답변에는 부정확한 정보가 포함될 수 있으니 출처를 확인해주세요.\n대화 기록은 매일 자정에 삭제돼요.";
 
 class ChatTimeout extends Error {}
 
@@ -147,7 +149,6 @@ export function createChatConversation(place: ChatPlace, deps: {
     const topic = await topicId();
     const created = await api.createChatSession(topic, place.kind === "detail" ? place.contentId : undefined);
     if (!created || !isPositiveId(created.sessionId)) throw new Error("대화를 시작하지 못했어. 다시 물어봐 줘.");
-    if (typeof created.aiNotice === "string" && created.aiNotice.trim()) update({ aiNotice: created.aiNotice.trim() });
     session = { sessionId: created.sessionId, topicId: topic };
     return session;
   }
