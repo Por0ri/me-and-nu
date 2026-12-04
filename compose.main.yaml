@@ -69,6 +69,8 @@ services:
       DICT_DATABASE_URL: ${MAIN_DICT_DATABASE_URL:-}
       # All users' chatbot questions per day, counted together with Checking (same database).
       CHAT_DAILY_TOTAL_LIMIT: ${MAIN_CHAT_DAILY_TOTAL_LIMIT:?Set the shared chatbot daily question limit}
+      # One user's chatbot questions per day; optional, same default as the backend.
+      CHAT_DAILY_QUESTION_LIMIT: ${MAIN_CHAT_DAILY_QUESTION_LIMIT:-50}
 
 networks:
   data:
