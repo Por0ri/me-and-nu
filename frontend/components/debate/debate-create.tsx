@@ -172,7 +172,7 @@ export function DebateCreate() {
   const closeGuide = useCallback(() => setGuideOpen(false), []);
 
   return <DebateScreen label="토론 주제 올리기">
-    <DebateHomeHeader title="토론 주제 올리기" onGuide={() => setGuideOpen(true)} back={() => router.push("/pivot/debate/activity?tab=mine")} />
+    <DebateHomeHeader title="주제 올리기" onGuide={() => setGuideOpen(true)} back={() => router.push("/pivot/debate/activity?tab=mine")} />
     <form className={styles.createForm} onSubmit={onSubmit} noValidate>
       <div className={styles.field}>
         <label className={styles.label} htmlFor={`${ids}-work`}>애니메이션 이름 <span className={styles.required} aria-hidden="true">*</span></label>
@@ -191,10 +191,10 @@ export function DebateCreate() {
           </ul> : null}
         </div>
         {works.length > 0 ? <ul className={`${styles.pickedWorks} ${styles.swipe}`} aria-label="고른 작품" {...pickedSwipe}>
-          {/* 온보딩에서 작품 고를 때의 칩과 같은 모양 (2026-11-25 시안): 진한 테두리 · 연보라 바탕 · 굵은 X */}
+          {/* 온보딩에서 작품 고를 때의 칩과 같은 모양 (2026-12 최종 시안 3040:23724): 진한 테두리 · 연보라 바탕 · 12px 채운 X */}
           {works.map((work) => <li key={work.entityId}><span>{work.name}</span>
             <button type="button" aria-label={`${work.name} 빼기`} onClick={() => removeWork(work.entityId)}>
-              <svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true"><path d="m2.5 2.5 7 7m0-7-7 7" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
+              <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M7.48492 6.0003L10.4548 8.97015L8.96985 10.4551L6 7.48523L3.03015 10.4551L1.54523 8.97015L4.51508 6.0003L1.54523 3.03046L3.03015 1.54553L6 4.51538L8.96985 1.54553L10.4548 3.03046L7.48492 6.0003Z" fill="currentColor" /></svg>
             </button>
           </li>)}
         </ul> : null}
@@ -233,8 +233,8 @@ export function DebateCreate() {
               <input id={`${ids}-side-${row.key}`} value={row.text} maxLength={DEBATE_RULES.sideLabelMax} onChange={(event) => setSide(row.key, event.target.value)}
                 placeholder={`후보 (최대 ${DEBATE_RULES.sideLabelMax}자)`} aria-required={!added} />
               {added
-                ? <button type="button" aria-label={`선택지 ${index + 1} 빼기`} onClick={() => removeSide(row.key)}><CloseIcon size={18} /></button>
-                : row.text ? <button type="button" aria-label={`선택지 ${index + 1} 지우기`} onClick={() => setSide(row.key, "")}><CloseIcon size={18} /></button> : null}
+                ? <button type="button" aria-label={`선택지 ${index + 1} 빼기`} onClick={() => removeSide(row.key)}><CloseIcon size={16} /></button>
+                : row.text ? <button type="button" aria-label={`선택지 ${index + 1} 지우기`} onClick={() => setSide(row.key, "")}><CloseIcon size={16} /></button> : null}
             </div>
           </div>;
         })}

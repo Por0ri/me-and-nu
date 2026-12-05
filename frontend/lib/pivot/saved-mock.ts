@@ -4,7 +4,7 @@ import type { DemoBookmarkControls, SavedDataSource } from "./saved";
 
 export type DemoSavedSource = SavedDataSource & DemoBookmarkControls & { reset(): void };
 
-// Explicit local asset provenance: public/pivot/saved/sources.json. This is not
+// Explicit local asset provenance: docs/asset-provenance/pivot/saved/sources.json. This is not
 // a URL-pattern heuristic; service images never inherit this Demo-only flag.
 const verifiedEmbeddedCovers = new Set(["/pivot/home/slide-1.png", "/pivot/home/slide-5.png"]);
 

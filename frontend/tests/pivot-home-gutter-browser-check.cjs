@@ -128,9 +128,11 @@ async function drag(page, dx, dy) {
         const before = await y(page), slideBefore = await track.evaluate(e => e.scrollLeft);
         await open.click();
         const detail = page.locator('[data-detail-state="ready"]:visible'); await detail.waitFor();
-        const detailGeometry = await detail.evaluate(e => ({ nav: e.querySelector('nav').getBoundingClientRect().toJSON(), ai: e.querySelector('[aria-label="AI 질문 안내"]').getBoundingClientRect().toJSON() }));
-        near(detailGeometry.nav.x, geometry.nav.x, 'HOME/DETAIL NAV alignment');
+        // Detail has no bottom bar since 2026-12 (designer request): no NAV to align, and its AI mascot sits 34px above the bottom.
+        const detailGeometry = await detail.evaluate(e => ({ nav: e.querySelector('nav') !== null, ai: e.querySelector('[aria-label="AI 질문 안내"]').getBoundingClientRect().toJSON() }));
+        assert.equal(detailGeometry.nav, false, 'Detail has no bottom NAV');
         near(detailGeometry.ai.x, geometry.ai.x, 'HOME/DETAIL AI alignment');
+        near(detailGeometry.ai.bottom, height - 34, 'Detail AI sits 34px above the viewport bottom');
         const hiddenDetailY = await y(page);
         await wheel(page, 20, 120); near(await y(page), hiddenDetailY, 'Hidden HOME ignores Detail wheel');
         await detail.getByRole('button', { name: '뒤로가기', exact: true }).click(); await home.waitFor();

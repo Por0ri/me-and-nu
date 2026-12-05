@@ -18,20 +18,6 @@
       "sha256": "2746e63a159b3f034af44c1e6da9d22dbb00990f368322ccf8dd6c19842f722a"
     },
     {
-      "path": "/pivot/my/chevron-muted.svg",
-      "nodeId": "1299:4669",
-      "width": 16,
-      "height": 24,
-      "sha256": "28a8241cb70c39c322b33976003f7af47c4d0afe75a358686f240bf6cbc078d1"
-    },
-    {
-      "path": "/pivot/my/chevron-muted-last.svg",
-      "nodeId": "1299:4674",
-      "width": 16,
-      "height": 24,
-      "sha256": "6fefadb0adebd48bb8b08d5e8bf6029e01ab098c7aae5dee0f3e9cd517c2a662"
-    },
-    {
       "path": "/pivot/my/switch-on.svg",
       "nodeId": "1299:4696",
       "width": 33,
@@ -44,6 +30,14 @@
       "width": 33,
       "height": 18,
       "sha256": "495367bb7706228c4dc954ec20e31955a3cfb71bc125be877b2c0e1c196d4f97"
+    },
+    {
+      "path": "/pivot/my/camera.svg",
+      "page": "추가 수정사항",
+      "nodeId": "3297:24138",
+      "width": 16,
+      "height": 16,
+      "sha256": "4d3d643b42fa31d4581e7c217921b70f3f141d0d9ad6948dece4349e851a54f6"
     },
     {
       "path": "/pivot/home/chrome/logo.svg",

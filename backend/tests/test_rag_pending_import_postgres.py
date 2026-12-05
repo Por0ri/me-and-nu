@@ -10,6 +10,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.models import AgentRun, Content, Draft, Entity, EntityExternalId, Topic, UserAccount
+from app.models.content_slide import ContentSlide
 from app.repositories.carousel_repository import public_content_condition
 from app.seeds import carousel_contents as carousel
 from app.services import pending_content_import as pending
@@ -237,4 +238,37 @@ def test_nineteen_real_rag_imports_leave_only_one_slot_for_unchanged_period_cons
         for table in ("user_account", "auth_session", "recommendation_round", "recommendation_item"):
             assert before[table] == after[table]
         assert before["content"][0] == after["content"][0]
+    _run_async(scenario())
+
+
+def test_new_period_cover_layouts_import_then_rag_import_continues(rag_pg, tmp_path):
+    # Period Agent cards from 12/3: a composed cover lists its photos, other cards an empty list.
+    engine, url, f = rag_pg
+    period_root = tmp_path / "period-bundles"
+    period_root.mkdir()
+    raw, envelope = make_delivery(period_root, number=1, version=2)
+    cards = raw["items"][0]["package"]["cards"]
+    cards[0]["layout"].update({"template": "goods_lineup_2", carousel.COVER_PHOTO_FIELD: ["photo-a", "photo-b"]})
+    for card in cards[1:]:
+        card["layout"][carousel.COVER_PHOTO_FIELD] = []
+    envelope["day_policy_sha256"] = f["policy"]["day_policy_sha256"]
+    inbox = tmp_path / "period-inbox"
+    write_delivery(period_root, raw, envelope, inbox=inbox)
+    policy = policy_for(period_root, envelope, target=target_for(url))
+
+    async def period():
+        return await pending.run(policy=policy, database_url=url.render_as_string(hide_password=False),
+            deployment_env="test", reviewed_sha256=pending.fingerprint(policy), inbox=inbox, apply=True)
+
+    async def scenario():
+        assert (await period())["created"] == 1
+        assert (await apply(url, f))["created"] == 1
+        replay = await period()
+        assert (replay["created"], replay["unchanged"]) == (0, 1)
+        with Session(engine) as db:
+            assert db.scalar(select(func.count()).select_from(AgentRun)) == 2
+            assert db.scalar(select(func.count()).select_from(Content).where(public_content_condition())) == 1
+            layouts = db.scalars(select(ContentSlide.layout_json)).all()
+            assert layouts and all(carousel.COVER_PHOTO_FIELD not in layout for layout in layouts)
+            assert sum(layout.get("template") == "goods_lineup_2" for layout in layouts) == 1
     _run_async(scenario())

@@ -160,9 +160,10 @@ test('Home search results replace the feed; no result has the same title row to 
   assert.match(css, /\n\.searchEmptyTitle \{[^}]*color: #3f3f46;/);
 });
 
-test('The no-result mascot images match their recorded hashes and the header mascot they were cut from', () => {
-  const manifest = JSON.parse(fs.readFileSync(path.join(root, 'public/pivot/home/search/sources.json'), 'utf8'));
-  for (const asset of [manifest.derivedFrom, ...manifest.assets]) {
+test('The no-result mascot images match their recorded hashes (2026-12: the 126x67 Figma export shared by home and debate search)', () => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(root, 'docs/asset-provenance/pivot/home/search/sources.json'), 'utf8'));
+  assert.deepEqual(manifest.figma.nodeIds, ['2038:5518', '2809:11907']);
+  for (const asset of manifest.assets) {
     assert.equal(sourceAssetHash(asset.path, fs.readFileSync(path.join(root, 'public', asset.path))), asset.sha256);
   }
   assert.deepEqual(manifest.assets.map(asset => asset.path), [1, 2, 3].map(k => `/pivot/home/search/empty-mascot@${k}x.png`));
@@ -290,7 +291,7 @@ test('Shared UI renders all five states and only input UI for search', async () 
   assert.match(initialController, /data-home-state="loading"/);
 });
 
-test('Slides preserve explicit order without mutating source; counts and indicators match', () => {
+test('Slides preserve explicit order without mutating source; counts match and no dots remain', () => {
   const card = cardFixture();
   const before = plain(card.slides);
   assert.deepEqual(plain(orderedHomeSlides(card.slides)).map(slide => slide.order), [1, 2, 3]);
@@ -300,8 +301,9 @@ test('Slides preserve explicit order without mutating source; counts and indicat
   assert.ok(html.indexOf('Second slide') < html.indexOf('Last slide'));
   assert.equal((html.match(/aria-roledescription="슬라이드"/g) || []).length, 3);
   for (let i = 1; i <= 3; i++) assert.match(html, new RegExp('aria-label="' + i + ' / 3"'));
-  assert.equal((html.match(/aria-current="true"/g) || []).length, 1);
-  assert.match(html, /aria-label="1번 슬라이드 보기" aria-current="true"/);
+  // 2026-12 디자이너 슬랙 ⑥: 페이지 숫자 옆 점은 지웠다.
+  assert.doesNotMatch(html, /슬라이드 보기|슬라이드 위치/);
+  assert.equal((html.match(/aria-current="true"/g) || []).length, 0);
   assert.match(html, /현재 슬라이드 <\/span>1 \/ 3/);
   assert.match(html, /aria-label="이전 슬라이드"[^>]*disabled=""/);
 });
@@ -342,7 +344,8 @@ function cardHarness(card, onViewDetail) {
   }
   render();
   return { writes, render, find: predicate => all().find(predicate),
-    current: () => all().filter(node => node.props?.['aria-current'] === 'true').map(node => node.props['aria-label']),
+    current: () => React.Children.toArray(all().find(node => node.props?.['data-home-position'] === '').props.children)
+      .filter(child => typeof child !== 'object').join(''),
     observe(index) {
       const track = all().find(node => node.props?.['data-home-track'] === '');
       track.props.onScroll({ currentTarget: { clientWidth: 327, scrollLeft: index * 327 } }); render();
@@ -353,12 +356,12 @@ function cardHarness(card, onViewDetail) {
 test('Each post observes its own scroll without JS snap correction; buttons and keys navigate explicitly', () => {
   const first = cardHarness(cardFixture('first')), second = cardHarness(cardFixture('second'));
   first.observe(2);
-  assert.deepEqual(first.current(), ['3번 슬라이드 보기']);
-  assert.deepEqual(second.current(), ['1번 슬라이드 보기']);
+  assert.equal(first.current(), '3 / 3');
+  assert.equal(second.current(), '1 / 3');
   assert.deepEqual(first.writes, [], 'Observation must never correct native scroll');
   second.observe(1);
-  assert.deepEqual(first.current(), ['3번 슬라이드 보기']);
-  assert.deepEqual(second.current(), ['2번 슬라이드 보기']);
+  assert.equal(first.current(), '3 / 3');
+  assert.equal(second.current(), '2 / 3');
   const button = second.find(node => node.props?.['aria-label'] === '다음 슬라이드');
   button.props.onClick(); assert.equal(second.writes.at(-1).left, 654);
   const track = first.find(node => node.props?.['data-home-track'] === '');
@@ -394,7 +397,7 @@ test('Native CSS keeps horizontal snap and vertical document chaining with reduc
 });
 
 test('All five Figma slide assets are local, match provenance hashes, and are used by the fixed Mock', async () => {
-  const manifest = JSON.parse(fs.readFileSync(path.join(root, 'public/pivot/home/sources.json'), 'utf8'));
+  const manifest = JSON.parse(fs.readFileSync(path.join(root, 'docs/asset-provenance/pivot/home/sources.json'), 'utf8'));
   const { home } = await mockHomeSource.load({ signal: new AbortController().signal });
   const used = new Set(home.cards.flatMap(card => card.slides.flatMap(slide => slide.image ? [slide.image.src] : [])));
   assert.equal(manifest.nodeId, '1011:3544'); assert.equal(manifest.assets.length, 5);
@@ -427,12 +430,12 @@ test('H2-B chrome uses local Figma assets and a single HOME/SAVE/TALK/MY default
 test('H2-B reaction placeholders announce pending work without claiming a saved result', () => {
   const card = cardHarness(cardFixture('pending-action'));
   card.find(node => node.props?.['aria-label'] === '저장').props.onClick(); card.render();
-  assert.equal(card.find(node => node.props?.className === 'actionNotice').props.children, '저장 기능은 준비 중이에요. 아직 반영되지 않아요.');
+  assert.equal(card.find(node => node.props?.className === 'pendingNotice').props.children, '저장 기능은 준비 중이에요. 아직 반영되지 않아요.');
   assert.equal(card.find(node => node.props?.['aria-label'] === '저장').props['aria-pressed'], undefined);
 });
 
 test('H2-B chrome and authored Splash pose assets retain their recorded hashes', () => {
-  for (const file of ['public/pivot/home/chrome/sources.json', 'public/pivot/splash/sources.json']) {
+  for (const file of ['docs/asset-provenance/pivot/home/chrome/sources.json', 'docs/asset-provenance/pivot/splash/sources.json']) {
     const manifest = JSON.parse(fs.readFileSync(path.join(root, file), 'utf8'));
     assert.equal(manifest.page, '범수님');
     for (const asset of manifest.assets) {

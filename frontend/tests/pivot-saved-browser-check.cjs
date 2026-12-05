@@ -157,10 +157,11 @@ async function production(page, viewport, api, external, errors) {
           assert.ok((await page.locator('[data-detail-state] h1').innerText()).includes(card.title));
           assert.equal(await page.locator('[data-detail-content] > img').getAttribute('src'), card.src);
           const detail = page.locator('[data-detail-state]');
-          assert.equal(await detail.getByRole('button', { name: 'SAVE', exact: true }).getAttribute('aria-current'), 'page');
-          if (index === 0) await detail.getByRole('button', { name: '뒤로가기', exact: true }).click();
-          else if (index === 1) await page.goBack();
-          else await detail.getByRole('button', { name: 'SAVE', exact: true }).click();
+          // Detail has no bottom bar since 2026-12 (designer request), so there is no SAVE tab to highlight or press;
+          // 뒤로가기 and browser Back are the two ways back to the list.
+          assert.equal(await detail.getByRole('navigation', { name: '주요 메뉴', exact: true }).count(), 0);
+          if (index === 1) await page.goBack();
+          else await detail.getByRole('button', { name: '뒤로가기', exact: true }).click();
           await savedReady(page);
           await page.waitForFunction(id => document.activeElement?.dataset.savedContent === id, card.contentId);
         }
@@ -172,7 +173,8 @@ async function production(page, viewport, api, external, errors) {
         const detail = page.locator('[data-detail-state]'); const detailBookmark = detail.getByRole('button', { name: '저장', exact: true });
         assert.equal(await detailBookmark.getAttribute('aria-pressed'), 'true'); await detailBookmark.click();
         assert.equal(await detailBookmark.getAttribute('aria-pressed'), 'false');
-        await detail.getByRole('status').filter({ hasText: 'Demo 저장 목록에서 제외' }).waitFor();
+        // 2026-12: 저장 · 좋아요는 아이콘만 바뀌고 안내 문구를 띄우지 않는다 (디자이너). 바로 위 aria-pressed 확인으로 충분.
+        assert.equal(await detail.getByRole('status').filter({ hasText: 'Demo 저장 목록' }).count(), 0);
         await detail.getByRole('button', { name: '뒤로가기', exact: true }).click(); await savedReady(page);
         await page.waitForFunction(() => document.querySelectorAll('[data-saved-content]').length === 2);
         await page.waitForFunction(() => document.activeElement === document.querySelector('[data-saved-state] h1'));
@@ -210,11 +212,9 @@ async function production(page, viewport, api, external, errors) {
         const homeDetail = home.locator('[data-home-detail="demo-content-discovery"]');
         await homeDetail.focus(); await homeDetail.scrollIntoViewIfNeeded(); const beforeDetail = await homeSnapshot(page);
         await page.keyboard.press('Enter'); await detailReady(page);
-        const more = detail.getByRole('button', { name: '더 볼래요', exact: true }); await more.click(); const detailY = await page.evaluate(() => scrollY);
-        await detail.getByRole('button', { name: 'SAVE', exact: true }).click(); await savedReady(page);
-        await page.goBack(); await detail.waitFor({ state: 'visible' });
-        await page.waitForFunction(y => Math.abs(scrollY - y) < 2, detailY); assert.equal(await more.getAttribute('aria-pressed'), 'true');
-        await detail.getByRole('button', { name: 'HOME', exact: true }).click(); await restoredHome(page, beforeDetail);
+        // Detail has no bottom bar since 2026-12 (designer request), so the former "Detail → SAVE → browser Back keeps
+        // the mounted Detail scroll and feedback" round trip cannot happen any more; only 뒤로가기 to HOME remains.
+        await detail.getByRole('button', { name: '뒤로가기', exact: true }).click(); await restoredHome(page, beforeDetail);
         // Empty list is driven by actual Demo bookmark choices, not a query flag.
         for (const card of geometry) { const control = home.locator(`[data-demo-bookmark="${card.contentId}"]`); if (await control.getAttribute('aria-pressed') === 'true') homeBookmarkClicks.push(await toggleHomeBookmark(control)); }
         await home.getByRole('button', { name: 'SAVE', exact: true }).click(); await savedReady(page, 'empty');
@@ -319,7 +319,7 @@ async function production(page, viewport, api, external, errors) {
         assert.deepEqual(api, []); assert.deepEqual(external, []); assert.deepEqual(errors, []);
         results.push({ name, status: 'pass', browser: browser.version(),
           homeBookmarkInput: 'pointer at every width; no Detail misnavigation', homeBookmarkClicks,
-          panel, geometry, emptyGeometry, longListLayout, longTitles, chrome, before, beforeDetail, detailY, api, external, errors });
+          panel, geometry, emptyGeometry, longListLayout, longTitles, chrome, before, beforeDetail, api, external, errors });
         console.log('PASS Saved ' + name);
       } catch (error) {
         results.push({ name, status: 'fail', error: error.stack, api, external, errors });

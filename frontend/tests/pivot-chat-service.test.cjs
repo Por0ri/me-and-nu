@@ -94,7 +94,10 @@ test('home question finds the active Topic, waits for the job and keeps the conv
   assert.deepEqual(calls.map(call => call[0]), ['topics', 'session', 'send', 'job', 'job']);
   assert.deepEqual(calls[1], ['session', 2, undefined]);
   assert.equal(calls[2][2], '판타지 애니 찾아줘');
-  assert.equal(busy, false); assert.equal(aiNotice, 'AI 안내'); assert.ok(seen.includes(true));
+  assert.equal(busy, false); assert.ok(seen.includes(true));
+  // 화면 안내는 서버 세션의 옛 aiNotice ('AI 안내') 대신 2026-12-04 사용자 문구 두 줄을 쓴다.
+  assert.equal(aiNotice, 'AI 답변에는 부정확한 정보가 포함될 수 있으니 출처를 확인해주세요.\n대화 기록은 매일 자정에 삭제돼요.');
+  assert.match(fs.readFileSync(path.join(root, 'components/pivot/chat.module.css'), 'utf8'), /\.aiNotice \{[^}]*white-space: pre-line;/, 'the line break shows on screen');
   assert.deepEqual(plain(turns.map(turn => turn.role === 'user' ? turn.text : turn.status)), ['판타지 애니 찾아줘', 'answered']);
   assert.deepEqual(plain(turns[1].answer.cards.map(card => card.contentId)), ['7']);
   await conversation.ask('더 보여줘');
@@ -155,7 +158,7 @@ test('the sheet opens like the design: handle, centred title, examples and input
   assert.ok(home.includes('placeholder="보고싶은 콘텐츠가 무엇인가요?"'));
   for (const example of HOME_CHAT_COPY.examples) assert.ok(home.includes(example), example);
   assert.ok(HOME_CHAT_COPY.examples.includes('‘나루토’ 관련 카드뉴스 보여줘'));
-  assert.ok(!home.includes('AI가 생성한 답변'), 'the AI notice appears only after the first question');
+  assert.ok(!home.includes('AI 답변에는'), 'the AI notice appears only after the first question');
   assert.equal(DETAIL_CHAT_COPY.placeholder, '콘텐츠 내용 중 궁금한 점이 있나요?');
   // 보내기 비행기는 토론방 채팅창의 보내기 아이콘과 같은 선 그림, 같은 크기 (2026-11-25 사용자 요청)
   const plane = 'M20.5 3.5 10 14M20.5 3.5 14 20.5l-4-6.5-6.5-4z';
@@ -177,4 +180,20 @@ test('the home dock keeps its AI label; the face and the bar share one 48px circ
   const css = fs.readFileSync(path.join(root, 'components/pivot/chat.module.css'), 'utf8');
   assert.match(css, /\.dockFace \{[^}]*width: 48px; height: 48px;/);
   assert.match(css, /\.dockLayer \{[^}]*height: 48px;/);
+});
+
+test('The chat sheet rises at most to 48px from the top: it covers the home search bar but not the header mascot, on every device (2026-12-04)', () => {
+  const css = fs.readFileSync(path.join(root, 'components/pivot/chat.module.css'), 'utf8');
+  const home = fs.readFileSync(path.join(root, 'components/pivot/home.module.css'), 'utf8');
+  const detail = fs.readFileSync(path.join(root, 'components/pivot/detail.module.css'), 'utf8');
+  const panel = css.match(/\n\.panel \{([^}]*)\}/)[1];
+  assert.match(panel, /max-height: calc\(var\(--report-viewport-height, 100dvh\) - 48px - env\(safe-area-inset-top, 0px\)\);/);
+  assert.doesNotMatch(panel, /720px/, 'no fixed cap that stops lower on tall PC screens');
+  // 홈: 머리줄 40px 안에서 캐릭터가 위 12px · 높이 36px → 아래 끝 48px, 검색창 (위아래 안쪽 8px) 입력칸도 48px 에서 시작한다.
+  assert.match(home, /\.header \{[^}]*height: 40px;/);
+  assert.match(home, /\.headerMascot \{[^}]*top: 12px; width: 68px; height: 36px;/);
+  assert.match(home, /\.search \{[^}]*height: 52px; padding-block: 8px;/);
+  assert.match(home, /\.stickyHeader \{[^}]*padding: env\(safe-area-inset-top, 0px\) 24px 0;/);
+  // 상세: 머리줄 48px 바로 아래에서 멈춘다.
+  assert.match(detail, /\.header \{[^}]*height: 48px;/);
 });

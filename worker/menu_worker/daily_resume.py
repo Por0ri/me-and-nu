@@ -20,7 +20,7 @@ from urllib.parse import urlsplit
 from menu_worker.bounded_generation import StopRun, audit_existing_jobs, database_lock, local_lock, money, read_json, timestamp, write_json
 from menu_worker.bounded_resume import claim_path, digest, inherited_reservations, publish_with_deadline, require, totals, unknown_cost_references, verify_completed_history
 from menu_worker.daily_generation import DAILY_COMPLETIONS, DAILY_SUCCESS_TARGET, KST, MAX_DAILY_ATTEMPTS, SAFE_DAY_STOPS, DailyController
-from menu_worker.daily_limits import (DailyLimitError, effective_total_attempt_limit, policy_attempt_limit,
+from menu_worker.daily_limits import (DailyLimitError, cost_guard, effective_total_attempt_limit, policy_attempt_limit,
     revision_for_record, validate_limit_revisions, validate_rag_limit_admission)
 
 
@@ -79,6 +79,7 @@ def validate_policy_history(state):
                  else type(policy["max_attempts"]) is int and policy["max_attempts"] == MAX_DAILY_ATTEMPTS)
                 and type(policy["success_target"]) is int and policy["success_target"] == DAILY_SUCCESS_TARGET,
                 "daily_policy_limits_changed")
+        cost_guard(policy)  # A sealed money/failure guard must stay well formed.
         prefix = {**state, "records": state["records"][:index]}
         known, reserved = totals(prefix)
         unknown = unknown_cost_references(prefix)
@@ -188,7 +189,7 @@ def source_checkpoint(path, expected_sha256):
 def build_plan(*, source, source_sha256, checkpoint, policy_date, delivery_root,
                daily_budget_usd=None, deadline=None, now=None, routes=None,
                rag_scope=None, rag_scope_sha256=None, rag_delivery_root=None, rag_runtime_sha256=None,
-               success_target_only=False):
+               success_target_only=False, daily_cost_guard=None):
     now = time.time() if now is None else now
     source, checkpoint, delivery_root = Path(source), Path(checkpoint), Path(delivery_root)
     require(source.is_absolute() and checkpoint.is_absolute() and source.parent.resolve() == source.parent
@@ -201,6 +202,10 @@ def build_plan(*, source, source_sha256, checkpoint, policy_date, delivery_root,
     count_only = daily_budget_usd is None and deadline is None
     require(type(success_target_only) is bool and (not success_target_only or count_only),
             "success_only_requires_daily_count_policy")
+    # A money/failure guard only narrows the 40-attempt count policy; it never
+    # replaces its cap, revives a legacy budget, or applies to an uncapped day.
+    require(daily_cost_guard is None or count_only and not success_target_only,
+            "cost_guard_requires_forty_attempt_count_policy")
     rag_plan = {}
     require(not parent.get("rag_scope") or rag_scope is not None, "explicit_rag_scope_required_for_rollover")
     if rag_scope is not None:
@@ -258,6 +263,9 @@ def build_plan(*, source, source_sha256, checkpoint, policy_date, delivery_root,
         policy.update(schema_version=4 if success_target_only else 3, limit_mode="daily_counts",
                       max_attempts=None if success_target_only else MAX_DAILY_ATTEMPTS)
         del policy["daily_budget_usd"]
+        if daily_cost_guard is not None:
+            policy["cost_guard"] = copy.deepcopy(daily_cost_guard)
+            cost_guard(policy)
         config["limit_mode"] = "daily_counts"
     else:
         config.pop("limit_mode", None)
@@ -299,7 +307,7 @@ def _checked_state(plan, *, store, read_result, now=None, rag_store=None, rag_re
     expected = build_plan(source=source, source_sha256=plan["source_sha256"], checkpoint=target,
         policy_date=policy["policy_date"], daily_budget_usd=policy.get("daily_budget_usd"),
         deadline=None if policy.get("schema_version") in {3, 4} else policy["deadline"],
-        success_target_only=policy.get("schema_version") == 4,
+        success_target_only=policy.get("schema_version") == 4, daily_cost_guard=policy.get("cost_guard"),
         delivery_root=Path(policy["delivery_root"]), now=now, routes=policy.get("routes"),
         **{key: plan[key] for key in ("rag_scope", "rag_scope_sha256", "rag_delivery_root", "rag_runtime_sha256") if key in plan})
     require(expected == plan, "daily_plan_changed")
@@ -446,6 +454,11 @@ def main(argv=None):
                         help="Plan balanced sequential generation across eligible registered source/work/type routes; does not activate collection")
     parser.add_argument("--success-target-only", action="store_true",
                         help="Explicit schema-4 plan: no attempt cap, stop at 20 passed contents or the KST day boundary")
+    guard = parser.add_argument_group("cost guard", "All four together seal a 40-attempt day's money and failure limits")
+    guard.add_argument("--daily-cost-limit-usd", help="Exact decimal string, e.g. 2.00")
+    guard.add_argument("--attempt-cost-reserve-usd", help="Reserved before each new attempt, e.g. 0.10")
+    guard.add_argument("--unknown-cost-reserve-usd", help="Charged on top of known usage when a total is unknown, e.g. 0.20")
+    guard.add_argument("--paid-failure-limit", type=int, help="Started failures that end the day, e.g. 3")
     parser.add_argument("--rag-scope", type=Path, help="Explicit reviewed native RAG route scope; omitted means period-only")
     parser.add_argument("--expected-rag-scope-sha256")
     parser.add_argument("--rag-delivery-root", type=Path, help="Separate native inbox, never the period consumer inbox")
@@ -461,13 +474,20 @@ def main(argv=None):
     try:
         require(not args.resume_failure_recovery or args.apply, "failure_resume_requires_apply")
         require(args.rag_scope is not None or args.rag_runtime_config is None, "rag_options_require_reviewed_scope")
+        limits = (args.daily_cost_limit_usd, args.attempt_cost_reserve_usd, args.unknown_cost_reserve_usd,
+                  args.paid_failure_limit)
+        require(all(value is None for value in limits) or all(value is not None for value in limits),
+                "cost_guard_requires_all_limits")
+        daily_cost_guard = None if limits[0] is None else {"schema_version": 1,
+            "daily_cost_limit_usd": limits[0], "attempt_cost_reserve_usd": limits[1],
+            "unknown_cost_reserve_usd": limits[2], "paid_failure_limit": limits[3]}
         route_report = None
         if args.registered_routes or args.daily_budget_usd is None and args.deadline is None:
             from menu_worker.daily_routes import catalog_routes
             route_report = catalog_routes()
         plan = build_plan(source=args.source_checkpoint, source_sha256=args.source_sha256, checkpoint=args.checkpoint,
             policy_date=args.policy_date, daily_budget_usd=args.daily_budget_usd, deadline=args.deadline, delivery_root=args.delivery_root,
-            success_target_only=args.success_target_only,
+            success_target_only=args.success_target_only, daily_cost_guard=daily_cost_guard,
             routes=route_report["routes"] if route_report is not None else None,
             rag_scope=read_json(args.rag_scope) if args.rag_scope is not None else None,
             rag_scope_sha256=args.expected_rag_scope_sha256, rag_delivery_root=args.rag_delivery_root,

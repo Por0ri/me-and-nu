@@ -25,6 +25,18 @@
       "sha256": "dc7beb75d52d249f75f3f76d6d2ed225ed13a457d1b554b1cda33045a4b2cdeb"
     },
     {
+      "path": "/pivot/home/chrome/like-on.svg",
+      "node": "I3297:24220;1206:3284;1120:2763",
+      "revision": "2026-12-02: 추가 수정사항 3297:24218 pressed heart; 28px circle dropped, like.svg outer outline only (24x24)",
+      "sha256": "3e4b0e91cc7ed3ea5ebb261a005d4d729b0f609b5e6e017526798cb9bb4c64df"
+    },
+    {
+      "path": "/pivot/home/chrome/save-on.svg",
+      "node": "I3297:24220;1206:3284;1120:2834",
+      "revision": "2026-12-02: 추가 수정사항 3297:24218 pressed bookmark; 28px circle dropped, save.svg outer outline only (24x24)",
+      "sha256": "c2debdc9450a8c7874c371a87da5c7d07c11e609e4a61e2601f5f3561eb09d27"
+    },
+    {
       "path": "/pivot/home/chrome/mascot.png",
       "figmaAsset": "d9143b5c-9e51-4227-9f23-4af3c5a34418",
       "sha256": "ce71b1804e9afc4a2f24be9905aaf4e7716bf5f15297169a1f1359b4e759c807"

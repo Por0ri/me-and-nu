@@ -34,6 +34,9 @@
 .headerBack { display: grid; place-items: center; flex: none; width: 28px; height: 40px; padding: 0; border: 0; background: transparent; cursor: pointer; }
 .headerBack > span { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: rgb(192 192 186 / 48%); }
 .headerBack img { flex: none; max-width: none; }
+/* HomeHeader showTitle (2026-12 연주님 '추가 수정사항' 3297:24123): back button, 16px, then the screen name in place of the logo. */
+.brand.titled { gap: 16px; min-width: 0; }
+.headerTitle { margin: 0; color: var(--home-ink); font-size: 20px; font-weight: 700; line-height: 28px; white-space: nowrap; }
 .demoNotice, .srOnly { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 .search { position: relative; height: 52px; padding-block: 8px; margin-bottom: 8px; }
 .searchInput { display: flex; align-items: center; gap: 8px; height: 36px; padding-inline: 12px; border: 1px solid var(--home-line); border-radius: 8px; box-shadow: 0 1px 5px rgb(206 191 250 / 50%); background: var(--home-surface); }
@@ -52,15 +55,20 @@
 @media (prefers-reduced-motion: reduce) { .searchNotice { animation-timing-function: step-end; } }
 /* Search mode (11/3 design): the back button and divider appear while typing or after "no result";
    recent searches or up to three works open under the box over a dimmed screen. The header and
-   the box stay above the dim on the page background. */
-.searchRow { display: flex; align-items: center; gap: 8px; }
+   the box stay above the dim on the page background.
+   2026-12 피그마 (홈 1472:6026 · 2019:* = 토론방 2809:* 같은 값, 홈 · 토론방 검색 공용): 검색 줄 52 + 밑줄 1, 뒤로 동그라미 28 (아이콘 24) → 12 → 검색 상자.
+   작은 동그라미도 누르는 자리는 보이지 않게 넓힌다 */
+.searchRow { display: flex; align-items: center; gap: 12px; }
 .searchRow > .searchInput { flex: 1; min-width: 0; }
-.searchBack { display: grid; place-items: center; flex: none; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 50%; background: rgb(192 192 186 / 48%); }
+.searchBack { position: relative; display: grid; place-items: center; flex: none; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: rgb(192 192 186 / 48%); }
+.searchBack img { width: 24px; height: 24px; }
+.searchBack::after { content: ""; position: absolute; inset: -8px; }
 .searchClear { display: grid; place-items: center; flex: none; width: 32px; height: 32px; margin-right: -6px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--home-ink); }
 .search input::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; }
-/* As in the design, typing shows only the caret: no ring around the text or the box. */
-.search input:focus-visible { outline: none; }
-.search[data-search-active] { margin-inline: -24px; padding-inline: 24px; border-bottom: 1px solid var(--home-line); }
+/* As in the design, typing shows only the caret: no ring around the text or the box.
+   pivot.module.css 의 '.root :is(button, a, input):focus-visible' 보라 테두리와 우선순위가 같아서 지던 것을 한 단계 높인다 (2026-12, 토론방 검색과 같게) */
+.search .searchInput input:focus-visible { outline: none; }
+.search[data-search-active] { height: 53px; margin-inline: -24px; padding-inline: 24px; border-bottom: 1px solid var(--home-line); }
 /* Over the dim the box needs the page background; the header stays above it so the
    peeking mascot, which reaches 8px into the box's top padding, is never covered. */
 .screen[data-search-open] .search { z-index: 6; background: var(--home-bg); }
@@ -69,30 +77,34 @@
 .screen[data-search-open] .stickyHeader { margin-bottom: 8px; }
 .screen[data-search-open] .stickyHeader .search { margin-bottom: 0; }
 .searchDim { position: fixed; z-index: 5; inset: 0; padding: 0; border: 0; background: rgb(0 0 0 / 50%); }
-.searchPanel { position: absolute; z-index: 6; top: 100%; left: 0; right: 0; padding: 4px 24px 8px; border-bottom: 1px solid var(--home-line); background: var(--home-bg); }
+/* 검색 줄 아래 목록 (2026-12 피그마): 검색 줄 밑줄 바로 아래부터, 위아래 여백 · 밑줄 없이 줄만. 추천 작품 줄 44, 최근 검색 머리 50 (600 18/26 · '모두 삭제' 600 16/24 보라) · 줄 48 (지우기 X 24) */
+.searchPanel { position: absolute; z-index: 6; top: calc(100% + 1px); left: 0; right: 0; padding: 0 24px; background: var(--home-bg); }
 .searchPanel ul { list-style: none; margin: 0; padding: 0; }
 .searchPick { display: block; flex: 1; width: 100%; min-width: 0; min-height: 44px; padding: 0; border: 0; background: transparent; color: var(--home-ink); font-size: 14px; line-height: 20px; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.recentHeader { display: flex; align-items: center; justify-content: space-between; min-height: 44px; }
-.recentHeader h2 { margin: 0; font-size: 16px; font-weight: 700; line-height: 24px; }
-.recentHeader button, .resultsHeader button { flex: none; padding: 10px 0; border: 0; background: transparent; color: var(--home-accent); font-size: 14px; font-weight: 600; line-height: 20px; }
+.recentHeader { display: flex; align-items: center; justify-content: space-between; min-height: 50px; }
+.recentHeader h2 { margin: 0; color: var(--home-ink); font-size: 18px; font-weight: 600; line-height: 26px; }
+.recentHeader button, .resultsHeader button { flex: none; padding: 13px 0; border: 0; background: transparent; color: var(--home-accent); font-size: 16px; font-weight: 600; line-height: 24px; }
 .recentItem { display: flex; align-items: center; gap: 8px; }
-.recentRemove { display: grid; place-items: center; flex: none; width: 36px; height: 44px; margin-right: -8px; padding: 0; border: 0; background: transparent; color: var(--home-ink); }
-.resultsHeader { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 4px 0 12px; }
-.resultsHeader h2 { min-width: 0; margin: 0; color: var(--home-muted); font-size: 14px; font-weight: 500; line-height: 22px; }
-.resultsHeader h2 strong { color: var(--home-ink); font-size: 16px; font-weight: 700; }
+.recentItem > .searchPick { min-height: 48px; }
+.recentRemove { display: grid; place-items: center; flex: none; width: 36px; height: 48px; margin-right: -6px; padding: 0; border: 0; background: transparent; color: var(--home-ink); }
+/* 검색 결과 줄 (2026-12 피그마 1472:5991): 높이 50. "‘진격의 거인’" 600 18/26 #27272a → 8 → "검색 결과" 600 16/24 #52525b, 오른쪽 "검색 결과 닫기" 600 16/24 보라 */
+.resultsHeader { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 50px; margin: 0; }
+/* 결과 줄은 검색창 바로 아래 (평소 피드 앞의 8px 띄움 없음) */
+.screen:has(> section > .resultsHeader) .stickyHeader .search { margin-bottom: 0; }
+.resultsHeader h2 { min-width: 0; margin: 0; color: #52525b; font-size: 16px; font-weight: 600; line-height: 24px; }
+.resultsHeader h2 strong { margin-right: 4px; color: var(--home-ink); font-size: 18px; font-weight: 600; line-height: 26px; }
 /* Centred on the screen under the result title: 156px are above it (header and search box 100px +
    title row 56px), so leaving 156px below as well puts its middle at the middle of the screen. */
 .searchEmpty { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: calc(100svh - 312px); }
-/* The header's peeking mascot pre-cut to its visible part at 1x/2x/3x (public/pivot/home/search/sources.json):
-   the browser blurs it when it shrinks the 1448px original itself. 11% taller than the file, like the header's
-   Figma placement. Its cut edge sits on the card's top. */
-.searchEmptyMascot { display: block; width: 115px; height: 69px; margin-bottom: -1px; }
-/* 색 (2026-11-25 시안): 테두리 안 크림색 상자 대신 연보라 상자 하나, 제목은 #3f3f46. 크기 · 여백은 그대로 (홈 · 토론방 검색 공용) */
-.searchEmptyCard { position: relative; width: 100%; padding: 8px; border-radius: 12px; background: #efe7ff; }
-.searchEmptyBody { padding: 16px 12px; border-radius: 8px; background: transparent; text-align: center; }
+/* 결과 없음 (2026-12 피그마 2019:15786, 홈 · 토론방 공용): 피그마가 126×67 로 잘라 둔 마스코트 원본 (docs/asset-provenance/pivot/home/search/sources.json,
+   1x/2x/3x) 바로 아래 연보라 상자 (#efe7ff · 모서리 8 · 위아래 14 · 좌우 8), 제목 600 16/24 #3f3f46 → 4 → 도움말 500 11/16 */
+.searchEmptyMascot { display: block; width: 126px; height: 67px; }
+.searchEmptyCard { position: relative; width: 100%; padding: 14px 8px; border-radius: 8px; background: #efe7ff; }
+.searchEmptyBody { padding: 0; border-radius: 8px; background: transparent; text-align: center; }
 .searchEmptyBody p { margin: 0; }
-.searchEmptyTitle { color: #3f3f46; font-size: 17px; font-weight: 700; line-height: 26px; }
-.searchEmptyHelp { margin-top: 4px; color: var(--home-muted); font-size: 13px; line-height: 20px; }
+.searchEmptyTitle { color: #3f3f46; font-size: 16px; font-weight: 600; line-height: 24px; }
+/* 위 '.searchEmptyBody p' 의 margin 0 보다 우선하도록 상자 안 선택자로 */
+.searchEmptyBody .searchEmptyHelp { margin-top: 4px; color: var(--home-muted); font-size: 11px; font-weight: 500; line-height: 16px; }
 .feed > ul { display: flex; flex-direction: column; gap: 24px; list-style: none; padding: 0; margin: 0; }
 .feed li { min-width: 0; }
 .feedSlot { position: relative; aspect-ratio: 327 / 408; }
@@ -133,29 +145,24 @@
 .card:has(:focus-visible) .slideButton, .slideButton:focus-visible, .slideButton:active { opacity: 1; pointer-events: auto; }
 @media (hover: hover) and (pointer: fine) { .card:hover .slideButton { opacity: 1; pointer-events: auto; } }
 .card .slideButton:disabled { pointer-events: none; }
-.position { position: absolute; left: 12px; bottom: 12px; margin: 0; padding: 2px 5px; border-radius: 5px; background: rgb(39 39 42 / 75%); color: white; font-size: 10px; line-height: 16px; font-variant-numeric: tabular-nums; }
-.indicators { position: absolute; left: 52px; right: 90px; bottom: 2px; display: flex; }
-/* The two-digit 10 / 10 counter needs slightly more room than 1 / 3. */
-.indicators:has(> :nth-child(10)) { left: 60px; }
-/* Keep up to ten API pages within the original bottom row, clear of Detail. */
-.indicator { display: grid; place-items: center; flex: 0 1 24px; min-width: 0; width: 24px; height: 44px; border: 0; border-radius: 8px; padding: 0; background: transparent; }
-.indicator span { width: 5px; height: 5px; border-radius: 50%; background: #d4d4d8; box-shadow: 0 0 2px #27272a; }
-.indicator[aria-current="true"] span { width: 13px; border-radius: 4px; background: #efe7ff; }
+/* 페이지 숫자 상자: 시안 '슬라이드 번호' 33x20 (12/400/18 #fafafa, 바탕 #52525b, 곡률 4 = 자세히 보기와 같음, 2026-12) */
+.position { position: absolute; left: 12px; bottom: 12px; margin: 0; padding: 1px 4px; border-radius: 4px; background: #52525b; color: #fafafa; font-size: 12px; font-weight: 400; line-height: 18px; font-variant-numeric: tabular-nums; }
 /* Reserve 3 x 35px reactions + 4px gap + the unchanged 44px Detail target.
-   Put all 7px of reaction padding above each 28px face: at 375px the faces
-   stay at Figma y=262..360 while their full 44x35px targets end at y=360. */
-.actions { position: absolute; right: 4px; top: min(calc(64.2157% - 7px), calc(100% - 153px)); display: flex; flex-direction: column; }
+   Put all 7px of reaction padding above each 28px face, and hang the stack from the card's bottom so the last
+   face ends 12px above 자세히 보기 on every card size (Figma y=262..360 at 375px). 2026-12 '추가 수정사항':
+   the old 64%-of-height top floated the faces up on bigger phones (20px gap at 393px, 37px at 430px). */
+.actions { position: absolute; right: 4px; top: calc(100% - 153px); display: flex; flex-direction: column; }
 .actions button { display: grid; place-items: center; width: 44px; height: 35px; padding: 7px 0 0; border: 0; border-radius: 8px; background: transparent; }
 .actions button > span { display: grid; place-items: center; width: 28px; height: 28px; }
+/* Pressed 좋아요 · 저장 keep this grey circle and swap in the filled -on icon (2026-12 3297:24218). */
 .actionCircle { border-radius: 50%; background: rgb(192 192 186 / 48%); }
-.actionCircle[data-bookmarked="true"], .actionCircle[data-liked="true"] { background: #7043b4; }
 /* Lower the full target 2px; bottom padding keeps its visible face at y=372. */
 .detail { position: absolute; right: 2px; bottom: 0; }
 .detailButton { display: grid; place-items: center; width: 88px; height: 44px; padding: 0 0 4px; border: 0; border-radius: 8px; background: transparent; }
-.detailButton > span { display: flex; align-items: center; justify-content: center; width: 68px; height: 24px; border-radius: 8px; background: rgb(239 231 255 / 88%); color: var(--home-ink); font-size: 11px; line-height: 16px; white-space: nowrap; }
+/* 2026-12 '추가 수정사항': corner 8 → 4, like the slide number box. */
+.detailButton > span { display: flex; align-items: center; justify-content: center; width: 68px; height: 24px; border-radius: 4px; background: rgb(239 231 255 / 88%); color: var(--home-ink); font-size: 11px; line-height: 16px; white-space: nowrap; }
 .detailButton img { flex: none; max-width: none; }
-.detailHelp, .actionNotice { position: absolute; z-index: 2; bottom: 52px; right: 10px; width: min(260px, calc(100vw - 80px)); margin: 0; padding: 12px; border-radius: 8px; box-shadow: 0 2px 12px #0002; background: white; color: var(--home-ink); font-size: 12px; line-height: 19px; }
-.actionNotice { right: 12px; bottom: 60px; pointer-events: none; }
+.detailHelp { position: absolute; z-index: 2; bottom: 52px; right: 10px; width: min(260px, calc(100vw - 80px)); margin: 0; padding: 12px; border-radius: 8px; box-shadow: 0 2px 12px #0002; background: white; color: var(--home-ink); font-size: 12px; line-height: 19px; }
 .noSlides { display: grid; place-items: center; height: 100%; margin: 0; padding: 24px; font-size: 14px; color: var(--home-muted); }
 /* 하단바 (2026-11-23 시안, 375px 화면 기준): 화면 아래에 꽉 찬 막대. 높이 58px(위 테두리 1px 포함) + 아이폰 홈 표시줄 자리.
    위 테두리는 진회색 #a1a1aa(시안의 1px 선이 두 화소 줄에 흐리게 걸쳐 있어 두 줄을 합쳐 잰 색).
@@ -171,8 +178,23 @@
 .aiButton { position: absolute; top: 0; right: calc((100% - min(307px, calc(100vw - 68px))) / 2); width: 48px; height: 48px; padding: 0; border: 0; border-radius: 50%; background: transparent; pointer-events: auto; transition: none; }
 .aiButton img { position: absolute; left: -8px; top: 0; max-width: none; pointer-events: none; }
 /* Informational status only: let clicks, swipes and scrolling reach the content below.
-   하단바 바로 위에 뜨고, AI 마스코트가 있는 홈에서는 마스코트 위로 올라간다(--pending-notice-bottom). */
-.pendingNotice { position: fixed; z-index: 8; left: 50%; bottom: calc(var(--pending-notice-bottom, 66px) + env(safe-area-inset-bottom)); width: min(327px, calc(100vw - 48px)); margin: 0; padding: 12px; transform: translateX(-50%); border-radius: 8px; background: white; box-shadow: 0 2px 12px #0002; color: var(--home-ink); font-size: 12px; line-height: 19px; pointer-events: none; }
+   앱 공용 안내 토스트 (실패 · 준비 중 안내, 홈 카드 · 상세 · 머리줄 · 하단바 · 마이페이지 · 새로고침 공용).
+   모양 = 더 볼래요 토스트 시안 (2026-12 '추가 수정사항' 3349:29923): #efe7ff 바탕 + #9c79e6 1px 테두리, 곡률 8, 안쪽 8,
+   12/500/18 검정 가운데 (2026-12-03 사용자: 실패 · 준비 중 안내도 같은 상자, 체크 아이콘은 성공 토스트만).
+   자리 = 아래 것 (하단바 · AI 마스코트) 의 12px 위 (시안: 마스코트 위 12px). --pending-notice-bottom 으로 화면마다 정한다.
+   가로 = 화면 폭에서 좌우 24px 뺀 만큼 꽉 차게 (PC 는 앱 칸 430px 안 382px). 토론 토스트와 같다 (2026-12-04 디자이너: 고정 폭 풀기). */
+.pendingNotice { position: fixed; z-index: 8; left: 50%; bottom: calc(var(--pending-notice-bottom, 70px) + env(safe-area-inset-bottom)); display: flex; align-items: center; justify-content: center; gap: 10px; width: min(382px, calc(100vw - 48px)); min-height: 38px; margin: 0; padding: 8px; transform: translateX(-50%); border: 1px solid #9c79e6; border-radius: 8px; background: #efe7ff; color: #000; font-size: 12px; font-weight: 500; line-height: 18px; text-align: center; pointer-events: none; }
+.pendingNotice img { flex: none; }
+/* 저절로 사라지는 안내 (lib/pivot/action-notice.ts) 는 주제 올리기 임시 저장 토스트 (debate.module.css .toast) 와 같은 3.6초:
+   아래에서 6px 올라오며 나타나 약 3초 보이고 0.6초 동안 흐려진다. 실패 안내는 그대로 남는다. */
+.pendingNotice[data-timed] { animation: pendingNoticeTimed 3.6s ease forwards; }
+@keyframes pendingNoticeTimed {
+  0% { opacity: 0; transform: translate(-50%, 6px); }
+  6%, 83% { opacity: 1; transform: translate(-50%, 0); }
+  100% { opacity: 0; transform: translate(-50%, 0); }
+}
+@keyframes pendingNoticeTimedStill { 0%, 83% { opacity: 1; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .pendingNotice[data-timed] { animation-name: pendingNoticeTimedStill; } }
 @media (max-width: 340px) {
   .brand { gap: 6px; } .headerMascot { right: 51px; }
 }
@@ -181,7 +203,7 @@
    아래 칸 = 하단바 58px + 마스코트까지 6px + 마스코트 48px. */
 .screen[data-home-state] {
   --home-dock-space: calc(58px + 6px + 48px + env(safe-area-inset-bottom));
-  --pending-notice-bottom: calc(58px + 6px + 48px + 8px);
+  --pending-notice-bottom: calc(58px + 6px + 48px + 12px);
   position: fixed;
   inset: 0;
   /* Include desktop gutters in the native scrollport; keep the feed and header

@@ -66,7 +66,7 @@
 - `frontend/components/admin/admin.module.css`
 - `frontend/components/admin/contents-screen.tsx`
 - `frontend/components/admin/content-statistics.tsx`
-- `frontend/public/admin/sources.json`
+- `frontend/docs/asset-provenance/admin/sources.json`
 - `frontend/public/admin/type-ost.svg`, `type-event.svg`, `type-character.svg`, `type-other.svg`
 - `frontend/tests/admin-content.test.cjs`
 - `frontend/tests/admin-content-browser-check.cjs` (접힌 필터를 여는 기존 검사 진입 보완)

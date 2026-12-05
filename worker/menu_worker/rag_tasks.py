@@ -11,6 +11,7 @@ import hashlib
 import inspect
 from io import BytesIO
 import json
+import logging
 import os
 from pathlib import Path
 from threading import Event, Thread
@@ -18,12 +19,14 @@ import time
 from uuid import UUID
 
 from menu_worker.rag_contract import canonical, require, validate_request
+from menu_worker.rag_diagnostics import failure_summary
 
 TASK_NAME = "content.rag_generate"
 QUEUE_NAME = "content.rag_generate"
 MAX_RESULT_BYTES = 96 * 1024 * 1024
 KST = timezone(timedelta(hours=9))
 ADMISSION_ERRORS = frozenset({"rag_admission_date_inactive", "rag_admission_window_closed"})
+logger = logging.getLogger(__name__)
 
 
 def _identity(job):
@@ -187,30 +190,40 @@ def execute_delivery(store, artifact_root, job_id, *, run_native, preflight, ena
             return {"job_id": job_id, "processed": False, "reason": "already_claimed_or_complete"}
         started = False
         result = None
+        directory, stage, directory_created = None, "admission", False
         with _Lease(store, job, guard) as lease:
             try:
                 _check_admission_window(job, now, job_timeout_seconds)
+                stage = "preflight"
                 preflight(job)
+                stage = "launch_artifact"
                 directory = _directory(artifact_root, job)
                 directory.mkdir(parents=True, exist_ok=False)
+                directory_created = True
                 launch_sha = _write(directory / "launch.json", {"identity": _identity(job), "request": job["request"],
                                                                "admission_receipt": job["admission_receipt"]})
                 lease.pulse()
                 # Preflight may itself cross midnight/the launch cutoff. The
                 # delayed broker receipt must not spend yesterday's allowance.
                 _check_admission_window(job, now, job_timeout_seconds)
+                stage = "generation_start"
                 require(store.mark_generation_started(job_id, job["claim_token"], guard), "rag_claim_lost")
                 started = True
+                stage = "native_execution"
                 result = run_native(job, lease.pulse)
                 if inspect.isawaitable(result):
                     result = asyncio.run(result)
                 lease.pulse()
+                stage = "result_verification"
                 result = _validate_result(result, job)
+                stage = "result_artifact"
                 result_sha = _write(directory / "result.json", result)
+                stage = "manifest_artifact"
                 _write(directory / "manifest.json", {"schema_version": 1, "identity": _identity(job),
                     "files": {"launch.json": launch_sha, "result.json": result_sha}})
                 lease.pulse()
                 failed = result["outcome"] == "failed"
+                stage = "ledger_completion"
                 completed = store.complete(job_id, job["claim_token"], execution_status="failed" if failed else "succeeded",
                     outcome=None if failed else result["outcome"], producer_status=result["producer_status"],
                     result_sha256=result_sha, artifact_path=(directory / "manifest.json").relative_to(artifact_root).as_posix(),
@@ -219,13 +232,26 @@ def execute_delivery(store, artifact_root, job_id, *, run_native, preflight, ena
             except Exception as error:
                 # No provider retry, queue reset, cost fabrication, or raw exception
                 # text. Preserve returned usage even if later artifact work fails.
-                usage = result.get("usage_records", []) if isinstance(result, dict) else []
+                usage = result.get("usage_records", []) if isinstance(result, dict) else getattr(error, "usage_records", [])
+                usage = usage if isinstance(usage, list) else []
+                diagnostic = failure_summary(error, stage)
+                logger.error("rag_delivery_failed job_id=%s stage=%s exception_type=%s",
+                             job_id, diagnostic["stage"], diagnostic["exception_type"])
+                if directory_created:
+                    try:
+                        _write(directory / "failure.json", {"schema_version": 1, "identity": _identity(job),
+                            "generation_started": started, "diagnostic": diagnostic,
+                            "usage_records": usage, "cost_accounting": {"complete": not started}})
+                    except Exception:
+                        # Diagnostic persistence must not replace the original
+                        # failure or overwrite an existing attempt artifact.
+                        logger.error("rag_failure_diagnostic_unavailable job_id=%s", job_id)
                 code = getattr(error, "code", None)
                 code = code if not started and code in ADMISSION_ERRORS else (
                     "rag_attempt_verification_required" if started else "rag_preflight_failed")
                 completed = store.complete(job_id, job["claim_token"],
                     execution_status="needs_attention" if started else "failed",
-                    usage_records=usage if isinstance(usage, list) else [], cost_complete=not started,
+                    usage_records=usage, cost_complete=not started,
                     error_code=code)
         return {"job_id": job_id, "processed": bool(completed),
                 "execution_status": store.get(job_id)["execution_status"]}

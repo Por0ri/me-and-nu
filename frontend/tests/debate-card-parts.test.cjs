@@ -98,12 +98,15 @@ test('Work chips sit in one sideways-scrolling row even with long names, on card
   }
   const form = fs.readFileSync(path.join(__dirname, '..', 'components/debate/debate-create.tsx'), 'utf8');
   assert.match(form, /<ul className=\{`\$\{styles\.pickedWorks\} \$\{styles\.swipe\}`\} aria-label="고른 작품" \{\.\.\.pickedSwipe\}>/);
-  // 고른 작품 칩은 온보딩 작품 칩과 같은 모양 (2026-11-25 시안): 칩 · X 버튼 규칙이 글자 하나까지 같고, X 그림도 같다
+  // 고른 작품 칩은 온보딩 작품 칩과 같은 모양 (2026-12 최종 시안 choice_chip, 3040:23724 · 1748:9019): 칩 · X 버튼 · 누르는 칸 규칙이
+  // 글자 하나까지 같고, 12px 채운 X 그림도 같다
   const onboarding = fs.readFileSync(path.join(__dirname, '..', 'components/pivot/onboarding.module.css'), 'utf8');
   const onboardingRule = (selector) => onboarding.match(new RegExp(`(?:^|\\n)${selector.replace(/[.]/g, '\\.')} \\{([^}]*)\\}`))[1];
   assert.equal(rule('.pickedWorks li'), onboardingRule('.selectedWorks li'));
   assert.equal(rule('.screen .pickedWorks button'), onboardingRule('.selectedWorks button'));
-  const cross = '<svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true"><path d="m2.5 2.5 7 7m0-7-7 7" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>';
+  assert.equal(rule('.screen .pickedWorks button::after'), onboardingRule('.selectedWorks button::after'));
+  for (const part of [/height: 26px/, /padding: 0 4px/, /font-size: 14px/, /line-height: 20px/, /color: #252522/]) assert.match(rule('.pickedWorks li'), part);
+  const cross = '<svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M7.48492 6.0003L10.4548 8.97015L8.96985 10.4551L6 7.48523L3.03015 10.4551L1.54523 8.97015L4.51508 6.0003L1.54523 3.03046L3.03015 1.54553L6 4.51538L8.96985 1.54553L10.4548 3.03046L7.48492 6.0003Z" fill="currentColor" /></svg>';
   assert.ok(form.includes(cross), 'topic form X');
   assert.ok(fs.readFileSync(path.join(__dirname, '..', 'components/pivot/onboarding-catalog-screens.tsx'), 'utf8').includes(cross), 'onboarding X');
 });
@@ -212,8 +215,17 @@ test('A topic has 2 to 4 choices: only the ones it has are listed, and the resul
   const html = renderToStaticMarkup(React.createElement(SideResult, { debate: four, mine: 'c' }));
   assert.equal(html.match(/class="pollLabel"/g).length, 4);
   assert.equal(html.match(/class="pollBar"/g).length, 4);
-  assert.match(html, /<p class="pollLabel" data-mine="true"><span>카카시<\/span><b>33%<\/b><\/p>/);
+  // 2026-12 피그마: 가장 많이 받은 쪽만 굵은 글씨 · 보라 막대(data-lead), 내가 고른 쪽은 퍼센트 옆 작은 체크 동그라미
+  assert.equal(html.match(/data-lead="true"/g).length, 1);
+  assert.match(html, /<div class="pollOption" data-lead="true"><p class="pollLabel"><span>나루토<\/span><b>34%<\/b><\/p>/);
+  assert.match(html, /<p class="pollLabel"><span>카카시<\/span><b>33%<\/b><svg[^>]*>.*?<\/svg><span class="srOnly">내 투표<\/span><\/p>/);
+  assert.equal(html.match(/내 투표/g).length, 1);
   assert.match(html, /aria-label="이타치 비율"[^>]*aria-valuenow="33"><span style="width:33%"><\/span>/);
+  // 같은 표면 둘 다 앞선 쪽, 아무도 안 골랐으면 모두 회색
+  const tie = renderToStaticMarkup(React.createElement(SideResult, { debate: { sideA: side('카카시', 9, 50), sideB: side('이타치', 9, 50) } }));
+  assert.equal(tie.match(/data-lead="true"/g).length, 2);
+  const none = renderToStaticMarkup(React.createElement(SideResult, { debate: { sideA: side('카카시', 0, 0), sideB: side('이타치', 0, 0) } }));
+  assert.doesNotMatch(none, /data-lead/);
 });
 
 test('The topic form adds choices 3 and 4 with 선택지 추가, and still opens a draft saved when there were only two (2026-11-30)', () => {
@@ -244,9 +256,13 @@ test('The vote toast follows the 2026-11-25 design and floats above the 내 활�
   assert.doesNotMatch(toast, /box-shadow/);
   assert.match(rule('.toast svg'), /margin: -1px/, 'the 22px icon box keeps only its 20px circle in the layout');
   assert.match(rule('.screen:has(.fabLayer)'), /--toast-bottom: calc\(58px \+ 16px \+ 56px \+ 12px\)/);
-  // 방 나가기만 회색 글씨 (2026-11-25 시안), 주제 투표하기 같은 다른 연보라 버튼은 보라 그대로
-  assert.match(rule('.screen .cardButtons > .softFillButton'), /color: var\(--debate-muted\)/);
-  assert.match(rule('.screen .softFillButton'), /color: var\(--debate-primary\)/);
+  // 2026-12 피그마: 카드 버튼은 흰 바탕 테두리 버튼 (높이 28 · 모서리 8). 보라 #9c79e6, 방 나가기만 회색 #71717a, 투표 완료는 옅은 회색
+  const exact = (selector) => css.match(new RegExp(`(?:^|\\n)${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\{([^}]*)\\}`))[1];
+  for (const part of [/height: 28px/, /border: 1px solid #9c79e6/, /border-radius: 8px/, /background: transparent/, /color: #9c79e6/, /font-size: 12px/, /font-weight: 700/])
+    assert.match(exact('.screen .lineButton'), part);
+  assert.match(exact('.screen .lineButton[data-tone="muted"]'), /border-color: #71717a; color: #71717a/);
+  assert.match(exact('.screen .lineButton[aria-pressed="true"]'), /border-color: #b9b9c1; color: #a1a1aa/);
+  assert.doesNotMatch(css, /fillButton/, 'the old filled card buttons are gone');
   const cards = fs.readFileSync(path.join(__dirname, '..', 'components/debate/debate-cards.tsx'), 'utf8');
   assert.ok(cards.includes('"투표를 취소했어요.  투표권 1개가 반환되었어요."'), 'the refund sentence ends with a period, as in the design');
 });

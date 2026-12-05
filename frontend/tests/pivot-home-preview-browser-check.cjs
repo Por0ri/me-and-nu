@@ -252,7 +252,8 @@ async function run(browser, viewport) {
     if (viewport.width >= 600) {
       const card = home.locator('[data-home-post="41"]'), track = card.locator('[data-home-track]');
       const reset = async (index = 0) => {
-        await card.getByRole('button', { name: `${index + 1}번 슬라이드 보기`, exact: true }).click();
+        // The page dots were removed in 2026-12 per the designer; jump by scrolling the track itself.
+        await track.evaluate((el, index) => el.scrollTo({ left: index * el.clientWidth }), index);
         await until(async () => await indexOf(track) === index, 'mouse test reset');
       };
       await track.evaluate(el => {
@@ -384,7 +385,10 @@ async function run(browser, viewport) {
     await check('Figma bottom copy: 227px text, 10px inset and five-stop scrim', async () => {
       const card = home.locator('[data-home-post="41"]'), track = card.locator('[data-home-track]');
       for (const [index, expectedHeight] of [[8, 136], [9, 156]]) {
-        await card.getByRole('button', { name: `${index + 1}번 슬라이드 보기`, exact: true }).click();
+        // The page dots were removed in 2026-12 per the designer. Bring the card near the viewport (its protected
+        // images load only there, as the dot click used to do) and scroll its track to the slide.
+        await track.scrollIntoViewIfNeeded();
+        await track.evaluate((el, index) => el.scrollTo({ left: index * el.clientWidth }), index);
         await until(async () => await indexOf(track) === index, 'Figma fixture slide');
         const slide = card.locator(`[data-carousel-slide="${index + 1}"]`);
         await slide.locator('img[data-carousel-image-state="ready"]').waitFor();
@@ -420,10 +424,8 @@ async function run(browser, viewport) {
         for (const name of ['이전 슬라이드', '다음 슬라이드']) {
           await until(() => card.getByRole('button', { name, exact: true }).evaluate(el => getComputedStyle(el).opacity === '0' && getComputedStyle(el).pointerEvents === 'none'), 'touch arrows are hidden and do not intercept swipes');
         }
-        // A dot is a genuine focusable touch target: its focus must not expose the arrows either.
-        const dot = card.getByRole('button', { name: '1번 슬라이드 보기', exact: true });
-        await dot.tap(); await until(async () => await indexOf(track) === 0, 'touch dot works');
-        await until(() => next.evaluate(el => getComputedStyle(el).opacity === '0'), 'dot touch does not expose arrows');
+        // The page dots were removed in 2026-12 per the designer, so the former "tapping a dot keeps the arrows
+        // hidden" step is gone; the swipe above already checks that touch never paints the arrows.
         await capture('touch-arrows-hidden');
       }
     });
@@ -451,7 +453,7 @@ async function run(browser, viewport) {
       await until(async () => await page.evaluate(() => window.pivotScrollRoot().scrollTop) > before + 40, 'vertical diagonal scrolls the feed');
       assert.equal(await indexOf(track), settled); assert.equal(await track.getAttribute('data-dragging'), null);
     });
-    await check('Home → Detail → Back/HOME: body, sources, AI, reactions, focus and positions', async () => {
+    await check('Home → Detail → Back (again after Forward): body, sources, AI, reactions, focus and positions', async () => {
       const card = home.locator('[data-home-post="41"]'), track = card.locator('[data-home-track]');
       await track.focus(); await page.keyboard.press('End'); await until(async () => await indexOf(track) === 9, '10th slide');
       const open = card.locator('[data-home-detail]'); await open.focus(); await open.scrollIntoViewIfNeeded();
@@ -517,30 +519,35 @@ async function run(browser, viewport) {
       await stop.click(); await until(async () => await stop.getAttribute('aria-pressed') === 'true', 'negative preference');
       await stop.click(); await until(async () => await stop.getAttribute('aria-pressed') === 'false', 'clear preference');
       await page.evaluate(() => window.pivotScrollRoot().scrollTo(0, window.pivotScrollRoot().scrollHeight));
-      assert.ok((await more.boundingBox()).y + (await more.boundingBox()).height < viewport.height - 60);
+      // Detail has no bottom bar since 2026-12; the lowest fixed control is the AI mascot (34px above the bottom, 48px tall).
+      assert.ok((await more.boundingBox()).y + (await more.boundingBox()).height < viewport.height - 82);
       await capture('detail-bottom');
       await detail.getByRole('button', { name: '뒤로가기', exact: true }).click(); await home.waitFor();
       await until(() => open.evaluate(el => el === document.activeElement), 'return card focus');
       assert.equal(await indexOf(track), 9); assert.ok(Math.abs(await page.evaluate(() => window.pivotScrollRoot().scrollTop) - before) < 2);
       assert.equal(await card.getByRole('button', { name: '좋아요', exact: true }).getAttribute('aria-pressed'), 'true');
       await page.goForward(); await detail.waitFor();
-      await detail.getByRole('button', { name: 'HOME', exact: true }).click(); await home.waitFor();
-      await until(async () => await indexOf(track) === 9, 'HOME restores slide');
+      // Detail has no HOME tab since 2026-12 (no bottom bar); its 뒤로가기 must restore the slide again after Forward.
+      await detail.getByRole('button', { name: '뒤로가기', exact: true }).click(); await home.waitFor();
+      await until(async () => await indexOf(track) === 9, 'Back after Forward restores slide');
     });
-    await check('Saved → Detail → Back/SAVE restores saved card focus', async () => {
+    await check('Saved → Detail → Back restores saved card focus', async () => {
       await home.locator('[data-saved-navigation]').click();
       const savedScreen = page.locator('[data-saved-state="ready"]'); await savedScreen.waitFor();
       const card = savedScreen.locator('[data-saved-content="41"]'); await card.click();
       const detail = page.locator('[data-detail-state="ready"]'); await detail.waitFor();
       await detail.getByRole('button', { name: '뒤로가기', exact: true }).click(); await savedScreen.waitFor();
       await until(() => card.evaluate(el => el === document.activeElement), 'saved focus restored');
-      await card.click(); await detail.waitFor(); await detail.getByRole('button', { name: 'SAVE', exact: true }).click(); await savedScreen.waitFor();
+      // The former second round trip through Detail's SAVE tab is gone: Detail has no bottom bar since 2026-12
+      // (designer request), so 뒤로가기 above is the only way back to the saved list.
     });
-    await check('Home → Detail → MY; activity → Detail → Back/MY preserves navigation and focus', async () => {
+    await check('Home → Detail → Back → MY; activity → Detail → Back → MY preserves navigation and focus', async () => {
       await page.goto(base + '/pivot/home'); await home.waitFor();
       await home.locator('[data-home-post="41"] [data-home-detail]').click();
       const detail = page.locator('[data-detail-state="ready"]'); await detail.waitFor();
-      await detail.getByRole('button', { name: 'MY', exact: true }).click();
+      // Detail has no bottom bar since 2026-12 (designer request): go back first, then use the NAV of the screen it returns to.
+      await detail.getByRole('button', { name: '뒤로가기', exact: true }).click(); await home.waitFor();
+      await home.getByRole('button', { name: 'MY', exact: true }).click();
       const my = page.locator('[data-my-state="ready"]'); await my.waitFor();
       await my.getByRole('button', { name: '내 활동', exact: true }).click();
       const activity = page.locator('[data-activity-state="ready"]'); await activity.waitFor();
@@ -550,7 +557,8 @@ async function run(browser, viewport) {
       await detail.getByRole('button', { name: '뒤로가기', exact: true }).click(); await activity.waitFor();
       await until(() => card.evaluate(el => el === document.activeElement), 'activity card focus restored');
       await card.click(); await detail.waitFor();
-      await detail.getByRole('button', { name: 'MY', exact: true }).click(); await my.waitFor();
+      await detail.getByRole('button', { name: '뒤로가기', exact: true }).click(); await activity.waitFor();
+      await activity.getByRole('button', { name: 'MY', exact: true }).click(); await my.waitFor();
       await my.getByRole('button', { name: 'HOME', exact: true }).click(); await home.waitFor();
     });
     for (const item of items) await check('loading preview: layout-' + (item.id - 41), async () => {
@@ -700,7 +708,9 @@ async function run(browser, viewport) {
         const r = el.getBoundingClientRect(), stage = el.parentElement.getBoundingClientRect();
         const rect = node => node.getBoundingClientRect().toJSON();
         const buttons = [...el.closest('[data-content-carousel]').querySelectorAll('button')].filter(node => !node.closest('[inert]'));
-        const overlaps = node => { const b = node.getBoundingClientRect(); return r.left < b.right && r.right > b.left && r.top < b.bottom && r.bottom > b.top; };
+        // 2026-12 디자이너 슬랙 ⑤: 상세 PC 이전 · 다음 버튼이 홈처럼 카드 가운데 높이로 내려왔다. 휴대폰에선 보이지 않는
+        // (opacity 0 · 못 누름) 버튼이라 글자와 겹쳐도 상관없어서, 화면에 보이는 버튼만 겹침을 본다.
+        const overlaps = node => { if (getComputedStyle(node).opacity === '0') return false; const b = node.getBoundingClientRect(); return r.left < b.right && r.right > b.left && r.top < b.bottom && r.bottom > b.top; };
         const moving = [el, ...el.querySelectorAll('*')].some(node => { node.scrollTop = 100; const moved = node.scrollTop !== 0; node.scrollTop = 0; return moved; });
         return { rect: r.toJSON(), stage: stage.toJSON(), overflow: getComputedStyle(el).overflowY, moving,
           overlaps: buttons.filter(overlaps).map(node => node.getAttribute('aria-label') || node.textContent),

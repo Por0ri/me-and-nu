@@ -18,7 +18,8 @@ async function ready(page, screen, state = 'ready') {
   await page.evaluate(async () => { await document.fonts.ready; });
   await page.waitForFunction(() => !document.querySelector('main[aria-busy="true"]'));
 }
-async function measure(page, active, { compact = false, inset = 0, ai = false } = {}) {
+// The compact, inert NAV inside Detail's expanded AI prompt went away with Detail's bottom bar (2026-12, designer request).
+async function measure(page, active, { inset = 0, ai = false } = {}) {
   const data = await nav(page).evaluate(el => {
     const rect = node => node.getBoundingClientRect().toJSON();
     const hit = (node, x, y) => node.contains(document.elementFromPoint(x, y));
@@ -34,12 +35,12 @@ async function measure(page, active, { compact = false, inset = 0, ai = false } 
   const { width, height } = page.viewportSize();
   const narrow = width <= (data.home ? 374 : 340);
   near(data.rect.width, narrow ? 180 : 200, 'NAV width');
-  near(data.rect.height, compact ? 40 : 48, 'NAV height');
-  near(data.rect.bottom, height - Math.max(compact ? 20 : 12, inset), 'NAV bottom');
+  near(data.rect.height, 48, 'NAV height');
+  near(data.rect.bottom, height - Math.max(12, inset), 'NAV bottom');
   if (width === 375 && height === 812 && inset === 0) near(data.rect.y, 752, 'Figma y');
   assert.equal(data.overflow, false);
   assert.ok(data.rect.left >= 0 && data.rect.right <= width);
-  const centerX = ai && !compact && narrow ? Math.max(90, Math.min(width / 2, width - 180)) : width / 2;
+  const centerX = ai && narrow ? Math.max(90, Math.min(width / 2, width - 180)) : width / 2;
   near(data.rect.x + data.rect.width / 2, centerX, 'NAV center');
   for (const [index, button] of data.buttons.entries()) {
     assert.equal(button.size, '12px'); assert.equal(button.line, '18px'); assert.match(button.font, /PivotPretendard/);
@@ -49,10 +50,10 @@ async function measure(page, active, { compact = false, inset = 0, ai = false } 
     assert.ok(button.span.left >= button.rect.left - .1 && button.span.right <= button.rect.right + .1, 'Pill stays inside its target');
     assert.ok(button.rect.top >= data.rect.top && button.rect.bottom <= data.rect.bottom);
     if (index) assert.equal(overlap(data.buttons[index - 1].rect, button.rect), false, 'Disjoint NAV targets');
-    if (!compact) assert.ok(button.hits.every(Boolean), `${button.label} hit targets`);
+    assert.ok(button.hits.every(Boolean), `${button.label} hit targets`);
   }
-  assert.equal(data.inert, compact);
-  if (ai && !compact) {
+  assert.equal(data.inert, false);
+  if (ai) {
     const control = page.locator('main:visible').locator('[data-home-ai], button[aria-label="AI 질문 안내"]');
     await page.waitForFunction(() => {
       const main = [...document.querySelectorAll('main')].find(el => el.getBoundingClientRect().width > 0);
@@ -66,14 +67,18 @@ async function measure(page, active, { compact = false, inset = 0, ai = false } 
   }
   return data;
 }
-function sameCollapsedDock(home, detail) {
-  const coordinates = ({ rect, ai }) => ({
-    navCenterX: rect.x + rect.width / 2, navTop: rect.y, navWidth: rect.width, navHeight: rect.height,
-    aiX: ai.x, aiY: ai.y, aiWidth: ai.width, aiHeight: ai.height, gap: ai.x - rect.right,
-  });
-  const measured = { home: coordinates(home), detail: coordinates(detail) };
-  assert.deepEqual(measured.home, measured.detail, 'HOME matches the collapsed Detail dock');
-  return measured;
+// Detail has no bottom NAV since 2026-12 (designer request), so it no longer shares HOME's NAV + AI dock.
+// Only its AI mascot stays fixed: HOME's AI column, 34px above the bottom (plus the safe area).
+const detailAI = page => page.locator('[data-detail-state]:visible').getByRole('button', { name: 'AI 질문 안내', exact: true });
+async function detailDock(page, inset = 0) {
+  assert.equal(await page.locator('[data-detail-state]:visible').locator('nav').count(), 0, 'Detail has no bottom NAV');
+  // A just-collapsed mascot slides back for 340ms; measure where it rests.
+  await detailAI(page).evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished.catch(() => {}))));
+  const ai = await detailAI(page).boundingBox(), { width, height } = page.viewportSize();
+  near(ai.width, 48, 'Figma AI width'); near(ai.height, 48, 'Figma AI height');
+  near(ai.x, width / 2 + Math.min(307, width - 68) / 2 - 48, 'Detail AI keeps the HOME AI anchor');
+  near(ai.y + ai.height, height - 34 - inset, 'Detail AI sits 34px above the bottom');
+  return { ai };
 }
 async function narrowHomeDock(page) {
   const original = page.viewportSize(), samples = [];
@@ -98,36 +103,42 @@ async function lastContent(page, selector) {
   assert.ok(last.y + last.height <= n.y, `${selector} can scroll clear of NAV`);
   return { contentBottom: last.y + last.height, navTop: n.y };
 }
+async function detailLast(page) {
+  await page.evaluate(() => window.pivotScrollRoot().scrollTo(0, window.pivotScrollRoot().scrollHeight));
+  const last = await page.locator('[aria-labelledby="detail-feedback-title"]').last().boundingBox();
+  const ai = await detailAI(page).boundingBox();
+  // The article is designed to end right at the mascot's top edge, so allow sub-pixel rounding.
+  assert.ok(last.y + last.height <= ai.y + 1, 'Detail feedback can scroll clear of the AI mascot');
+  return { contentBottom: last.y + last.height, aiTop: ai.y };
+}
 async function expanded(page, inset = 0) {
   const toggle = page.getByRole('button', { name: 'AI 질문 안내', exact: true });
   await toggle.click();
   await page.waitForFunction(() => document.querySelector('button[aria-label="AI 질문 안내"]')?.getAttribute('aria-expanded') === 'true');
+  // The pill and the mascot slide for 340ms; measure and press the targets where they rest.
+  await toggle.evaluate(el => Promise.all([el, el.previousElementSibling].flatMap(node => node.getAnimations({ subtree: true }))
+    .map(animation => animation.finished.catch(() => {}))));
   const target = await toggle.boundingBox();
   near(target.width, 40, 'Figma expanded AI width'); near(target.height, 40, 'Figma expanded AI height');
   assert.equal(await toggle.locator('img').getAttribute('src'), '/pivot/detail/ai-expanded.svg');
-  const data = await measure(page, 'SAVE', { compact: true, ai: true, inset });
+  // Detail has no bottom NAV since 2026-12 (designer request), so the former checks of a compact, inert NAV
+  // inside the expanded prompt are gone; the prompt and the toggle remain.
   const prompt = page.getByRole('button', { name: '이 콘텐츠에서 어떤 점이 궁금하세요?', exact: true });
-  const bar = await prompt.evaluate(el => el.parentElement.getBoundingClientRect().toJSON());
   const promptTarget = await prompt.boundingBox();
   assert.ok(promptTarget.x + promptTarget.width <= target.x, 'AI prompt and toggle targets do not overlap');
-  assert.ok(data.rect.top >= bar.top && data.rect.bottom <= bar.bottom, 'No vertical protrusion');
-  assert.ok(data.rect.left >= bar.left && data.rect.right <= bar.right, 'Compact NAV fits inside AI prompt');
   const originalUrl = page.url();
-  await nav(page).locator('button').first().evaluate(el => el.focus());
-  assert.equal(await nav(page).evaluate(el => el.contains(document.activeElement)), false, 'inert prevents focus');
   await toggle.focus(); await page.keyboard.press('Shift+Tab');
-  assert.equal(await prompt.evaluate(el => el === document.activeElement), true, 'Tab skips inert NAV');
+  assert.equal(await prompt.evaluate(el => el === document.activeElement), true, 'Shift+Tab reaches the AI prompt');
   await page.keyboard.press('Tab'); assert.equal(await toggle.evaluate(el => el === document.activeElement), true);
-  for (const button of data.buttons) {
-    await page.mouse.click(button.rect.x + button.rect.width / 2, button.rect.y + button.rect.height / 2);
-    assert.equal(page.url(), originalUrl, 'Covered NAV cannot navigate');
-  }
+  // The Demo prompt is aria-disabled (no chat), so press it by its coordinates like a pointer would.
+  await page.mouse.click(promptTarget.x + promptTarget.width / 2, promptTarget.y + promptTarget.height / 2);
+  assert.equal(page.url(), originalUrl, 'Demo AI prompt does not navigate');
   const notice = page.getByRole('status').filter({ hasText: 'AI 질문 기능은 준비 중이에요.' });
   assert.equal(await notice.evaluate(el => getComputedStyle(el).pointerEvents), 'none', 'AI notice lets input reach content');
   await page.screenshot({ path: path.join(out, `detail-expanded-${page.viewportSize().width}-inset${inset}.png`) });
   await toggle.click();
   assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
-  return data;
+  return { toggle: target, prompt: promptTarget };
 }
 async function run(browser, viewport) {
   const context = await browser.newContext({ viewport, isMobile: viewport.width < 600, hasTouch: viewport.width < 600, serviceWorkers: 'block' });
@@ -167,12 +178,13 @@ async function run(browser, viewport) {
     checks.savedLast = await lastContent(page, '[data-saved-content]');
     await page.screenshot({ path: path.join(out, `saved-${viewport.width}.png`) });
     await page.locator('[data-saved-content]').first().click(); await ready(page, 'detail');
-    checks.detailFromSaved = await measure(page, 'SAVE', { ai: true });
-    checks.homeDetailDock = sameCollapsedDock(checks.home, checks.detailFromSaved);
-    checks.detailLast = await lastContent(page, '[aria-labelledby="detail-feedback-title"]');
+    checks.detailFromSaved = await detailDock(page);
+    checks.detailLast = await detailLast(page);
     checks.expanded = await expanded(page);
-    checks.collapsed = await measure(page, 'SAVE', { ai: true });
+    checks.collapsed = await detailDock(page);
     await page.screenshot({ path: path.join(out, `detail-${viewport.width}.png`) });
+    // Detail lost its NAV (2026-12): go back to SAVE first, then its NAV reaches MY with the keyboard as before.
+    await page.locator('[data-detail-state]:visible').getByRole('button', { name: '뒤로가기', exact: true }).click(); await ready(page, 'saved');
     await nav(page).getByRole('button', { name: 'MY', exact: true }).focus();
     await page.keyboard.press('Space'); await ready(page, 'my');
     checks.my = await measure(page, 'MY');
@@ -198,10 +210,10 @@ async function run(browser, viewport) {
       await nav(page).getByRole('button', { name: 'SAVE', exact: true }).click(); await ready(page, 'saved');
       checks[`safeSaved${inset}`] = await measure(page, 'SAVE', { inset });
       await page.locator('[data-saved-content]').first().click(); await ready(page, 'detail');
-      checks[`safeDetail${inset}`] = await measure(page, 'SAVE', { inset, ai: true });
-      checks[`safeHomeDetailDock${inset}`] = sameCollapsedDock(checks[`safeHome${inset}`], checks[`safeDetail${inset}`]);
-      checks[`safeDetailLast${inset}`] = await lastContent(page, '[aria-labelledby="detail-feedback-title"]');
+      checks[`safeDetail${inset}`] = await detailDock(page, inset);
+      checks[`safeDetailLast${inset}`] = await detailLast(page);
       checks[`safeExpanded${inset}`] = await expanded(page, inset);
+      await page.locator('[data-detail-state]:visible').getByRole('button', { name: '뒤로가기', exact: true }).click(); await ready(page, 'saved');
       await nav(page).getByRole('button', { name: 'MY', exact: true }).click(); await ready(page, 'my');
       checks[`safeMy${inset}`] = await measure(page, 'MY', { inset });
       checks[`safeMyLast${inset}`] = await lastContent(page, '#my-demo-help');

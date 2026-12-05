@@ -2,16 +2,16 @@
 16498,16498,1,TV,2013,진격의 거인,Shingeki no Kyojin,Attack on Titan,進撃の巨人,1068093
 18397,18397,1,OVA,2013,,Shingeki no Kyojin OVA,Attack on Titan OVA,進撃の巨人 OVA,132557
 19391,19391,1,SPECIAL,2013,,Shingeki no Kyojin: Chimi Kyara Gekijou - Tondeke! Kunren Heidan,Attack on Titan Picture Drama,"「進撃の巨人」ちみキャラ劇場""とんでけ! 訓練兵団""",15491
-20691,23775,1,MOVIE,2014,,Shingeki no Kyojin Zenpen: Guren no Yumiya,Attack on Titan Part I: Crimson Bow and Arrow,劇場版「進撃の巨人」前編～紅蓮の弓矢～,30734
+20691,23775,1,MOVIE,2014,진격의 거인: 홍련의 화살,Shingeki no Kyojin Zenpen: Guren no Yumiya,Attack on Titan Part I: Crimson Bow and Arrow,劇場版「進撃の巨人」前編～紅蓮の弓矢～,30734
 20811,25781,1,OVA,2014,,Shingeki no Kyojin Gaiden: Kuinaki Sentaku,Attack on Titan: No Regrets,進撃の巨人 外伝 悔いなき選択,154527
-20692,23777,1,MOVIE,2015,,Shingeki no Kyojin Kouhen: Jiyuu no Tsubasa,Attack on Titan Part II: Wings of Freedom,劇場版「進撃の巨人」後編～自由の翼～,32194
+20692,23777,1,MOVIE,2015,극장판 진격의 거인 후편 - 자유의 날개,Shingeki no Kyojin Kouhen: Jiyuu no Tsubasa,Attack on Titan Part II: Wings of Freedom,劇場版「進撃の巨人」後編～自由の翼～,32194
 20958,25777,1,TV,2017,,Shingeki no Kyojin Season 2,Attack on Titan Season 2,進撃の巨人 Season２,742079
 99634,36106,1,OVA,2017,,Shingeki no Kyojin: LOST GIRLS,Attack on Titan: Lost Girls,進撃の巨人 LOST GIRLS,96458
 99147,35760,1,TV,2018,,Shingeki no Kyojin Season 3,Attack on Titan Season 3,進撃の巨人 Season３,694404
 100465,36702,1,MOVIE,2018,,Shingeki no Kyojin Season 2: Kakusei no Houkou,Attack on Titan: The Roar of Awakening,劇場版「進撃の巨人」Season 2～覚醒の咆哮～,26311
 104578,38524,1,TV,2019,,Shingeki no Kyojin Season 3 Part 2,Attack on Titan Season 3 Part 2,進撃の巨人 Season３ Part.2,618279
 110277,40028,1,TV,2020,진격의 거인 더 파이널 시즌,Shingeki no Kyojin: The Final Season,Attack on Titan Final Season,進撃の巨人 The Final Season,650556
-119113,42091,1,MOVIE,2020,,Shingeki no Kyojin: Chronicle,Attack on Titan ~Chronicle~,進撃の巨人 〜クロニクル〜,35111
+119113,42091,1,MOVIE,2020,진격의 거인 크로니클,Shingeki no Kyojin: Chronicle,Attack on Titan ~Chronicle~,進撃の巨人 〜クロニクル〜,35111
 131681,48583,1,TV,2022,,Shingeki no Kyojin: The Final Season Part 2,Attack on Titan Final Season Part 2,進撃の巨人 The Final Season Part 2,447189
 146984,51535,1,SPECIAL,2023,,Shingeki no Kyojin: The Final Season - Kanketsu-hen Zenpen,Attack on Titan Final Season THE FINAL CHAPTERS Special 1,進撃の巨人 The Final Season完結編 前編,254523
 162314,,1,SPECIAL,2023,진격의 거인,Shingeki no Kyojin: The Final Season - Kanketsu-hen Kouhen,Attack on Titan Final Season THE FINAL CHAPTERS Special 2,進撃の巨人 The Final Season完結編 後編,170046
@@ -24,7 +24,7 @@
 178788,59192,2,MOVIE,2025,극장판 귀멸의 칼날: 무한성편,Kimetsu no Yaiba: Mugenjou-hen Movie 1 - Akaza Sairai,Demon Slayer: Kimetsu no Yaiba Infinity Castle,劇場版「鬼滅の刃」無限城編 第一章 猗窩座再来,204081
 113415,40748,3,TV,2020,주술회전,Jujutsu Kaisen,JUJUTSU KAISEN,呪術廻戦,985855
 145064,51009,3,TV,2023,,Jujutsu Kaisen 2nd Season,JUJUTSU KAISEN Season 2,呪術廻戦 第2期,500483
-192809,59654,3,MOVIE,2025,,Jujutsu Kaisen: Kaigyoku・Gyokusetsu,JUJUTSU KAISEN: Hidden Inventory / Premature Death – The Movie,呪術廻戦 懐玉・玉折,30445
+192809,59654,3,MOVIE,2025,극장판 주술회전: 회옥·옥절,Jujutsu Kaisen: Kaigyoku・Gyokusetsu,JUJUTSU KAISEN: Hidden Inventory / Premature Death – The Movie,呪術廻戦 懐玉・玉折,30445
 204066,62392,3,MOVIE,2025,,Jujutsu Kaisen: Shibuya Jihen Tokubetsu Henshuu-ban × Shimetsu Kaiyuu Senkou Jouei,JUJUTSU KAISEN: Execution -Shibuya Incident x The Culling Game Begins-,呪術廻戦『渋谷事変 特別編集版』×『死滅回游 先行上映』,22240
 172463,57658,3,TV,2026,,Jujutsu Kaisen: Shimetsu Kaiyuu - Zenpen,JUJUTSU KAISEN Season 3: The Culling Game Part 1,呪術廻戦 死滅回游 前編,267320
 1535,1535,4,TV,2006,데스노트,DEATH NOTE,Death Note,DEATH NOTE,973718
@@ -134,7 +134,7 @@
 108759,39597,12,TV,2019,,Sword Art Online: Alicization - War of Underworld,Sword Art Online: Alicization - War of Underworld,ソードアート・オンライン アリシゼーション War of Underworld,223860
 114308,40540,12,TV,2020,,Sword Art Online: Alicization - War of Underworld Part 2,Sword Art Online: Alicization - War of Underworld Part 2,ソードアート・オンライン アリシゼーション War of Underworld 最終章 (2nd Season),198971
 124140,42916,12,MOVIE,2021,극장판 소드 아트 온라인 -프로그레시브-: 별 없는 밤의 아리아,Sword Art Online: Progressive - Hoshinaki Yoru no Aria,Sword Art Online the Movie -Progressive- Aria of a Starless Night,劇場版 ソードアート・オンライン プログレッシブ 星なき夜のアリア,101787
-140999,50275,12,MOVIE,2022,,Sword Art Online: Progressive - Kuraki Yuuyami no Scherzo,Sword Art Online the Movie -Progressive- Scherzo of Deep Night,劇場版 ソードアート・オンライン プログレッシブ 冥き夕闇のスケルツォ,61863
+140999,50275,12,MOVIE,2022,극장판 소드 아트 온라인 -프로그레시브- 짙은 어둠의 스케르초,Sword Art Online: Progressive - Kuraki Yuuyami no Scherzo,Sword Art Online the Movie -Progressive- Scherzo of Deep Night,劇場版 ソードアート・オンライン プログレッシブ 冥き夕闇のスケルツォ,61863
 20954,28851,13,MOVIE,2016,목소리의 형태,Koe no Katachi,A Silent Voice,聲の形,725751
 21519,32281,14,MOVIE,2016,너의 이름은.,Kimi no Na wa.,Your Name.,君の名は。,722830
 127230,44511,15,TV,2022,체인소 맨,Chainsaw Man,Chainsaw Man,チェンソーマン,643966
@@ -147,7 +147,7 @@
 21170,30654,17,TV,2016,,Ansatsu Kyoushitsu 2nd Season,Assassination Classroom Second Season,暗殺教室 第２期,373228
 21678,32863,17,ONA,2016,,Ansatsu Kyoushitsu 2: Kagaijugyou-hen,,暗殺教室 2 課外授業編,17720
 101102,33513,17,MOVIE,2016,,Ansatsu Kyoushitsu Movie: 365-Nichi no Jikan,Assassination Classroom the Movie: 365 Days‘ Time,劇場版 暗殺教室 365日の時間,40343
-198373,62421,17,MOVIE,2026,,Ansatsu Kyoushitsu: Minna no Jikan,Assassination Classroom the Movie: Our Time,暗殺教室 みんなの時間,15463
+198373,62421,17,MOVIE,2026,극장판 암살교실 모두의 시간,Ansatsu Kyoushitsu: Minna no Jikan,Assassination Classroom the Movie: Our Time,暗殺教室 みんなの時間,15463
 21507,32182,18,TV,2016,,Mob Psycho 100,Mob Psycho 100,モブサイコ100,633685
 101338,37510,18,TV,2019,,Mob Psycho 100 II,Mob Psycho 100 II,モブサイコ100 II,453828
 109819,39651,18,OVA,2019,,Mob Psycho 100: Daiikkai Rei toka Soudansho Ian Ryokou - Kokoro Mitasu Iyashi no Tabi,Mob Psycho 100 II: The First Spirits and Such Company Trip ~A Journey that Mends the Heart and Heals the Soul~,モブサイコ100 第一回霊とか相談所慰安旅行~ココロ満たす癒やしの旅~,46282
@@ -175,7 +175,7 @@
 195604,61967,23,TV,2026,,Black Clover 2nd Season,Black Clover Season 2,ブラッククローバー 第2期,93595
 20464,20583,24,TV,2014,,Haikyuu!!,HAIKYU!!,ハイキュー!!,589303
 20992,28891,24,TV,2015,,Haikyuu!! 2nd Season,HAIKYU!! 2nd Season,ハイキュー!! セカンドシーズン,402537
-21120,29755,24,MOVIE,2015,,Haikyuu!!: Owari to Hajimari,Haikyu!! the Movie: The End and the Beginning,ハイキュー!! 終わりと始まり,27211
+21120,29755,24,MOVIE,2015,하이큐!!끝과 시작,Haikyuu!!: Owari to Hajimari,Haikyu!! the Movie: The End and the Beginning,ハイキュー!! 終わりと始まり,27211
 21244,30364,24,MOVIE,2015,,Haikyuu!!: Shousha to Haisha,Haikyuu!! the Movie: The Winner and the Loser,ハイキュー!! 勝者と敗者,25492
 20884,25303,24,OVA,2015,,Haikyuu!!: Lev Kenzan!,HAIKYU!!: Lev Appears!,ハイキュー!! リエーフ見参！,39493
 21698,32935,24,TV,2016,,Haikyuu!!: Karasuno Koukou VS Shiratorizawa Gakuen Koukou,HAIKYU!! 3rd Season,ハイキュー!! 烏野高校 VS 白鳥沢学園高校,365702
@@ -238,7 +238,7 @@
 104175,38198,36,OVA,2018,,Nanatsu no Taizai: Eiyuu-tachi wa Hashagu,,七つの大罪 英雄たちは燥(はしゃ)ぐ,24861
 108928,39701,36,TV,2019,,Nanatsu no Taizai: Kamigami no Gekirin,The Seven Deadly Sins: Imperial Wrath of the Gods,七つの大罪 神々の逆鱗,204778
 116752,41491,36,TV,2021,,Nanatsu no Taizai: Funnu no Shinpan,The Seven Deadly Sins: Dragon's Judgement,七つの大罪 憤怒の審判,140840
-128740,46420,36,MOVIE,2021,,Nanatsu no Taizai: Hikari ni Norowareshi Mono-tachi,The Seven Deadly Sins: Cursed by Light,七つの大罪 光に呪われし者たち,39479
+128740,46420,36,MOVIE,2021,일곱 개의 대죄: 빛에 저주받은 자들,Nanatsu no Taizai: Hikari ni Norowareshi Mono-tachi,The Seven Deadly Sins: Cursed by Light,七つの大罪 光に呪われし者たち,39479
 141352,50315,36,ONA,2022,,Nanatsu no Taizai: Ensa no Edinburgh - Zenpen,The Seven Deadly Sins: Grudge of Edinburgh Part 1,七つの大罪 怨嗟のエジンバラ 前編,15466
 148862,51794,36,TV,2023,,Nanatsu no Taizai: Mokushiroku no Yonkishi,The Seven Deadly Sins: Four Knights of the Apocalypse,七つの大罪 黙示録の四騎士,33957
 176292,58511,36,TV,2024,,Nanatsu no Taizai: Mokushiroku no Yonkishi 2nd Season,The Seven Deadly Sins: Four Knights of the Apocalypse Season 2,七つの大罪 黙示録の四騎士 第2期,18360
@@ -270,9 +270,9 @@
 15199,15199,39,MOVIE,2015,,Code Geass: Boukoku no Akito 3 - Kagayakumono Ten Yori Otsu,Code Geass: Akito the Exiled - The Brightness Falls,コードギアス 亡国のアキト 第3章 輝くもの天より墮つ,26697
 15201,15201,39,MOVIE,2015,,Code Geass: Boukoku no Akito 4 - Nikushimi no Kioku Kara,Code Geass: Akito the Exiled - Memories of Hatred,コードギアス 亡国のアキト 第4章 憎しみの記憶から,24723
 21178,30711,39,MOVIE,2016,,Code Geass: Boukoku no Akito Saishuushou - Itoshiki Mono-tachi e,Code Geass: Akito the Exiled - To Beloved Ones,コードギアス 亡国のアキト 最終章 愛シキモノタチヘ,23271
-101811,34438,39,MOVIE,2017,,Code Geass: Hangyaku no Lelouch I - Koudou,Code Geass: Lelouch of the Rebellion I - Initiation,コードギアス 反逆のルルーシュⅠ 興道,33492
-101812,34439,39,MOVIE,2018,,Code Geass: Hangyaku no Lelouch II - Handou,Code Geass: Lelouch of the Rebellion II - Transgression,コードギアス 反逆のルルーシュⅡ 叛道,26786
-101813,34440,39,MOVIE,2018,,Code Geass: Hangyaku no Lelouch III - Oudou,Code Geass: Lelouch of the Rebellion III - Glorification,コードギアス 反逆のルルーシュⅢ 皇道,29973
+101811,34438,39,MOVIE,2017,코드 기아스 반역의 를르슈 I -흥도-,Code Geass: Hangyaku no Lelouch I - Koudou,Code Geass: Lelouch of the Rebellion I - Initiation,コードギアス 反逆のルルーシュⅠ 興道,33492
+101812,34439,39,MOVIE,2018,코드 기아스 반역의 를르슈 II -반도-,Code Geass: Hangyaku no Lelouch II - Handou,Code Geass: Lelouch of the Rebellion II - Transgression,コードギアス 反逆のルルーシュⅡ 叛道,26786
+101813,34440,39,MOVIE,2018,코드 기아스 반역의 를르슈 III -황도-,Code Geass: Hangyaku no Lelouch III - Oudou,Code Geass: Lelouch of the Rebellion III - Glorification,コードギアス 反逆のルルーシュⅢ 皇道,29973
 97880,34437,39,MOVIE,2019,코드 기어스 부활의 를르슈,Code Geass: Fukkatsu no Lelouch,Code Geass: Lelouch of the Re;surrection,コードギアス 復活のルルーシュ,98177
 126830,56835,39,ONA,2024,,Code Geass: Dakkan no Rozé,Code Geass: Rozé of the Recapture,コードギアス 奪還のロゼ,35285
 99423,35849,40,TV,2018,달링 인 더 프랑키스,Darling in the Franxx,DARLING in the FRANXX,ダーリン・イン・ザ・フランキス,505866
@@ -313,11 +313,11 @@
 108511,39551,49,TV,2021,,Tensei Shitara Slime Datta Ken 2nd Season,That Time I Got Reincarnated as a Slime Season 2,転生したらスライムだった件 第2期,326471
 116741,41488,49,TV,2021,,Tensei Shitara Slime Datta Ken: Tensura Nikki,The Slime Diaries,転生したらスライムだった件 転スラ日記,101936
 116742,41487,49,TV,2021,,Tensei Shitara Slime Datta Ken 2nd Season Part 2,That Time I Got Reincarnated as a Slime Season 2 Part 2,転生したらスライムだった件 第2期 第2クール,274954
-139498,49877,49,MOVIE,2022,,Tensei Shitara Slime Datta Ken: Guren no Kizuna-hen,That Time I Got Reincarnated as a Slime the Movie: Scarlet Bond,劇場版 転生したらスライムだった件 紅蓮の絆編,107440
+139498,49877,49,MOVIE,2022,극장판 전생했더니 슬라임이었던 건에 대하여: 홍련의 인연편,Tensei Shitara Slime Datta Ken: Guren no Kizuna-hen,That Time I Got Reincarnated as a Slime the Movie: Scarlet Bond,劇場版 転生したらスライムだった件 紅蓮の絆編,107440
 161802,54565,49,OVA,2023,,Tensei Shitara Slime Datta Ken: Coleus no Yume,That Time I Got Reincarnated as a Slime: Visions of Coleus,転生したらスライムだった件 コリウスの夢,51325
 156822,53580,49,TV,2024,,Tensei Shitara Slime Datta Ken 3rd Season,That Time I Got Reincarnated as a Slime Season 3,転生したらスライムだった件 第3期,192151
 182205,59970,49,TV,2026,,Tensei Shitara Slime Datta Ken 4th Season Part 1 & 2,That Time I Got Reincarnated as a Slime Season 4,転生したらスライムだった件 第4期 第1&2クール,144488
-182206,59971,49,MOVIE,2026,,Tensei Shitara Slime Datta Ken: Soukai no Namida-hen,That Time I Got Reincarnated as a Slime the Movie: Tears of the Azure Sea,劇場版 転生したらスライムだった件 蒼海の涙編,47847
+182206,59971,49,MOVIE,2026,극장판 전생했더니 슬라임이었던 건에 대하여 창해의 눈물편,Tensei Shitara Slime Datta Ken: Soukai no Namida-hen,That Time I Got Reincarnated as a Slime the Movie: Tears of the Azure Sea,劇場版 転生したらスライムだった件 蒼海の涙編,47847
 217331,63129,49,TV,2027,,Tensei Shitara Slime Datta Ken 4th Season Part 3,,転生したらスライムだった件 第4期 第3クール,17562
 108465,39535,50,TV,2021,무직전생 ~이세계에 갔으면 최선을 다한다~,Mushoku Tensei: Isekai Ittara Honki Dasu,Mushoku Tensei: Jobless Reincarnation,無職転生 ～異世界行ったら本気だす～,466703
 127720,45576,50,TV,2021,무직전생 ~이세계에 갔으면 최선을 다한다~,Mushoku Tensei: Isekai Ittara Honki Dasu Part 2,Mushoku Tensei: Jobless Reincarnation Cour 2,無職転生 ～異世界行ったら本気だす～ 第2クール,330591
@@ -366,7 +366,7 @@
 21311,31478,61,TV,2016,문호 스트레이 독스,Bungou Stray Dogs,Bungo Stray Dogs,文豪ストレイドッグス,425129
 21679,32867,61,TV,2016,,Bungou Stray Dogs 2nd Season,Bungo Stray Dogs 2,文豪ストレイドッグス 第2シーズン,240755
 21791,33071,61,OVA,2017,,Bungou Stray Dogs: Hitori Ayumu,Bungo Stray Dogs 2: Walking Alone,文豪ストレイドッグス 『独り歩む』;,51546
-98384,34944,61,MOVIE,2018,,Bungou Stray Dogs: DEAD APPLE,Bungo Stray Dogs: DEAD APPLE,文豪ストレイドッグス DEAD APPLE,89903
+98384,34944,61,MOVIE,2018,문호 스트레이독스 [데드 애플],Bungou Stray Dogs: DEAD APPLE,Bungo Stray Dogs: DEAD APPLE,文豪ストレイドッグス DEAD APPLE,89903
 103223,38003,61,TV,2019,,Bungou Stray Dogs 3rd Season,Bungo Stray Dogs 3,文豪ストレイドッグス 第3シーズン,199780
 141249,50330,61,TV,2023,,Bungou Stray Dogs 4th Season,Bungo Stray Dogs 4,文豪ストレイドッグス 第4シーズン,111072
 163263,54898,61,TV,2023,,Bungou Stray Dogs 5th Season,Bungo Stray Dogs 5,文豪ストレイドッグス 第5シーズン,82230
@@ -428,8 +428,8 @@
 128643,46431,73,OVA,2023,,"Yahari Ore no Seishun Love Come wa Machigatteiru. Kan: Dakara, Shishunki wa Owarazu ni, Seishun wa Tsuzuiteiku.",,やはり俺の青春ラブコメはまちがっている。完 「だから、思春期は終わらずに、青春は続いていく。」,47114
 2001,2001,74,TV,2007,천원돌파 그렌라간,Tengen Toppa Gurren Lagann,Gurren Lagann,天元突破グレンラガン,385028
 10622,10622,74,OVA,2007,,Tengen Toppa Gurren Lagann: Ore no Gurren wa Pikka-Pika!!,,天元突破 グレンラガン  俺のグレンはピッカピカ!!,12350
-4107,4107,74,MOVIE,2008,,Tengen Toppa Gurren Lagann: Gurren-hen,Gurren Lagann The Movie: Childhood's End,天元突破グレンラガン 紅蓮篇,44089
-4565,4565,74,MOVIE,2009,,Tengen Toppa Gurren Lagann: Lagann-hen,Gurren Lagann The Movie: The Lights in the Sky are Stars,天元突破グレンラガン 螺巌篇,53746
+4107,4107,74,MOVIE,2008,극장판 천원돌파 그렌라간 : 홍련편,Tengen Toppa Gurren Lagann: Gurren-hen,Gurren Lagann The Movie: Childhood's End,天元突破グレンラガン 紅蓮篇,44089
+4565,4565,74,MOVIE,2009,극장판 천원돌파 그렌라간 : 나암편,Tengen Toppa Gurren Lagann: Lagann-hen,Gurren Lagann The Movie: The Lights in the Sky are Stars,天元突破グレンラガン 螺巌篇,53746
 6702,6702,75,TV,2009,페어리 테일,FAIRY TAIL,Fairy Tail,FAIRY TAIL,384032
 9982,9982,75,OVA,2011,,FAIRY TAIL OVA,,FAIRY TAIL OVA,35426
 12049,12049,75,MOVIE,2012,페어리테일: 봉황의 무녀,FAIRY TAIL: Houou no Miko,Fairy Tail: Phoenix Priestess,劇場版 FAIRY TAIL 鳳凰の巫女,45650
@@ -454,7 +454,7 @@
 20514,21339,82,MOVIE,2015,극장판 사이코패스,PSYCHO-PASS Movie,PSYCHO-PASS: The Movie,劇場版 PSYCHO-PASS サイコパス,67464
 108307,39491,82,TV,2019,,PSYCHO-PASS 3,PSYCHO-PASS 3,PSYCHO-PASS サイコパス3,74177
 102649,37440,82,MOVIE,2019,,PSYCHO-PASS Sinners of the System Case 1: Tsumi to Batsu,PSYCHO-PASS: Sinners of the System 1 - Crime and Punishment,PSYCHO-PASS サイコパス Sinners of the System Case.1 - 罪と罰,35969
-104382,37441,82,MOVIE,2019,,PSYCHO-PASS Sinners of the System Case 2: First Guardian,PSYCHO-PASS: Sinners of the System 2 - First Guardian,PSYCHO-PASS サイコパス Sinners of the System Case.2 - First Guardian,33079
+104382,37441,82,MOVIE,2019,사이코패스 시너스 오브 더 시스템 케이스2: 퍼스트 가디언,PSYCHO-PASS Sinners of the System Case 2: First Guardian,PSYCHO-PASS: Sinners of the System 2 - First Guardian,PSYCHO-PASS サイコパス Sinners of the System Case.2 - First Guardian,33079
 104990,37442,82,MOVIE,2019,,PSYCHO-PASS Sinners of the System Case 3: Onshuu no Kanata ni ____,PSYCHO-PASS: Sinners of the System 3 - On the Other Side of Love and Hate,PSYCHO-PASS サイコパス Sinners of the System Case.3 - 恩讐の彼方に____,32028
 113917,40858,82,MOVIE,2020,,PSYCHO-PASS 3: FIRST INSPECTOR,PSYCHO-PASS 3: First Inspector,PSYCHO-PASS サイコパス 3 FIRST INSPECTOR,33088
 153687,52747,82,MOVIE,2023,,PSYCHO-PASS PROVIDENCE,PSYCHO-PASS: Providence,劇場版 PSYCHO-PASS サイコパス PROVIDENCE,21493
@@ -519,7 +519,7 @@
 104217,38349,94,OVA,2019,,Wotaku ni Koi wa Muzukashii OVA,,ヲタクに恋は難しい OVA,72618
 137822,49596,95,TV,2022,,Blue Lock,BLUE LOCK,ブルーロック,330747
 163146,54865,95,TV,2024,,Blue Lock VS. U-20 JAPAN,BLUE LOCK Season 2,ブルーロック VS. U-20 JAPAN,145451
-163147,54866,95,MOVIE,2024,,Blue Lock: EPISODE Nagi,BLUE LOCK THE MOVIE -EPISODE NAGI-,ブルーロック -EPISODE 凪-,51718
+163147,54866,95,MOVIE,2024,극장판 블루 록 -에피소드 나기-,Blue Lock: EPISODE Nagi,BLUE LOCK THE MOVIE -EPISODE NAGI-,ブルーロック -EPISODE 凪-,51718
 9756,9756,96,TV,2011,마법소녀 마도카☆마기카,Mahou Shoujo Madoka☆Magica,Puella Magi Madoka Magica,魔法少女まどか☆マギカ,330720
 11977,11977,96,MOVIE,2012,극장판 마법소녀 마도카☆마기카 [전편] 시작의 이야기,Mahou Shoujo Madoka☆Magica: Hajimari no Monogatari,Puella Magi Madoka Magica the Movie Part 1: Beginnings,劇場版 魔法少女まどか☆マギカ 始まりの物語,54677
 11979,11979,96,MOVIE,2012,극장판 마법소녀 마도카☆마기카 [후편] 영원의 이야기,Mahou Shoujo Madoka☆Magica: Eien no Monogatari,Puella Magi Madoka Magica the Movie Part 2: Eternal,劇場版 魔法少女まどか☆マギカ 永遠の物語,53857
@@ -560,7 +560,7 @@
 179344,59277,105,ONA,2025,,"Kanojo, Okarishimasu 4th Season",Rent-a-Girlfriend Season 4,彼女、お借りします 第4期,38532
 199029,62485,105,ONA,2026,,"Kanojo, Okarishimasu 5th Season",Rent-a-Girlfriend Season 5,彼女、お借りします 第5期,23103
 101165,37349,106,TV,2018,,Goblin Slayer,GOBLIN SLAYER,ゴブリンスレイヤー,306492
-108623,39576,106,MOVIE,2020,,Goblin Slayer: GOBLIN'S CROWN,GOBLIN SLAYER -GOBLIN’S CROWN-,ゴブリンスレイヤー -GOBLIN'S CROWN-,101023
+108623,39576,106,MOVIE,2020,고블린 슬레이어 –고블린즈 크라운–,Goblin Slayer: GOBLIN'S CROWN,GOBLIN SLAYER -GOBLIN’S CROWN-,ゴブリンスレイヤー -GOBLIN'S CROWN-,101023
 129188,47160,106,TV,2023,,Goblin Slayer II,GOBLIN SLAYER II,ゴブリンスレイヤーⅡ,120833
 164,164,107,MOVIE,1997,모노노케 히메,Mononoke-hime,Princess Mononoke,もののけ姫,305618
 2167,2167,108,TV,2007,클리나드,CLANNAD,Clannad,ＣＬＡＮＮＡＤ -クラナド-,303835
@@ -611,7 +611,7 @@
 21377,31658,116,MOVIE,2017,쿠로코의 농구 라스트 게임,Kuroko no Basket: Last Game,Kuroko's Basketball: Last Game,劇場版 黒子のバスケ Last Game,90068
 153288,52588,117,TV,2024,괴수 8호,Kaijuu 8-gou,Kaiju No. 8,怪獣８号,288269
 178754,59177,117,TV,2025,,Kaijuu 8-gou 2nd Season,Kaiju No. 8 Season 2,怪獣８号 第２期,158200
-179998,59489,117,MOVIE,2025,,Kaijuu 8-gou Movie,Kaiju No. 8: Mission Recon,怪獣8号 第1期総集編,26701
+179998,59489,117,MOVIE,2025,괴수 8호: 미션 리컨,Kaijuu 8-gou Movie,Kaiju No. 8: Mission Recon,怪獣8号 第1期総集編,26701
 179999,59490,117,SPECIAL,2025,,Kaijuu 8-gou: Hoshina no Kyuujitsu,Kaiju No.8: Hoshina's Day Off,怪獣8号 保科の休日,24029
 141391,50346,118,TV,2022,철야의 노래,Yofukashi no Uta,Call of the Night,よふかしのうた,287311
 175914,58390,118,TV,2025,,Yofukashi no Uta Season 2,Call of the Night Season 2,よふかしのうた Season 2,105638
@@ -620,7 +620,7 @@
 523,523,120,MOVIE,1988,이웃집 토토로,Tonari no Totoro,My Neighbor Totoro,となりのトトロ,283605
 205,205,121,TV,2004,사무라이 참프루,Samurai Champloo,Samurai Champloo,サムライチャンプルー,283431
 21613,32615,122,TV,2017,,Youjo Senki,Saga of Tanya the Evil,幼女戦記,283328
-100878,37055,122,MOVIE,2019,,Youjo Senki Movie,Saga of Tanya the Evil - the Movie -,劇場版 幼女戦記,104648
+100878,37055,122,MOVIE,2019,유녀전기 극장판,Youjo Senki Movie,Saga of Tanya the Evil - the Movie -,劇場版 幼女戦記,104648
 135866,49236,122,ONA,2021,,Youjo Senki: Sabaku no Pasta Daisakusen,Saga of Tanya the Evil: Operation Desert Pasta,幼女戦記 砂漠のパスタ大作戦,27814
 135865,49233,122,TV,2026,,Youjo Senki II,Saga of Tanya the Evil Season 2,幼女戦記Ⅱ,98224
 5680,5680,123,TV,2009,케이온!,K-ON!,K-ON!,けいおん!,282426
@@ -634,8 +634,8 @@
 20524,21241,124,ONA,2013,,Kyoukai no Kanata: Idol Saiban! Mayoi Nagara mo Kimi wo Sabaku Tami,Beyond the Boundary: Idol Trial!,きょうかいのかなた アイドル裁判！～迷いながらも君を裁く民～,9191
 20531,20909,124,SPECIAL,2014,,Kyoukai no Kanata: Mini Gekijou,Beyond the Boundary: Mini Theater,境界の彼方 ミニ劇場,14441
 20779,23385,124,SPECIAL,2014,,Kyoukai no Kanata #0 Shinonome,Beyond the Boundary: Daybreak,境界の彼方＃0 東雲,38352
-20768,25015,124,MOVIE,2015,,Kyoukai no Kanata: I'LL BE HERE - Kako-hen,Beyond the Boundary -I'LL BE HERE-: Past,劇場版 境界の彼方 I'LL BE HERE 過去篇,41374
-20963,28675,124,MOVIE,2015,,Kyoukai no Kanata: I'LL BE HERE - Mirai-hen,Beyond the Boundary -I'LL BE HERE-: Future,劇場版 境界の彼方 I'LL BE HERE 未来篇,69497
+20768,25015,124,MOVIE,2015,경계의 저편 - 과거편 -,Kyoukai no Kanata: I'LL BE HERE - Kako-hen,Beyond the Boundary -I'LL BE HERE-: Past,劇場版 境界の彼方 I'LL BE HERE 過去篇,41374
+20963,28675,124,MOVIE,2015,경계의 저편 - 미래편 -,Kyoukai no Kanata: I'LL BE HERE - Mirai-hen,Beyond the Boundary -I'LL BE HERE-: Future,劇場版 境界の彼方 I'LL BE HERE 未来篇,69497
 13759,13759,125,TV,2012,사쿠라장의 애완 그녀,Sakurasou no Pet na Kanojo,The Pet Girl of Sakurasou,さくら荘のペットな彼女,279898
 226,226,126,TV,2004,,Elfen Lied,Elfen Lied,エルフェンリート,279039
 376,376,126,SPECIAL,2005,,"Elfen Lied: Tooriame nite - Arui wa, Shoujo wa Ikani Shite Sono Shinjou ni Itatta ka?",Elfen Lied: Just How Did the Young Girl Arrive at Those Feelings?,エルフェンリート 通り雨にて 或いは、少女はいかにしてその心情に至ったか?（REGENSCHAUER）,36520
@@ -766,7 +766,7 @@
 182309,59986,160,TV,2025,,Grand Blue Season 2,Grand Blue Dreaming Season 2,ぐらんぶる Season 2,70230
 199111,62542,160,TV,2026,,Grand Blue Season 3,Grand Blue Dreaming Season 3,ぐらんぶる Season 3,44426
 21647,32729,161,TV,2016,,orange,Orange,orange,238296
-97669,34136,161,MOVIE,2016,,orange: Mirai,Orange: Future,orange -未来-,40957
+97669,34136,161,MOVIE,2016,오렌지 : 미래,orange: Mirai,Orange: Future,orange -未来-,40957
 124153,42923,162,TV,2021,SK∞ 에스케이 에이트,SK∞,SK8 the Infinity,SK∞ エスケーエイト,237032
 16592,16592,163,TV,2013,단간론파 희망의 학교와 절망의 고교생,Danganronpa: Kibou no Gakuen to Zetsubou no Koukousei - The Animation,Danganronpa: The Animation,ダンガンロンパ 希望の学園と絶望の高校生 The Animation,235198
 21509,32189,163,TV,2016,단간론파 3 -The End of 키보가미네 학원-,Danganronpa 3: The End of Kibougamine Gakuen - Mirai-hen,Danganronpa 3: The End of Hope’s Peak High School - Future Arc,ダンガンロンパ３ –The End of 希望ヶ峰学園– 未来編,91505
@@ -812,7 +812,7 @@
 143270,50709,183,TV,2022,리코리스 리코일,Lycoris Recoil,Lycoris Recoil,リコリス・リコイル,213758
 179706,59369,183,ONA,2025,,Lycoris Recoil: Friends are thieves of time.,Lycoris Recoil -Friends are thieves of time.-,リコリス・リコイル Friends are thieves of time.,29400
 108430,39533,184,TV,2019,,Given,given,ギヴン,212989
-111734,40421,184,MOVIE,2020,,Given Movie,Given The Movie,映画 ギヴン,96171
+111734,40421,184,MOVIE,2020,극장판 기븐,Given Movie,Given The Movie,映画 ギヴン,96171
 134710,49053,184,OVA,2021,,Given: Uragawa no Sonzai,given: on the other hand,ギヴン うらがわの存在,33075
 162987,54791,184,MOVIE,2024,,Given: Hiiragi mix,given The Movie: Hiiragi Mix,ギヴン 柊mix,20713
 175199,58222,184,MOVIE,2024,,Given: Umi e,given The Movie: To the Sea,ギヴン 海へ,14035
@@ -824,8 +824,8 @@
 154965,53126,188,TV,2023,야마다 군과 Lv999의 사랑을 하다,Yamada-kun to Lv999 no Koi wo Suru,My Love Story with Yamada-kun at Lv999,山田くんとLv999の恋をする,209988
 20910,29786,189,TV,2015,야한 이야기라는 개념이 존재하지 않는 지루한 세계,Shimoneta to Iu Gainen ga Sonzai Shinai Taikutsu na Sekai,SHIMONETA: A Boring World Where the Concept of Dirty Jokes Doesn’t Exist,下ネタという概念が存在しない退屈な世界,209532
 227,227,190,OVA,2000,프리크리,FLCL,FLCL,フリクリ,209062
-21746,33010,190,MOVIE,2018,,FLCL Progressive,FLCL Progressive,フリクリ プログレ,46464
-21748,35842,190,MOVIE,2018,,FLCL Alternative,FLCL Alternative,フリクリ オルタナ,35686
+21746,33010,190,MOVIE,2018,극장판 프리크리 : 프로그레시브,FLCL Progressive,FLCL Progressive,フリクリ プログレ,46464
+21748,35842,190,MOVIE,2018,극장판 프리크리 : 얼터너티브,FLCL Alternative,FLCL Alternative,フリクリ オルタナ,35686
 101004,37210,191,TV,2018,,Isekai Maou to Shoukan Shoujo no Dorei Majutsu,How NOT to Summon a Demon Lord,異世界魔王と召喚少女の奴隷魔術,208531
 117448,41623,191,TV,2021,,Isekai Maou to Shoukan Shoujo no Dorei Majutsu Ω,How NOT to Summon a Demon Lord Ω,異世界魔王と召喚少女の奴隷魔術Ω,130378
 129898,47790,192,TV,2021,,"Sekai Saikou no Ansatsusha, Isekai Kizoku ni Tensei suru",The World's Finest Assassin Gets Reincarnated in Another World as an Aristocrat,世界最高の暗殺者、異世界貴族に転生する,207047
@@ -921,7 +921,7 @@
 182300,59983,236,TV,2026,,Tsue to Tsurugi no Wistoria Season 2,Wistoria: Wand and Sword Season 2,杖と剣のウィストリア Season2,122673
 20657,23277,237,TV,2015,,Saenai Heroine no Sodatekata,Saekano: How to Raise a Boring Girlfriend,冴えない彼女の育てかた,180396
 21180,30727,237,TV,2017,,Saenai Heroine no Sodatekata ♭,Saekano: How to Raise a Boring Girlfriend ♭,冴えない彼女の育てかた ♭,105282
-100675,36885,237,MOVIE,2019,,Saenai Heroine no Sodatekata Fine,Saekano the Movie: Finale,冴えない彼女の育てかた Fine,59664
+100675,36885,237,MOVIE,2019,시원찮은 그녀를 위한 육성방법 피날레,Saenai Heroine no Sodatekata Fine,Saekano the Movie: Finale,冴えない彼女の育てかた Fine,59664
 13125,13125,238,TV,2012,,Shinsekai yori,From the New World,新世界より,179975
 151806,52305,239,TV,2023,,Tomo-chan wa Onnanoko!,Tomo-chan Is a Girl!,トモちゃんは女の子！,179812
 934,934,240,TV,2006,쓰르라미 울 적에,Higurashi no Naku Koro ni,When They Cry,ひぐらしのなく頃に,179385
@@ -932,7 +932,7 @@
 131149,48488,240,TV,2021,,Higurashi no Naku Koro ni Sotsu,Higurashi: When They Cry - SOTSU,ひぐらしのなく頃に卒,39049
 43,43,241,MOVIE,1995,공각기동대,GHOST IN THE SHELL: Koukaku Kidoutai,Ghost in the Shell,GHOST IN THE SHELL / 攻殻機動隊,178953
 468,468,241,MOVIE,2004,이노센스,Innocence,Ghost in the Shell 2: Innocence,イノセンス,41813
-4672,4672,241,MOVIE,2008,,GHOST IN THE SHELL: Koukaku Kidoutai 2.0,Ghost in the Shell 2.0,GHOST IN THE SHELL / 攻殻機動隊2.0,21501
+4672,4672,241,MOVIE,2008,공각기동대2.0,GHOST IN THE SHELL: Koukaku Kidoutai 2.0,Ghost in the Shell 2.0,GHOST IN THE SHELL / 攻殻機動隊2.0,21501
 2025,2025,242,TV,2007,DARKER THAN BLACK -흑의 계약자-,DARKER THAN BLACK: Kuro no Keiyakusha,Darker than Black,DARKER THAN BLACK -黒の契約者-,178848
 4182,4182,242,SPECIAL,2008,,DARKER THAN BLACK: Kuro no Keiyakusha - Sakura no Hana no Mankai no Shita,Darker than Black: Beneath Cherry Blossoms in Full Bloom,DARKER THAN BLACK -黒の契約者- 桜の花の満開の下,30761
 6573,6573,242,TV,2009,DARKER THAN BLACK -유성의 쌍둥이-,DARKER THAN BLACK: Ryuusei no Gemini,Darker than Black: Gemini of the Meteor,DARKER THAN BLACK -流星の双子-,64577
@@ -952,7 +952,7 @@
 97922,34542,249,TV,2017,이누야시키,Inuyashiki,INUYASHIKI LAST HERO,いぬやしき,175935
 105190,38656,250,TV,2020,,Darwin's Game,Darwin's Game,ダーウィンズゲーム,175514
 14467,14467,251,TV,2012,K,K,K,K,175001
-16904,16904,251,MOVIE,2014,,K: MISSING KINGS,,K MISSING KINGS,54766
+16904,16904,251,MOVIE,2014,K 미싱 킹즈,K: MISSING KINGS,,K MISSING KINGS,54766
 20913,27991,251,TV,2015,,K: RETURN OF KINGS,,K RETURN OF KINGS,66127
 249,249,252,TV,2000,이누야샤,Inuyasha,InuYasha,犬夜叉,174942
 452,452,252,MOVIE,2001,시대를 초월한 마음,Inuyasha: Toki wo Koeru Omoi,InuYasha the Movie: Affections Touching Across Time,犬夜叉 時代を越える想い,19046
@@ -1009,7 +1009,7 @@
 153152,52578,272,TV,2023,내 마음의 위험한 녀석,Boku no Kokoro no Yabai Yatsu,The Dangers in My Heart,僕の心のヤバイやつ,164237
 170221,56948,272,ONA,2023,,Boku no Kokoro no Yabai Yatsu: Twi-Yaba,The Dangers in My Heart Special,僕の心のヤバイやつ ツイヤバ,17556
 166216,55690,272,TV,2024,,Boku no Kokoro no Yabai Yatsu 2nd Season,The Dangers in My Heart Season 2,僕の心のヤバイやつ 第2期,107313
-182317,59985,272,MOVIE,2026,,Boku no Kokoro no Yabai Yatsu Movie,The Dangers in My Heart: The Movie,劇場版 僕の心のヤバイやつ,30752
+182317,59985,272,MOVIE,2026,극장판 내 마음의 위험한 녀석,Boku no Kokoro no Yabai Yatsu Movie,The Dangers in My Heart: The Movie,劇場版 僕の心のヤバイやつ,30752
 131083,48483,273,TV,2021,보이는 여고생,Mieruko-chan,Mieruko-chan,見える子ちゃん,164195
 20678,23233,274,TV,2015,새 여동생 마왕의 계약,Shinmai Maou no Testament,The Testament of Sister New Devil,新妹魔王の契約者,163948
 21110,30363,274,TV,2015,,Shinmai Maou no Testament: BURST,The Testament of Sister New Devil BURST,新妹魔王の契約者 BURST,90717
@@ -1457,7 +1457,7 @@
 572,572,461,MOVIE,1984,바람계곡의 나우시카,Kaze no Tani no Nausicaä,Nausicaä of the Valley of the Wind,風の谷のナウシカ,109321
 104454,38472,462,TV,2019,,Isekai Quartet,Isekai Quartet,異世界かるてっと,109252
 110178,39988,462,TV,2020,,Isekai Quartet 2,Isekai Quartet 2,異世界かるてっと 2,68576
-117074,41567,462,MOVIE,2022,,Isekai Quartet: Another World,Isekai Quartet The Movie: Another World,異世界かるてっと ～あなざーわーるど～,30703
+117074,41567,462,MOVIE,2022,극장판 이세계 콰르텟: 어나더 월드,Isekai Quartet: Another World,Isekai Quartet The Movie: Another World,異世界かるてっと ～あなざーわーるど～,30703
 194447,61851,462,TV_SHORT,2025,,Isekai Quartet 3,Isekai Quartet 3,異世界かるてっと 3,17134
 175977,58426,463,ONA,2024,사슴 아이 어슬렁어슬렁 호시탐탐,Shikanoko Nokonoko Koshitantan,My Deer Friend Nokotan,しかのこのこのここしたんたん,109108
 9513,9513,464,TV,2011,벨제바브,Beelzebub,Beelzebub,べるぜバブ,107705
@@ -1529,7 +1529,7 @@
 20701,23673,504,TV,2014,,Ookami Shoujo to Kuro Ouji,Wolf Girl and Black Prince,オオカミ少女と黒王子,101620
 21007,28299,504,OVA,2015,,Ookami Shoujo to Kuro Ouji: Gishinanki – Happening kiss,,オオカミ少女と黒王子「疑心暗鬼 -Happening kiss-」,13270
 10490,10490,505,TV,2011,BLOOD-C,BLOOD-C,Blood-C,BLOOD-C,101572
-10681,10681,505,MOVIE,2012,,BLOOD-C: The Last Dark,BLOOD-C: The Last Dark,劇場版 BLOOD-C The Last Dark,27410
+10681,10681,505,MOVIE,2012,블러드-C : 더라스트다크,BLOOD-C: The Last Dark,BLOOD-C: The Last Dark,劇場版 BLOOD-C The Last Dark,27410
 144553,50932,506,TV,2023,,Saikyou Onmyouji no Isekai Tenseiki,The Reincarnation of the Strongest Exorcist in Another World,最強陰陽師の異世界転生記,101473
 107961,39326,507,TV,2019,귀여우면 변태라도 좋아해주실 수 있나요?,Kawaikereba Hentai demo Suki ni Natte Kuremasu ka?,"Hensuki: Are you willing to fall in love with a pervert, as long as she’s a cutie?",可愛ければ変態でも好きになってくれますか？,101321
 101316,37497,508,TV,2018,물드는 세계의 내일로부터,Irozuku Sekai no Ashita kara,IRODUKU: The World in Colors,色づく世界の明日から,100383
@@ -1618,7 +1618,7 @@
 124223,42941,556,TV,2021,,Uma Musume: Pretty Derby Season 2,Umamusume: Pretty Derby Season 2,ウマ娘 プリティーダービー Season 2,48258
 156632,53526,556,TV,2023,,Uma Musume: Pretty Derby Season 3,Umamusume: Pretty Derby Season 3,ウマ娘 プリティーダービー Season 3,31222
 148370,51761,556,ONA,2023,우마무스메 프리티 더비 ROAD TO THE TOP,Uma Musume: Pretty Derby - ROAD TO THE TOP,Umamusume: Pretty Derby - Road to the Top,ウマ娘 プリティーダービー ROAD TO THE TOP,24965
-172420,57647,556,MOVIE,2024,,Uma Musume: Pretty Derby - Shin Jidai no Tobira,Umamusume: Pretty Derby - Beginning of a New Era,ウマ娘 プリティーダービー 新時代の扉,33607
+172420,57647,556,MOVIE,2024,우마무스메 프리티 더비 새로운 시대의 문,Uma Musume: Pretty Derby - Shin Jidai no Tobira,Umamusume: Pretty Derby - Beginning of a New Era,ウマ娘 プリティーダービー 新時代の扉,33607
 180516,59636,556,TV,2025,,Uma Musume: Cinderella Gray,Umamusume: Cinderella Gray,ウマ娘 シンデレラグレイ,48451
 195240,61930,556,TV,2025,,Uma Musume: Cinderella Gray Part 2,Umamusume: Cinderella Gray 2nd Cour,ウマ娘 シンデレラグレイ 第2クール,30529
 20590,21843,557,TV,2014,신격의 바하무트 제네시스,Shingeki no Bahamut: GENESIS,Rage of Bahamut: Genesis,神撃のバハムート GENESIS,92461
@@ -1781,11 +1781,11 @@
 163292,54913,639,TV,2024,,"Shinmai Ossan Bouken-sha, Saikyou Party ni Shinu Hodo Kitaerarete Muteki ni Naru.","The Ossan Newbie Adventurer, Trained to Death by the Most Powerful Party, Became Invincible",新米オッサン冒険者、最強パーティに死ぬほど鍛えられて無敵になる。,82373
 126288,44055,640,TV,2022,,Sasaki to Miyano,Sasaki and Miyano,佐々木と宮野,82300
 143082,50672,640,OVA,2022,,Sasaki to Miyano: Koi ni Kizuku Mae no Chottoshita Hanashi.,Sasaki and Miyano: A Tiny Episode From Before He Realized His Feelings,佐々木と宮野 恋に気づく前のちょっとした話。,15094
-146743,51440,640,MOVIE,2023,,Sasaki to Miyano: Sotsugyou-hen,Sasaki and Miyano: Graduation,佐々木と宮野ー卒業編ー,26187
+146743,51440,640,MOVIE,2023,극장판 사사키와 미야노 - 졸업편,Sasaki to Miyano: Sotsugyou-hen,Sasaki and Miyano: Graduation,佐々木と宮野ー卒業編ー,26187
 440,440,641,TV,1997,소녀혁명 우테나,Shoujo Kakumei Utena,Revolutionary Girl Utena,少女革命ウテナ,81987
 441,441,641,MOVIE,1999,소녀혁명 우테나 애덜레슨스 묵시록,Shoujo Kakumei Utena: Adolescence Mokushiroku,Revolutionary Girl Utena: The Adolescence of Utena,少女革命ウテナ アドゥレセンス黙示録,22474
 207141,63403,642,TV,2026,,Yani Neko,Chainsmoker Cat,ヤニねこ,81910
-112788,40615,643,MOVIE,2020,,Umibe no Étranger,The Stranger by the Shore,海辺のエトランゼ,81865
+112788,40615,643,MOVIE,2020,해변의 에트랑제,Umibe no Étranger,The Stranger by the Shore,海辺のエトランゼ,81865
 1281,1281,644,TV,2000,학교괴담,Gakkou no Kaidan,Ghost Stories,学校の怪談,81406
 156023,53434,645,TV,2024,,"Maou no Ore ga Dorei Elf wo Yome ni Shitanda ga, Dou Medereba Ii?",An Archdemon's Dilemma: How to Love Your Elf Bride,魔王の俺が奴隷エルフを嫁にしたんだが、どう愛でればいい？,81180
 115740,41312,646,TV,2020,,Kamitachi ni Hirowareta Otoko,By the Grace of the Gods,神達に拾われた男,80993
@@ -1909,8 +1909,8 @@
 146954,51495,709,TV,2023,,Shin Shinka no Mi: Shiranai Uchi ni Kachigumi Jinsei,"The Fruit of Evolution: Before I Knew It, My Life Had It Made Season 2",真・進化の実～知らないうちに勝ち組人生～,45174
 170,170,710,TV,1993,슬램덩크,SLAM DUNK,Slam Dunk,SLAM DUNK,74360
 80,80,711,TV,1979,기동전사 건담,Kidou Senshi Gundam,Mobile Suit Gundam,機動戦士ガンダム,48874
-1090,1090,711,MOVIE,1981,,Kidou Senshi Gundam I,Mobile Suit Gundam I,機動戦士ガンダムⅠ,18843
-1091,1091,711,MOVIE,1981,,Kidou Senshi Gundam II: Ai Senshi-hen,Mobile Suit Gundam II: Soldiers of Sorrow,機動戦士ガンダムⅡ　哀・戦士編,14652
+1090,1090,711,MOVIE,1981,기동전사 건담 I,Kidou Senshi Gundam I,Mobile Suit Gundam I,機動戦士ガンダムⅠ,18843
+1091,1091,711,MOVIE,1981,기동전사 건담 Ⅱ 애전사,Kidou Senshi Gundam II: Ai Senshi-hen,Mobile Suit Gundam II: Soldiers of Sorrow,機動戦士ガンダムⅡ　哀・戦士編,14652
 85,85,711,TV,1985,기동전사 Z 건담,Kidou Senshi Ζ Gundam,Mobile Suit Zeta Gundam,機動戦士Ζガンダム,28457
 86,86,711,TV,1986,기동전사 건담 ZZ,Kidou Senshi Gundam ZZ,Mobile Suit Gundam ZZ,機動戦士ガンダムZZ,18323
 87,87,711,MOVIE,1988,기동전사 건담 역습의 샤아,Kidou Senshi Gundam: Gyakushuu no Char,Mobile Suit Gundam: Char's Counterattack,機動戦士ガンダム 逆襲のシャア,18745
@@ -1977,7 +1977,7 @@
 4918,4918,734,OVA,2009,,xxxHOLiC Shunmuki,,×××HOLiC 春夢記,13117
 6864,6864,734,OVA,2010,,xxxHOLiC Rou,,×××HOLiC・籠,12903
 21296,31245,735,MOVIE,2016,예전부터 계속 좋아했어: 고백실행위원회,Zutto Mae kara Suki deshita.: Kokuhaku Jikkou Iinkai,I've Always Liked You,ずっと前から好きでした。～告白実行委員会～,71961
-21757,33036,735,MOVIE,2016,,Suki ni Naru Sono Shunkan wo.: Kokuhaku Jikkou Iinkai,The Moment You Fall in Love,好きになるその瞬間を。～告白実行委員会～,36498
+21757,33036,735,MOVIE,2016,좋아하게 되는 그 순간을 ~고백실행위원회~,Suki ni Naru Sono Shunkan wo.: Kokuhaku Jikkou Iinkai,The Moment You Fall in Love,好きになるその瞬間を。～告白実行委員会～,36498
 169417,56690,736,TV,2024,,Re:Monster,Re:Monster,Re:Monster,71929
 7817,7817,737,TV,2010,,B Gata H Kei,Yamada's First Time: B Gata H Kei,B型H系,71926
 20047,20047,738,TV,2014,,Sakura Trick,Sakura Trick,桜Trick,71894
@@ -2021,7 +2021,7 @@
 137909,49612,761,ONA,2023,,Ningen Fushin no Boukensha-tachi ga Sekai wo Sukuu you desu,Ningen Fushin: Adventurers Who Don’t Believe in Humanity Will Save the World,人間不信の冒険者たちが世界を救うようです,70091
 20517,21273,762,TV,2014,주문은 토끼입니까?,Gochuumon wa Usagi desu ka?,Is the Order a Rabbit?,ご注文はうさぎですか？,69948
 21034,29787,762,TV,2015,주문은 토끼입니까??,Gochuumon wa Usagi desu ka??,Is the Order a Rabbit?? Season 2,ご注文はうさぎですか？？,38001
-21813,33280,762,MOVIE,2017,,Gochuumon wa Usagi desu ka?? Dear My Sister,Is the Order a Rabbit?? ～Dear My Sister～,ご注文はうさぎですか?? ~Dear My Sister~,15965
+21813,33280,762,MOVIE,2017,주문은 토끼입니까?? ~디어 마이 시스터~,Gochuumon wa Usagi desu ka?? Dear My Sister,Is the Order a Rabbit?? ～Dear My Sister～,ご注文はうさぎですか?? ~Dear My Sister~,15965
 104198,38337,762,TV,2020,,Gochuumon wa Usagi desu ka? BLOOM,Is the Order a Rabbit? BLOOM,ご注文はうさぎですか？ BLOOM,22711
 885,885,763,OVA,1985,천사의 알,Tenshi no Tamago,Angel's Egg,天使のたまご,69941
 152802,52505,764,TV,2023,,Dark Gathering,Dark Gathering,ダークギャザリング,69864
@@ -2489,7 +2489,7 @@
 8424,8424,1100,TV,2010,,MM!,MM!,えむえむっ!,45468
 1827,1827,1101,TV,2007,,Seirei no Moribito,Moribito: Guardian of the Spirit,精霊の守り人,45458
 4722,4722,1102,TV,2008,,Skip Beat!,Skip Beat!,スキップ・ビート！,45454
-177687,58919,1103,MOVIE,2025,,Hyakuemu.,100 METERS,ひゃくえむ。,45394
+177687,58919,1103,MOVIE,2025,100미터.,Hyakuemu.,100 METERS,ひゃくえむ。,45394
 21803,33263,1104,OVA,2016,,Kubikiri Cycle: Aoiro Savant to Zaregotozukai,Kubikiri Cycle: The Blue Savant and the Nonsense User,クビキリサイクル 青色サヴァンと戯言遣い,45234
 6201,6201,1105,TV,2009,,Princess Lover!,,プリンセスラバー!,45224
 115183,41265,1106,TV,2021,MARS RED,MARS RED,MARS RED,MARS RED,45213
@@ -2946,7 +2946,7 @@
 21732,33091,1465,ONA,2016,,planetarian: Chiisana Hoshi no Yume,Planetarian,planetarian～ちいさなほしのゆめ～,30766
 179919,59425,1466,TV,2024,네거포지 앵글러,NegaPosi Angler,Negative Positive Angler,ネガポジアングラー,30733
 27,27,1467,TV,2005,트리니티 블러드,Trinity Blood,Trinity Blood,トリニティ・ブラッド,30705
-21498,32086,1468,MOVIE,2017,,BLAME!,BLAME!,BLAME!,30695
+21498,32086,1468,MOVIE,2017,블레임,BLAME!,BLAME!,BLAME!,30695
 875,875,1469,MOVIE,2004,마인드 게임,Mind Game,Mind Game,マインド・ゲーム,30681
 129664,47250,1470,TV,2021,요란 THE PRINCESS OF SNOW AND BLOOD,Jouran: THE PRINCESS OF SNOW AND BLOOD,JORAN THE PRINCESS OF SNOW AND BLOOD,擾乱 THE PRINCESS OF SNOW AND BLOOD,30616
 272,272,1471,TV,2001,,NOIR,Noir,ノワール,30592
@@ -3479,7 +3479,7 @@
 197620,62312,1926,TV,2027,,SEKIRO: NO DEFEAT,Sekiro: No Defeat,SEKIRO: NO DEFEAT,19061
 146609,51358,1927,MOVIE,2024,,Dead Dead Demon's Dededededestruction Zenshou,,デッドデッドデーモンズデデデデデストラクション　前章,19046
 130319,48363,1928,TV,2022,,RPG Fudousan,RPG Real Estate,RPG不動産,19040
-145739,51116,1929,MOVIE,2022,,Kagami no Kojou,Lonely Castle in the Mirror,かがみの孤城,19038
+145739,51116,1929,MOVIE,2022,거울 속 외딴 성,Kagami no Kojou,Lonely Castle in the Mirror,かがみの孤城,19038
 20643,31452,1930,TV,2016,,NORN9: Norn + Nonette,Norn9,NORN9 ノルン+ノネット,19020
 129627,47398,1931,ONA,2021,,Chuukou Ikkan!! Kimetsu Gakuen Monogatari: Valentine-hen,Junior High and High School!! Kimetsu Academy Story: Valentine Edition,中高一貫!!キメツ学園物語 ～バレンタイン編～,18923
 100226,36245,1932,TV,2017,,Lixiang Jinqu,EVIL OR LIVE,理想禁区,18910
@@ -3558,7 +3558,7 @@
 98511,35159,1997,OVA,2017,,Kimi no Hikari: Asagao to Kase-san.,Your Light: Kase-san and Morning Glories,キミノヒカリ ～あさがおと加瀬さん。～,17632
 21599,32561,1998,SPECIAL,2016,,Hai to Gensou no Grimgar OVA 2.5,Grimgar of Fantasy and Ash OVA 2.5,灰と幻想のグリムガル OVA2.5,17592
 135643,49210,1999,ONA,2024,그림 동화 변주곡,Grimm Kumikyoku,The Grimm Variations,グリム組曲,17586
-187892,61192,2000,MOVIE,2026,,ALL YOU NEED IS KILL,ALL YOU NEED IS KILL,ALL YOU NEED IS KILL,17567
+187892,61192,2000,MOVIE,2026,올 유 니드 이즈 킬,ALL YOU NEED IS KILL,ALL YOU NEED IS KILL,ALL YOU NEED IS KILL,17567
 131880,48641,2001,ONA,2021,,Obey Me!,Obey Me!,Obey Me!,17507
 165598,55528,2002,TV,2024,용기폭발 뱅브레이번,Yuuki Bakuhatsu Bang Bravern,Brave Bang Bravern!,勇気爆発バーンブレイバーン,17504
 16680,16680,2003,MOVIE,2013,"극장판 포켓몬스터 베스트위시: 신의 속도 게노세크트, 뮤츠의 각성",Pocket Monsters Best Wishes! Shinsoku no Genesect: Mewtwo Kakusei,Pokémon the Movie: Genesect and the Legend Awakened,劇場版 ポケットモンスター ベストウイッシュ 神速のゲノセクト ミュウツー覚醒,17493
@@ -3625,8 +3625,8 @@
 6676,6676,2062,TV,2009,,Asura Cryin' 2,Asura Cryin' 2,アスラクライン,9530
 3001,3001,2063,TV,2007,,Moyashimon,,もやしもん,16226
 100978,37140,2064,TV,2018,,Gegege no Kitarou (2018),GeGeGe no Kitaro,ゲゲゲの鬼太郎(2018),16225
-17187,17187,2065,MOVIE,2013,,Koukaku Kidoutai ARISE: GHOST IN THE SHELL - border:1 Ghost Pain,Ghost in the Shell: Arise - Border:1 Ghost Pain,攻殻機動隊ARISE -GHOST IN THE SHELL- border:1 Ghost Pain,16222
-19191,19191,2065,MOVIE,2013,,Koukaku Kidoutai ARISE: GHOST IN THE SHELL - border:2 Ghost Whispers,Ghost in the Shell: Arise - Border:2 Ghost Whispers,攻殻機動隊ARISE -GHOST IN THE SHELL- border:2 Ghost Whispers,12806
+17187,17187,2065,MOVIE,2013,공각기동대어라이즈보더1고스트페인,Koukaku Kidoutai ARISE: GHOST IN THE SHELL - border:1 Ghost Pain,Ghost in the Shell: Arise - Border:1 Ghost Pain,攻殻機動隊ARISE -GHOST IN THE SHELL- border:1 Ghost Pain,16222
+19191,19191,2065,MOVIE,2013,공각기동대어라이즈보더:2 고스트위스퍼스,Koukaku Kidoutai ARISE: GHOST IN THE SHELL - border:2 Ghost Whispers,Ghost in the Shell: Arise - Border:2 Ghost Whispers,攻殻機動隊ARISE -GHOST IN THE SHELL- border:2 Ghost Whispers,12806
 20446,21677,2066,TV,2014,캡틴 어스,Captain Earth,Captain Earth,キャプテン・アース,16188
 411,411,2067,TV,2005,,Gun × Sword,Gun x Sword,ガン×ソード,16184
 20588,21809,2068,TV,2014,,Kenzen Robo Daimidaler,Daimidaler: Prince vs. Penguin Empire,健全ロボ　ダイミダラー,16176
@@ -3913,7 +3913,7 @@
 177271,58772,979,TV,2025,,Kakuriyo no Yadomeshi 2nd Season,Kakuriyo: Bed & Breakfast for Spirits Season 2,かくりよの宿飯 第２期,11069
 190840,61517,855,TV,2025,,Kingdom 6th Season,Kingdom Season 6,キングダム 第6シリーズ,11029
 186714,59817,783,MOVIE,2025,,GIRLS BAND CRY: Seishun Kyousoukyoku,,ガールズバンドクライ 劇場版総集編,4980
-183384,60159,1403,MOVIE,2025,,Love Live! Nijigasaki Gakuen School Idol Doukoukai: Kanketsu-hen 2,Love Live! Nijigasaki High School Idol Club the Movie - Finale - Chapter 2,ラブライブ！虹ヶ咲学園スクールアイドル同好会 完結編 第2章,2830
+183384,60159,1403,MOVIE,2025,영화 러브 라이브! 니지가사키 학원 스쿨 아이돌 동호회 완결편 제2장,Love Live! Nijigasaki Gakuen School Idol Doukoukai: Kanketsu-hen 2,Love Live! Nijigasaki High School Idol Club the Movie - Finale - Chapter 2,ラブライブ！虹ヶ咲学園スクールアイドル同好会 完結編 第2章,2830
 196115,62067,330,MOVIE,2025,,Golden Kamuy: Sapporo Beer Koujou-hen,,ゴールデンカムイ 札幌ビール工場編,3254
 194872,61834,330,OVA,2025,,Golden Kamuy: Inazuma Goutou to Mamushi no Ogin/Shimaenaga,Golden Kamuy: The Lightning Bandit and Ogin the Viper/Long-Tailed Tit,ゴールデンカムイ 稲妻強盗と蝮のお銀 / シマエナガ,3738
 113971,38716,711,MOVIE,2026,,Kidou Senshi Gundam: Senkou no Hathaway - Circe no Majo,Mobile Suit Gundam: Hathaway - The Sorcery of Nymph Circe,機動戦士ガンダム 閃光のハサウェイ キルケーの魔女,9912
@@ -3963,7 +3963,7 @@
 186920,61072,2336,TV,2025,,Shuumatsu Touring,Touring After the Apocalypse,終末ツーリング,12306
 184034,60260,2337,TV,2025,,Hotel Inhumans,HOTEL INHUMANS,ホテル・インヒューマンズ,12368
 199426,62590,2337,TV,2026,,Hotel Inhumans 2nd Season,HOTEL INHUMANS Season 2,ホテル・インヒューマンズ 第2期,3870
-185773,60610,2338,MOVIE,2025,,Hateshinaki Scarlet,Scarlet,果てしなきスカーレット,12279
+185773,60610,2338,MOVIE,2025,끝이 없는 스칼렛,Hateshinaki Scarlet,Scarlet,果てしなきスカーレット,12279
 183984,60255,2339,TV,2026,,Arne no Jikenbo,The Case Book of Arne,アルネの事件簿,11617
 178046,59070,2340,TV,2025,,GUILTY GEAR STRIVE: DUAL RULERS,Guilty Gear Strive: Dual Rulers,GUILTY GEAR STRIVE: DUAL RULERS,11563
 192867,61694,2341,TV,2026,,Android wa Keiken Ninzuu ni Hairimasu ka??,Does it Count if You Lose Your Innocence to an Android?,アンドロイドは経験人数に入りますか？？,0
@@ -3979,7 +3979,7 @@
 178312,59113,2349,TV,2025,,Farmagia,FARMAGIA,ファーマギア,8335
 158036,53732,2350,TV,2026,,Hidarikiki no Eren,Eren the Southpaw,左ききのエレン,9864
 198561,62144,2351,TV,2025,,"Potion, Wagami wo Tasukeru",I Saved Myself with a Potion!: Life in Another World,ポーション、わが身を助ける,7774
-185613,,2352,MOVIE,2024,,The Lord of the Rings: Rohan no Tatakai,The Lord of the Rings: The War of the Rohirrim,ロード・オブ・ザ・リング／ローハンの戦い,4300
+185613,,2352,MOVIE,2024,반지의 제왕: 로히림의 전쟁,The Lord of the Rings: Rohan no Tatakai,The Lord of the Rings: The War of the Rohirrim,ロード・オブ・ザ・リング／ローハンの戦い,4300
 192002,61595,2353,MOVIE,2025,,I Byeol-e Pil-yohan,Lost in Starlight,이 별에 필요한,13016
 186914,61067,2354,TV,2025,,Ninja to Gokudou,Ninja vs. Gokudo,忍者と極道,7535
 188525,61280,2355,TV,2026,,Kore Kaite Shine,"Draw this, then die!",これ描いて死ね,14021

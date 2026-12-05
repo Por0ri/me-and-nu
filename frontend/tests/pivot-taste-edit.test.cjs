@@ -236,7 +236,7 @@ test('Taste edit questions use the signup words with the folded hint under them;
   const hint=edit.indexOf('최근 내가 많이 본 콘텐츠 유형 알아보기');
   assert.ok(hint>edit.indexOf('1개만 선택해도 되고'));
   assert.match(edit,/class="questionBody compactTop"/);
-  // The taste edit mock's sizes (search box, chips, hint box, button) apply to the edit only, not to signup.
+  // The taste edit mock's sizes (hint box, button) apply to the edit only, not to signup (검색칸 · 작품 칩은 최종 시안에서 가입과 같다).
   assert.match(edit,/class="[^"]*frame tasteEdit"/);
   assert.doesNotMatch(edit,/이전 열람 성향|더 보고싶나요|하나만/);
   // Without enough hints there is no hint line.
@@ -276,7 +276,7 @@ test('My Page opens the taste edit from 내 피드 취향 조정하기 inside �
   assert.ok(!html.includes('취향 수정하기') && !html.includes('연결 준비 중이에요'), 'no separate box and no pending notice');
 });
 
-test('Only MY Q1-Q3 opt into the shared logo and live bell; signup and result stay unchanged', () => {
+test('Only MY Q1-Q3 opt into the shared title header and live bell; signup and result stay unchanged', () => {
   const React = require('react'), { renderToStaticMarkup } = require('react-dom/server');
   const { OnboardingFlow } = tsxLoader()('components/pivot/onboarding-screens.tsx');
   for (const step of ['q1', 'q2', 'q3', 'result']) {
@@ -286,7 +286,8 @@ test('Only MY Q1-Q3 opt into the shared logo and live bell; signup and result st
     const my = render({ myHeader: { onNotifications() {} } });
     if (step === 'result') assert.doesNotMatch(my, /data-my-question-header|aria-label="알림"/);
     else {
-      assert.match(my, /data-my-question-header/); assert.match(my, /alt="me;nu" width="103"/);
+      // 2026-12 디자이너 슬랙 ③: 안쪽 화면은 로고 대신 화면 이름
+      assert.match(my, /data-my-question-header/); assert.match(my, /<h1[^>]*>내 피드 취향 조정하기<\/h1>/); assert.doesNotMatch(my, /alt="me;nu" width="103"/);
       assert.match(my, /aria-label="알림" data-notification-navigation/);
       assert.ok(my.indexOf('data-my-question-header') < my.indexOf('aria-label="온보딩 화면 탐색"'));
       assert.match(my, new RegExp(`aria-valuenow="${step[1]}"`));

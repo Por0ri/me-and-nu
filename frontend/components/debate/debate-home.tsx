@@ -1,8 +1,9 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { WorkSearchField } from "@/components/pivot/home-screen";
 import homeStyles from "@/components/pivot/home.module.css";
+import { usePivotSession } from "@/components/pivot/pivot-session";
 import { getVoteTickets, listDebates } from "@/lib/debate/client";
 import { DEBATE_RULES } from "@/lib/debate/rules";
 import type { DebateSummary, VoteTickets } from "@/lib/debate/types";
@@ -19,9 +20,30 @@ const TABS = [
   { id: "past", label: "지난 토론방" },
 ] as const;
 
+/** 토론방에 처음 온 회원에게 이용 안내 (ⓘ 를 눌렀을 때와 같은 창) 를 한 번만 먼저 띄운다 (2026-12 디자이너 · 시안 3458:16684).
+ *  봤다는 표시는 이 기기 저장소에 회원별로 남긴다 (다른 기기 · 브라우저에서는 처음 한 번 더 뜬다). 띄우는 순간 표시해서
+ *  닫지 않고 나가도 다시 뜨지 않는다. 저장소를 못 쓰면 매번 뜨지 않게 아예 안 띄운다. */
+export const GUIDE_SEEN_PREFIX = "pivot:debate-guide-seen:";
+function useFirstVisitGuide(open: () => void) {
+  const { state } = usePivotSession();
+  const session = state.session;
+  const userId = session?.authenticated === true && typeof session.user?.id === "number" ? session.user.id : null;
+  useEffect(() => {
+    if (userId === null) return;
+    const key = `${GUIDE_SEEN_PREFIX}${userId}`;
+    try {
+      if (window.localStorage.getItem(key)) return;
+      window.localStorage.setItem(key, "1");
+    } catch { return; }
+    open();
+  }, [userId, open]);
+}
+
 export function DebateHome({ initialTab }: { initialTab: DebateHomeTab }) {
   const [tab, setTab] = useState<DebateHomeTab>(initialTab);
   const [guideOpen, setGuideOpen] = useState(false);
+  const openGuide = useCallback(() => setGuideOpen(true), []);
+  useFirstVisitGuide(openGuide);
   const [toast, showToast] = useToast();
   // 탭마다 검색이 따로다 (2026-11-23 사용자 결정): 한 탭에서 찾은 검색어·결과·최근 검색이 다른 탭으로 넘어가지 않는다.
   const searches = { live: useDebateSearch("live"), vote: useDebateSearch("vote"), past: useDebateSearch("past") };
@@ -35,7 +57,7 @@ export function DebateHome({ initialTab }: { initialTab: DebateHomeTab }) {
   };
   const closeGuide = useCallback(() => setGuideOpen(false), []);
   return <DebateScreen nav label="토론방" searchOpen={search.open}>
-    <DebateHomeHeader onGuide={() => setGuideOpen(true)} />
+    <DebateHomeHeader onGuide={openGuide} />
     <DebateTabs tabs={TABS} value={tab} onChange={select} label="토론방 메뉴" />
     {/* 홈과 같은 검색창 (2026-11-23 시안): 누르면 뒤가 흐려지고 최근 검색·관련 작품이 뜬다 */}
     <div className={styles.searchArea} data-open={search.open || undefined}>
@@ -112,7 +134,7 @@ const loadPast = () => listDebates({ status: "ended" });
 
 /** 지난 토론방 위 안내 (시안 문구, 보관 날 수는 규칙 값을 쓴다) */
 export function PastNotice() {
-  return <section className={styles.banner} aria-label="지난 토론방 안내">
+  return <section className={styles.banner} data-tone="past" aria-label="지난 토론방 안내">
     <h2>토론이 끝난 채팅방을 다시 볼 수 있어요</h2>
     <p>최근 {DEBATE_RULES.resultRetentionDays}일 동안의 채택된 채팅방 목록이에요<br />채팅 내용은 볼 수 없고 투표 결과만 확인할 수 있어요</p>
   </section>;

@@ -12,7 +12,7 @@ async function enterDemo(page, consumptionType = 'world') {
   await page.goto(base + '/pivot/demo');
   await page.getByRole('button', { name: '로그인 없이 시연 계속하기' }).click();
   await page.getByRole('checkbox', { name: '모두 동의합니다' }).check();
-  await page.getByRole('button', { name: '시작하기', exact: true }).click();
+  await page.getByRole('button', { name: '동의하기', exact: true }).click();
   await page.getByRole('checkbox', { name: '애니메이션', exact: true }).focus();
   await page.keyboard.press('Space');
   await page.getByRole('button', { name: '애니메이션 선택하고 시작하기' }).click();
@@ -77,8 +77,9 @@ async function swipe(page, cdp, track, dx, dy, fast = false) {
   return settled(page, track);
 }
 async function indicator(post, expected, count) {
+  // The dots beside the counter were removed in 2026-12 per the designer; check the counter against the track instead.
   assert.match(await post.locator('[data-home-position]').innerText(), new RegExp(`${expected + 1} / ${count}$`));
-  assert.equal(await post.locator('[aria-current="true"]').getAttribute('aria-label'), `${expected + 1}번 슬라이드 보기`);
+  assert.equal(await post.locator('[data-home-track]').evaluate(e => Math.round(e.scrollLeft / e.clientWidth)), expected);
 }
 async function noOverflow(page) {
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
@@ -157,7 +158,8 @@ if (require.main === module) (async () => {
           assert.ok(afterFlick.y > flick.y + 40); assert.equal(afterFlick.page, flick.page);
           await key(page, first, 'End', 4);
           assert.equal(await posts.nth(0).getByRole('button', { name: '다음 슬라이드', exact: true }).isDisabled(), true);
-          await posts.nth(0).getByRole('button', { name: '2번 슬라이드 보기', exact: true }).click();
+          // The page dots were removed in 2026-12 per the designer; jump straight to slide 2 by scrolling the track.
+          await first.evaluate(e => e.scrollTo({ left: e.clientWidth }));
           await page.waitForFunction(() => Math.abs(document.querySelector('[data-home-track]').scrollLeft - document.querySelector('[data-home-track]').clientWidth) < 1);
           await settled(page, first); await indicator(posts.nth(0), 1, 5);
           await posts.nth(0).getByRole('button', { name: '다음 슬라이드', exact: true }).click();

@@ -103,7 +103,7 @@ test('Superseded requests and cancellation ignore late identities', async () => 
 test('Ready Demo renders accessible switches, all menus, a single MY selection, and disclosure', async () => {
   const html = render(await mockMyPageSource.load(options()));
   assert.match(html, /미뉴님/); assert.match(html, /demo\*\*\*@example.com/);
-  for (const label of ['프로필 수정', '내 활동', '관심분야 관리', '문의 및 신고', '이용약관', '개인정보처리방침', '로그아웃', '회원탈퇴']) assert.ok(html.includes(label), label);
+  for (const label of ['프로필 수정', '내 활동', '관심분야 관리', '문의 및 신고', '이용약관', '개인정보 처리방침', '로그아웃', '회원탈퇴']) assert.ok(html.includes(label), label);
   assert.equal((html.match(/role="switch"/g) || []).length, 2);
   assert.equal((html.match(/aria-current="page"/g) || []).length, 1);
   assert.match(html, /aria-current="page"[^>]*><span>MY/);
@@ -117,7 +117,7 @@ test('Service uses the shared client without direct fetch, storage, OAuth or Moc
   }
 });
 test('My Page assets retain their source hashes; shared chrome is an exact Figma match', () => {
-  const manifest = JSON.parse(fs.readFileSync(path.join(root, 'public/pivot/my/sources.json'), 'utf8'));
+  const manifest = JSON.parse(fs.readFileSync(path.join(root, 'docs/asset-provenance/pivot/my/sources.json'), 'utf8'));
   assert.equal(manifest.nodeId, '1299:4600');
   for (const asset of manifest.assets) {
     const bytes = fs.readFileSync(path.join(root, 'public', asset.path));

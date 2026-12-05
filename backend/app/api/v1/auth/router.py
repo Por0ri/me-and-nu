@@ -18,10 +18,11 @@ from app.core.exceptions import ApiError
 from app.core.security import (
     csrf_token_for_session,
     delete_session_cookie,
+    hash_token,
     set_session_cookie,
 )
 from app.db.session import get_db
-from app.repositories.auth_session_repository import create_auth_session, revoke_auth_session
+from app.repositories.auth_session_repository import close_session_streams, create_auth_session, revoke_auth_session
 from app.repositories.redis_session_store import RedisSessionStore
 from app.schemas.auth import SessionResponse, SessionUser
 from app.schemas.common import COMMON_ERRORS, ErrorResponse
@@ -126,6 +127,7 @@ async def logout(
         await revoke_auth_session(context.session, store=context.session_store)
         if context.session_store is None:
             await db.commit()
+        close_session_streams(hash_token(context.raw_token))
     delete_session_cookie(response)
 
 

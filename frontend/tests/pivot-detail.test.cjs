@@ -135,7 +135,7 @@ test('Detail URLs encode identifiers and Home history snapshots are scope-checke
   for (const value of [null, {}, { ...snapshot, kind: 'service' }, { ...snapshot, path: '/elsewhere' }, { ...snapshot, scrollY: NaN }, { ...snapshot, tracks: [{ index: -1 }] }]) assert.equal(readHomeReturn(value, '/pivot/demo', 'demo'), null);
 });
 test('Every Detail static asset is local and retains the Figma source hash', () => {
-  const manifest = JSON.parse(fs.readFileSync(path.join(root, 'public/pivot/detail/sources.json'), 'utf8').replace(/^\uFEFF/, ''));
+  const manifest = JSON.parse(fs.readFileSync(path.join(root, 'docs/asset-provenance/pivot/detail/sources.json'), 'utf8').replace(/^\uFEFF/, ''));
   for (const asset of manifest.assets) {
     const bytes = fs.readFileSync(path.join(root, 'public', asset.path)); assert.ok(bytes.length);
     assert.equal(sourceAssetHash(asset.path, bytes), asset.sha256);

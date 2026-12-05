@@ -113,6 +113,56 @@ def test_load_works_names_aliases_formats_and_search_visibility(catalog):
     assert (joker.name, joker.aliases, joker.is_active) == ("Mysterious Joker", ("Kaitou Joker", "怪盗ジョーカー"), False)
 
 
+ALIASES_HEADER = "menu_work_id,work,alias,memo"
+
+
+@pytest.fixture
+def alias_catalog(tmp_path):
+    works = write_csv(tmp_path / "menu_works.csv", WORKS_HEADER, [
+        work_row(2, "귀멸의 칼날", "", "Kimetsu no Yaiba"),
+        work_row(22, "Steins;Gate", "", "Steins;Gate", "Steins;Gate", "シュタインズ・ゲート"),
+        work_row(305, "포켓몬스터"),
+    ])
+    entries = write_csv(tmp_path / "menu_work_entries.csv", ENTRIES_HEADER, [
+        "1,1,2,TV,2019,귀멸의 칼날,,,,1",                 # the work's own name: nothing new
+        "2,2,2,MOVIE,2020,극장판 귀멸의 칼날 무한열차 편,,,,1",
+        "3,3,2,MOVIE,2021,반,,,,1",                       # too short to be a name
+        "4,4,22,MOVIE,2013,포켓몬스터,,,,1",              # another work's name would mix the two up
+    ])
+    return works, entries, tmp_path / "search_aliases.csv"
+
+
+def test_load_works_adds_hand_written_aliases_and_korean_season_titles(alias_catalog):
+    works, entries, aliases = alias_catalog
+    write_csv(aliases, ALIASES_HEADER, ["22,Steins;Gate,슈타인즈 게이트,한글 읽기", "2,귀멸의 칼날,귀칼,줄임말"])
+
+    demon, steins, pokemon = seed.load_works(works, entries, aliases)
+
+    assert demon.aliases == ("귀멸의칼날", "Kimetsu no Yaiba", "귀칼", "극장판 귀멸의 칼날 무한열차 편")
+    assert steins.aliases == ("シュタインズ・ゲート", "슈타인즈 게이트")
+    assert pokemon.aliases == ()
+
+
+@pytest.mark.parametrize("rows", [
+    ["2,Steins;Gate,귀칼,"],                         # work does not match the number
+    ["9,없는 작품,별칭,"],                             # unknown number
+    ["2,귀멸의 칼날,,"],                               # no alias
+    ["2,귀멸의 칼날,!!,"],                             # only marks search ignores
+    ["2,귀멸의 칼날,귀칼,", "2,귀멸의 칼날,귀칼,"],      # duplicate
+])
+def test_load_works_rejects_bad_search_aliases(alias_catalog, rows):
+    works, entries, aliases = alias_catalog
+    with pytest.raises(seed.MenuWorksError):
+        seed.load_works(works, entries, write_csv(aliases, ALIASES_HEADER, rows))
+
+
+def test_the_catalog_search_aliases_name_their_works():
+    folder = seed.WORK_LIST_DIR
+    works = {work.menu_work_id: work for work in seed.load_works(
+        folder / "menu_works.csv", folder / "menu_work_entries.csv", folder / "search_aliases.csv")}
+    assert "슈타인즈 게이트" in works[22].aliases and "페이트 제로" in works[86].aliases
+
+
 @pytest.mark.parametrize("rows", [
     [work_row(1, "가"), work_row(1, "나")],   # duplicate number
     [work_row("abc", "가")],                  # not a number

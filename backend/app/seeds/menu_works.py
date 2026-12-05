@@ -34,6 +34,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.models import Entity, EntityExternalId, EntityTag, PreferenceTag, Topic
 from app.repositories.content_work_repository import MENU_WORK_PROVIDER, link_carousel_works
+from app.repositories.onboarding_catalog_repository import search_key
 
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -79,11 +80,31 @@ def _year(value: str) -> int | None:
     return year if 1 <= year <= 9999 else None
 
 
-def load_works(works_path: Path, entries_path: Path) -> list[MenuWork]:
+def load_search_aliases(path: Path, names: dict[str, str]) -> dict[str, list[str]]:
+    """Hand-written search names (Korean readings, nicknames): menu_work_id, work, alias.
+
+    work is the work's catalog name, checked so an alias never lands on the wrong number.
+    """
+    aliases: dict[str, list[str]] = {}
+    for line, row in enumerate(_read(path), start=2):
+        number, work, alias = ((row.get(key) or "").strip() for key in ("menu_work_id", "work", "alias"))
+        if number not in names or work != names[number]:
+            raise MenuWorksError(f"{path.name} line {line}: menu_work_id and work must name the same catalog work.")
+        if not search_key(alias) or len(alias) > 200 or alias in aliases.get(number, []):
+            raise MenuWorksError(f"{path.name} line {line}: a new alias of at most 200 characters is required.")
+        aliases.setdefault(number, []).append(alias)
+    return aliases
+
+
+def load_works(works_path: Path, entries_path: Path, aliases_path: Path | None = None) -> list[MenuWork]:
     formats: dict[str, set[str]] = {}
+    seasons: dict[str, list[str]] = {}
     for row in _read(entries_path):
-        formats.setdefault((row.get("menu_work_id") or "").strip(), set()).add((row.get("format") or "").strip())
-    works, seen = [], set()
+        number = (row.get("menu_work_id") or "").strip()
+        formats.setdefault(number, set()).add((row.get("format") or "").strip())
+        if season := (row.get("title_ko") or "").strip():
+            seasons.setdefault(number, []).append(season)
+    rows, seen = [], set()
     for line, row in enumerate(_read(works_path), start=2):
         number = (row.get("menu_work_id") or "").strip()
         if not number.isdigit() or int(number) < 1 or number in seen:
@@ -94,17 +115,31 @@ def load_works(works_path: Path, entries_path: Path) -> list[MenuWork]:
         name = korean or english or romaji or native
         if not name or len(name) > 200:
             raise MenuWorksError(f"{works_path.name} line {line}: a title of at most 200 characters is required.")
-        aliases = []
+        rows.append((number, row, korean, (romaji, english, native), name))
+    if not rows:
+        raise MenuWorksError(f"{works_path.name} has no works.")
+    names = {number: name for number, _, _, _, name in rows}
+    extra = load_search_aliases(aliases_path, names) if aliases_path else {}
+    # A season title that is another work's name would make search and the chatbot mix the two up.
+    work_name_keys = {search_key(name) for name in names.values()}
+    works = []
+    for number, row, korean, titles, name in rows:
+        aliases, keys = [], {search_key(name)}
         # Search matches substrings, so a spaceless Korean title finds "진격의거인" too.
-        for alias in (korean.replace(" ", ""), romaji, english, native):
+        for alias in (korean.replace(" ", ""), *titles, *extra.get(number, [])):
             if alias and alias != name and alias not in aliases and len(alias) <= 200:
                 aliases.append(alias)
+                keys.add(search_key(alias))
+        # Korean season titles let "무한열차" or "헤븐즈필" find the series they belong to.
+        for season in seasons.get(number, []):
+            key = search_key(season)
+            if len(key) >= 2 and key not in keys and key not in work_name_keys and len(season) <= 200:
+                aliases.append(season)
+                keys.add(key)
         work_formats = formats.get(number, set()) - {""}
         media_format = None if not work_formats else "MOVIE" if work_formats == {"MOVIE"} else "SERIES"
         works.append(MenuWork(int(number), name, tuple(aliases), _year((row.get("first_year") or "").strip()),
                               media_format, bool(korean)))
-    if not works:
-        raise MenuWorksError(f"{works_path.name} has no works.")
     return works
 
 
@@ -315,7 +350,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--works", type=Path, default=WORK_LIST_DIR / "menu_works.csv")
     parser.add_argument("--entries", type=Path, default=WORK_LIST_DIR / "menu_work_entries.csv",
-                        help="Season/movie rows; used only to tell movies from series.")
+                        help="Season/movie rows: movie or series, and Korean season titles as search aliases.")
+    parser.add_argument("--aliases", type=Path,
+                        help="Hand-written search aliases; default search_aliases.csv next to --works.")
     parser.add_argument("--chips", type=Path, default=CHIP_DIR / "chips.csv")
     parser.add_argument("--work-chips", type=Path, default=CHIP_DIR / "work_chips.csv")
     parser.add_argument("--expected-database", required=True, help="Exact target database name, never a URL.")
@@ -323,7 +360,8 @@ def main() -> None:
     parser.add_argument("--apply", action="store_true", help="Commit all changes atomically; default is read-only.")
     args = parser.parse_args()
     try:
-        works = load_works(args.works, args.entries)
+        # Required: a missing file would quietly drop every hand-written alias from the DB.
+        works = load_works(args.works, args.entries, args.aliases or args.works.parent / "search_aliases.csv")
         chips = load_chips(args.chips)
         task = run(works=works, chips=chips, work_chips=load_work_chips(args.work_chips, chips),
                    expected_database=args.expected_database, apply=args.apply, database_url=args.database_url)

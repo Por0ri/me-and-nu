@@ -110,7 +110,7 @@ async function verify(browser, viewport) {
     assert.ok((await my.innerText()).includes('prof***@example.com'));
     await capture('service-profile');
     const card = await my.getByRole('region', { name: '프로필', exact: true }).boundingBox();
-    assert.equal(card.x, 24); assert.equal(card.width, viewport.width - 48); assert.equal(card.height, 68);
+    assert.equal(card.x, 24); assert.equal(card.width, viewport.width - 48); assert.equal(card.height, 70);
     await my.getByRole('switch', { name: '알림 허용', checked: true, exact: true }).waitFor();
     await my.getByRole('button', { name: '회원탈퇴', exact: true }).click();
     await my.getByRole('dialog', { name: '회원탈퇴' }).getByRole('button', { name: '취소' }).click();
@@ -118,6 +118,15 @@ async function verify(browser, viewport) {
     await my.getByRole('button', { name: '프로필 수정', exact: true }).click(); await page.waitForURL('**/pivot/profile');
     await page.getByText('프로필에 표시되는 닉네임을 변경할 수 있어요').waitFor();
     assert.equal(await page.getByRole('button', { name: '저장하기', exact: true }).isDisabled(), true);
+    // 2026-12 '추가 수정사항' 3297:24123: the screen name replaces the logo, the 80px circle holds the first letter and
+    // the photo button only says it is coming (no upload API yet).
+    const profileHeader = page.locator('[data-home-header]');
+    assert.equal(await profileHeader.getByRole('heading', { level: 1, name: '프로필 수정', exact: true }).isVisible(), true);
+    assert.equal(await profileHeader.locator('img[alt="me;nu"]').count(), 0);
+    const avatar = await page.locator('[data-profile-edit] [class*="avatar"]').evaluate(el => [el.getBoundingClientRect().width, el.getBoundingClientRect().height, [...el.textContent].length]);
+    assert.deepEqual(avatar, [80, 80, 1]);
+    await page.getByRole('button', { name: '프로필 사진 변경', exact: true }).click();
+    await page.getByText('프로필 사진 변경 기능은 준비 중이에요.', { exact: true }).waitFor();
     await page.getByRole('button', { name: '뒤로가기', exact: true }).click(); await page.waitForURL('**/pivot/home?view=my'); await ready();
     checks.push('loading, nickname, masked email, layout, pending controls, profile edit and back');
     step = 'email validation and retry';

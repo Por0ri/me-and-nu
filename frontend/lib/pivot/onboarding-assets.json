@@ -1,0 +1,337 @@
+[
+  {
+    "screen": "interest",
+    "variable": "imgOutline",
+    "file": "splash-imgOutline.svg"
+  },
+  {
+    "screen": "interest",
+    "variable": "imgBatteryEnd",
+    "file": "splash-imgBatteryEnd.svg"
+  },
+  {
+    "screen": "interest",
+    "variable": "imgWifi",
+    "file": "splash-imgWifi.svg"
+  },
+  {
+    "screen": "interest",
+    "variable": "imgIconMobileSignal",
+    "file": "splash-imgIconMobileSignal.svg"
+  },
+  {
+    "screen": "interest",
+    "variable": "img1",
+    "file": "bc-interest-img.png"
+  },
+  {
+    "screen": "interest",
+    "variable": "img",
+    "file": "bc-interest-tv.png"
+  },
+  {
+    "screen": "interest",
+    "variable": "img4Vectorized",
+    "file": "bc-interest-img4Vectorized.svg"
+  },
+  {
+    "screen": "interest",
+    "variable": "img2",
+    "file": "bc-interest-img2.svg"
+  },
+  {
+    "screen": "interest",
+    "variable": "bulb",
+    "file": "bc-interest-bulb.png"
+  },
+  {
+    "screen": "interest-on",
+    "variable": "imgOutline",
+    "file": "splash-imgOutline.svg"
+  },
+  {
+    "screen": "interest-on",
+    "variable": "imgBatteryEnd",
+    "file": "splash-imgBatteryEnd.svg"
+  },
+  {
+    "screen": "interest-on",
+    "variable": "imgWifi",
+    "file": "splash-imgWifi.svg"
+  },
+  {
+    "screen": "interest-on",
+    "variable": "imgIconMobileSignal",
+    "file": "splash-imgIconMobileSignal.svg"
+  },
+  {
+    "screen": "interest-on",
+    "variable": "img",
+    "file": "bc-interest-tv.png"
+  },
+  {
+    "screen": "interest-on",
+    "variable": "img2",
+    "file": "bc-interest-img.png"
+  },
+  {
+    "screen": "interest-on",
+    "variable": "img1",
+    "file": "bc-interest-img2.svg"
+  },
+  {
+    "screen": "interest-on",
+    "variable": "bulb",
+    "file": "bc-interest-bulb.png"
+  },
+  {
+    "screen": "interest-on",
+    "variable": "img4Vectorized",
+    "file": "bc-interest-on-img4Vectorized.svg"
+  },
+  {
+    "screen": "q1",
+    "variable": "imgOutline",
+    "file": "splash-imgOutline.svg"
+  },
+  {
+    "screen": "q1",
+    "variable": "imgBatteryEnd",
+    "file": "splash-imgBatteryEnd.svg"
+  },
+  {
+    "screen": "q1",
+    "variable": "imgWifi",
+    "file": "splash-imgWifi.svg"
+  },
+  {
+    "screen": "q1",
+    "variable": "imgIconMobileSignal",
+    "file": "splash-imgIconMobileSignal.svg"
+  },
+  {
+    "screen": "q1",
+    "variable": "imgFrame303",
+    "file": "bc-q1-imgFrame303.png"
+  },
+  {
+    "screen": "q1",
+    "variable": "imgFrame304",
+    "file": "bc-q1-imgFrame304.png"
+  },
+  {
+    "screen": "q1",
+    "variable": "imgFrame305",
+    "file": "bc-q1-imgFrame305.png"
+  },
+  {
+    "screen": "q1",
+    "variable": "imgFrame306",
+    "file": "bc-q1-imgFrame306.png"
+  },
+  {
+    "screen": "q1",
+    "variable": "imgFrame307",
+    "file": "bc-q1-imgFrame307.png"
+  },
+  {
+    "screen": "q1",
+    "variable": "imgFrame308",
+    "file": "bc-q1-imgFrame308.png"
+  },
+  {
+    "screen": "q1",
+    "variable": "imgChevronBackward",
+    "file": "bc-q1-imgChevronBackward.svg"
+  },
+  {
+    "screen": "q1-on",
+    "variable": "imgOutline",
+    "file": "splash-imgOutline.svg"
+  },
+  {
+    "screen": "q1-on",
+    "variable": "imgBatteryEnd",
+    "file": "splash-imgBatteryEnd.svg"
+  },
+  {
+    "screen": "q1-on",
+    "variable": "imgWifi",
+    "file": "splash-imgWifi.svg"
+  },
+  {
+    "screen": "q1-on",
+    "variable": "imgIconMobileSignal",
+    "file": "splash-imgIconMobileSignal.svg"
+  },
+  {
+    "screen": "q1-on",
+    "variable": "imgFrame303",
+    "file": "bc-q1-imgFrame303.png"
+  },
+  {
+    "screen": "q1-on",
+    "variable": "imgFrame304",
+    "file": "bc-q1-imgFrame304.png"
+  },
+  {
+    "screen": "q1-on",
+    "variable": "imgFrame305",
+    "file": "bc-q1-imgFrame305.png"
+  },
+  {
+    "screen": "q1-on",
+    "variable": "imgFrame306",
+    "file": "bc-q1-imgFrame306.png"
+  },
+  {
+    "screen": "q1-on",
+    "variable": "imgFrame307",
+    "file": "bc-q1-imgFrame307.png"
+  },
+  {
+    "screen": "q1-on",
+    "variable": "imgFrame308",
+    "file": "bc-q1-imgFrame308.png"
+  },
+  {
+    "screen": "q1-on",
+    "variable": "imgChevronBackward",
+    "file": "bc-q1-imgChevronBackward.svg"
+  },
+  {
+    "screen": "q2",
+    "variable": "imgFrame304",
+    "file": "bc-q2-imgFrame304.png"
+  },
+  {
+    "screen": "q2",
+    "variable": "imgOutline",
+    "file": "splash-imgOutline.svg"
+  },
+  {
+    "screen": "q2",
+    "variable": "imgBatteryEnd",
+    "file": "splash-imgBatteryEnd.svg"
+  },
+  {
+    "screen": "q2",
+    "variable": "imgWifi",
+    "file": "splash-imgWifi.svg"
+  },
+  {
+    "screen": "q2",
+    "variable": "imgIconMobileSignal",
+    "file": "splash-imgIconMobileSignal.svg"
+  },
+  {
+    "screen": "q2",
+    "variable": "imgFrame305",
+    "file": "bc-q2-imgFrame305.png"
+  },
+  {
+    "screen": "q2",
+    "variable": "imgFrame306",
+    "file": "bc-q2-imgFrame306.png"
+  },
+  {
+    "screen": "q2",
+    "variable": "imgFrame307",
+    "file": "bc-q2-imgFrame307.png"
+  },
+  {
+    "screen": "q2",
+    "variable": "imgChevronBackward",
+    "file": "bc-q1-imgChevronBackward.svg"
+  },
+  {
+    "screen": "q2-on",
+    "variable": "imgFrame304",
+    "file": "bc-q2-imgFrame304.png"
+  },
+  {
+    "screen": "q2-on",
+    "variable": "imgOutline",
+    "file": "splash-imgOutline.svg"
+  },
+  {
+    "screen": "q2-on",
+    "variable": "imgBatteryEnd",
+    "file": "splash-imgBatteryEnd.svg"
+  },
+  {
+    "screen": "q2-on",
+    "variable": "imgWifi",
+    "file": "splash-imgWifi.svg"
+  },
+  {
+    "screen": "q2-on",
+    "variable": "imgIconMobileSignal",
+    "file": "splash-imgIconMobileSignal.svg"
+  },
+  {
+    "screen": "q2-on",
+    "variable": "imgFrame305",
+    "file": "bc-q2-imgFrame305.png"
+  },
+  {
+    "screen": "q2-on",
+    "variable": "imgFrame306",
+    "file": "bc-q2-imgFrame306.png"
+  },
+  {
+    "screen": "q2-on",
+    "variable": "imgFrame307",
+    "file": "bc-q2-imgFrame307.png"
+  },
+  {
+    "screen": "q2-on",
+    "variable": "imgChevronBackward",
+    "file": "bc-q1-imgChevronBackward.svg"
+  },
+  {
+    "screen": "result",
+    "variable": "imgOutline",
+    "file": "splash-imgOutline.svg"
+  },
+  {
+    "screen": "result",
+    "variable": "imgBatteryEnd",
+    "file": "splash-imgBatteryEnd.svg"
+  },
+  {
+    "screen": "result",
+    "variable": "imgWifi",
+    "file": "splash-imgWifi.svg"
+  },
+  {
+    "screen": "result",
+    "variable": "imgIconMobileSignal",
+    "file": "splash-imgIconMobileSignal.svg"
+  },
+  {
+    "screen": "result",
+    "variable": "imgImage28",
+    "file": "splash-imgImage28.png"
+  },
+  {
+    "screen": "result",
+    "variable": "img2",
+    "file": "bc-result-img2.png"
+  },
+  {
+    "screen": "result",
+    "variable": "img3",
+    "file": "bc-result-img3.png"
+  },
+  {
+    "screen": "result",
+    "variable": "img",
+    "file": "bc-result-img.svg"
+  },
+  {
+    "screen": "result",
+    "variable": "img1",
+    "file": "bc-result-img1.svg"
+  }
+]

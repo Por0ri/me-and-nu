@@ -71,8 +71,9 @@ class Settings(BaseSettings):
     llm_key: str | None = Field(default=None, repr=False)
     # 정보사전(RAG 사전 DB) 읽기 전용 주소. 없으면 챗봇은 우리 글로만 답한다
     dict_database_url: str | None = Field(default=None, repr=False)
-    # 한 사람이 하루(한국 시각)에 보낼 수 있는 챗봇 질문 수. 0 이면 제한 없음
-    chat_daily_question_limit: int = Field(default=30, ge=0)
+    # 한 사람이 하루(한국 시각)에 보낼 수 있는 챗봇 질문 수. 0 이면 제한 없음.
+    # 실서비스는 배포 설정 파일 한 줄(MAIN_CHAT_DAILY_QUESTION_LIMIT)로 정하고, 줄이 없으면 이 기본값을 쓴다
+    chat_daily_question_limit: int = Field(default=50, ge=0)
     # 모든 사용자를 합친 하루 챗봇 질문 수. 계정을 여러 개 쓰는 경우까지 막는 마지막 상한. 0 이면 제한 없음.
     # 서버는 배포 설정 파일 한 줄(CHECKING_ · MAIN_CHAT_DAILY_TOTAL_LIMIT)로 정한다. 기본값은 값이 빠졌을 때의 안전한 수
     chat_daily_total_limit: int = Field(default=100, ge=0)

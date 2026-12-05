@@ -44,13 +44,14 @@ async def create_auth_session(
 
 
 async def find_auth_session(
-    db: AsyncSession, raw_token: str, *, store: RedisSessionStore | None = None
+    db: AsyncSession, raw_token: str, *, store: RedisSessionStore | None = None, refresh: bool = False
 ) -> AuthSession | None:
     if store is not None:
         return await store.find(raw_token)
-    result = await db.execute(
-        select(AuthSession).where(AuthSession.session_token_hash == hash_token(raw_token))
-    )
+    statement = select(AuthSession).where(AuthSession.session_token_hash == hash_token(raw_token))
+    if refresh:
+        statement = statement.execution_options(populate_existing=True)
+    result = await db.execute(statement)
     row = result.scalar_one_or_none()
     if row is None or row.revoked_at is not None:
         return None
@@ -73,6 +74,19 @@ async def revoke_auth_session(
     if store is not None:
         await store.revoke(row)
     row.revoked_at = utcnow()
+    close_session_streams(row.session_token_hash)
+
+
+def close_session_streams(session_token_hash: str | None) -> None:
+    """Call again after the caller commits PostgreSQL revocation/rotation.
+
+    The second close catches a stream registered while the commit was pending.
+    Redis revocation is already visible before revoke_auth_session returns.
+    """
+    if session_token_hash:
+        from app.services.debate_hub import hub
+
+        hub.close_session(session_token_hash)
 
 
 async def discard_uncommitted_session(

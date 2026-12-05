@@ -194,6 +194,8 @@ class MixedDailyController(DailyController):
                       producer_status=job.get("producer_status"),
                       generation_attempt_id=job.get("generation_attempt_id"), result_sha256=job.get("result_sha256"))
         self.save()
+        if job["execution_status"] != "succeeded" and self._close_started_failure(record, job):
+            return  # The next reservation rechecks the day's failure and credit stops.
         if job["execution_status"] != "succeeded":
             # A failed provider/parser/renderer can still have paid usage. Keep
             # the jobs ledger intact and expose unknown totals before stopping.
@@ -219,6 +221,31 @@ class MixedDailyController(DailyController):
             self._emit_delivery(record)
         record["state"] = "complete"
         self.save()
+
+    def _close_started_failure(self, record, job):
+        """Only a sealed cost guard lets a started failure finish its slot and continue.
+
+        Unguarded days, contradictory evidence and unsupported failures keep the
+        original fail-closed stop below. The DB job, its usage and the candidate's
+        seen identity are never changed, so the same topic is never regenerated.
+        """
+        from menu_worker.daily_limits import cost_guard
+        guard = cost_guard(self.state["daily_policy"])
+        if guard is None:
+            return False
+        from menu_worker.rag_attempt_failure import MARKER, close_failed_attempt, verify_failed_attempt
+        if record.get(MARKER) is not None:
+            verify_failed_attempt(self.state, record, job)  # An exact repeat changes nothing.
+            return True
+        try:
+            closed = close_failed_attempt(self.state, record, job,
+                unknown_cost_reserve_usd=guard["unknown_cost_reserve_usd"])
+        except StopRun:
+            return False
+        record.clear()
+        record.update(closed)
+        self.save()
+        return True
 
     def _record_usage(self, record, result):
         record["rag_usage_records"] = deepcopy(result.get("usage_records", []))
@@ -306,9 +333,10 @@ class MixedDailyController(DailyController):
     def validate_run_history(self):
         may_run = super().validate_run_history()
         from menu_worker.rag_daily_runtime import verify_rag_completion
+        from menu_worker.rag_attempt_failure import MARKER
         for record in self.state["records"]:
             if record.get("producer") == "ani_rag" and record.get("state") == "complete" \
-                    and record.get("execution_status") == "failed":
+                    and (record.get("execution_status") == "failed" or record.get(MARKER) is not None):
                 verify_rag_completion(record, self.rag_store, self.rag_read_result,
                     state=self.state, artifact_root=self.config["artifact_root"])
         return may_run

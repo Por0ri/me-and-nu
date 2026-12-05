@@ -48,7 +48,7 @@ async function verify(browser, width) {
   });
   const dialog = page.getByRole('dialog');
   const terms = page.getByRole('button', { name: '이용약관', exact: true });
-  const privacy = page.getByRole('button', { name: '개인정보처리방침', exact: true });
+  const privacy = page.getByRole('button', { name: '개인정보 처리방침', exact: true });
   const closeButton = dialog.getByRole('button', { name: '닫기', exact: true });
   const focused = async target => assert.equal(await target.evaluate(el => el === document.activeElement), true,
     await page.evaluate(() => `Focused element: ${document.activeElement?.outerHTML.slice(0,350)}`));
@@ -120,7 +120,7 @@ async function verify(browser, width) {
     await dialog.getByRole('region').focus(); await page.keyboard.press('PageDown');
     assert.ok(await dialog.locator('[class*="policyBody"]').evaluate(el => el.scrollTop) > 0);
     await close(marketingDetails); assert.deepEqual(await checked(), selection);
-    assert.equal(await page.getByRole('button', { name: '시작하기', exact: true }).isEnabled(), true);
+    assert.equal(await page.getByRole('button', { name: '동의하기', exact: true }).isEnabled(), true);
     assert.ok(calls.every(call => call.method === 'GET'), 'Policy reading never changes consent or account data');
     assert.deepEqual(errors, []); assert.deepEqual(unexpected, []);
     results.push({ width, passed: true, checks: ['MY terms/privacy bundled modals', 'no policy API from MY', 'focus/Tab trap/Escape/X/Back', 'inner scroll', 'Demo state/scroll/no API', 'onboarding terms/privacy modals', 'marketing server dialog', 'selection unchanged', 'no mutations'], pageErrors: errors });

@@ -110,7 +110,7 @@ test('production report components exclude fixture data, unsafe rendering and br
   assert.equal(model.reportUnavailable.status, 'unavailable');
 });
 test('every Figma asset is non-empty and preserves its LF source hash and root dimensions', () => {
-  const manifest = require('../public/admin/report-sources.json');
+  const manifest = require('../docs/asset-provenance/admin/report-sources.json');
   assert.equal(manifest.assets.length, 13);
   for (const asset of manifest.assets) {
     const bytes = fs.readFileSync(path.join(root, 'public/admin', asset.file));

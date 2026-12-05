@@ -282,6 +282,33 @@ class PreparedBundle:
     reviews: dict[str, ReviewRecord]
 
 
+# The period Agent lists the photos it composed into a cover; the rendered PNG
+# already contains them, so the service never stores this Agent-only key.
+COVER_PHOTO_FIELD = "supplemental_image_ids"
+
+
+def _period_validation_copy(package: dict[str, Any]) -> dict[str, Any]:
+    """Return a copy for validation without the cover photo list; never mutate the original.
+
+    The review digest is computed from the original package. Any other unknown
+    layout field is still rejected by the strict Layout model.
+    """
+    cards = package.get("cards")
+    if not isinstance(cards, list):
+        return package
+    copied = []
+    for card in cards:
+        layout = card.get("layout") if isinstance(card, dict) else None
+        if isinstance(layout, dict) and COVER_PHOTO_FIELD in layout:
+            photos = layout[COVER_PHOTO_FIELD]
+            if (not isinstance(photos, list) or len(photos) > 10
+                    or not all(isinstance(photo, str) and 0 < len(photo) <= 300 for photo in photos)):
+                raise CarouselImportError("Cover photo list must be a short list of image ids.")
+            card = {**card, "layout": {key: value for key, value in layout.items() if key != COVER_PHOTO_FIELD}}
+        copied.append(card)
+    return {**package, "cards": copied}
+
+
 def load_bundle(path: Path, *, review_record_file: Path | None = None, now: datetime | None = None) -> PreparedBundle:
     """Read all files and validate the complete batch before database access."""
     moment = now or datetime.now(UTC)
@@ -297,7 +324,8 @@ def load_bundle(path: Path, *, review_record_file: Path | None = None, now: date
                     validate_rag_item(item.package, [asset.model_dump() for asset in item.assets], item.reviewEvidence)
                 except RagStagingError as exc:
                     raise CarouselImportError(str(exc)) from None
-            package = PackageModel.model_validate(item.package)
+            package = PackageModel.model_validate(_period_validation_copy(item.package)
+                                                  if document.producer == "ani_menu_agent" else item.package)
             if package.request_id in requests:
                 raise CarouselImportError("Duplicate producer request in bundle.")
             requests.add(package.request_id)

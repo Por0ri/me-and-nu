@@ -148,8 +148,10 @@ test('Bookmark affordances are enabled only by a Demo source and explicit Demo c
   function home(demo, controls) { return renderToStaticMarkup(React.createElement(PivotHomeScreen, { state, demo, bookmarks: controls, query: '', onQueryChange() {}, onRetry() {} })); }
   assert.equal((home(true, bookmarks).match(/data-demo-bookmark=/g) || []).length, 3);
   assert.equal((home(true, bookmarks).match(/aria-pressed="true"/g) || []).length, 3);
-  assert.doesNotMatch(home(false, bookmarks), /data-demo-bookmark=|aria-pressed=/);
-  assert.doesNotMatch(home(true), /data-demo-bookmark=|aria-pressed=/);
+  // 2026-12 '추가 수정사항': a pressed 저장 keeps the grey circle with the filled icon instead of turning purple.
+  assert.equal((home(true, bookmarks).match(/src="\/pivot\/home\/chrome\/save-on\.svg"/g) || []).length, 3);
+  assert.doesNotMatch(home(false, bookmarks), /data-demo-bookmark=|aria-pressed=|save-on\.svg/);
+  assert.doesNotMatch(home(true), /data-demo-bookmark=|aria-pressed=|save-on\.svg/);
 });
 test('Saved return snapshots are scoped to pathname and source and reject unsafe scroll values', () => {
   const snapshot = { path: '/pivot/demo', kind: 'demo', scrollY: 120, focusContentId: 'demo-content-reading' };
@@ -158,7 +160,7 @@ test('Saved return snapshots are scoped to pathname and source and reject unsafe
   assert.equal(readHomeReturn({ path: snapshot.path, kind: 'demo', scrollY: 0, query: '', focusContentId: '', tracks: [], focusNavigation: 'external' }, snapshot.path, 'demo'), null);
 });
 test('Saved records the latest list and empty frames and reuses exact Figma assets', () => {
-  const manifest = JSON.parse(fs.readFileSync(path.join(root, 'public/pivot/saved/sources.json'), 'utf8'));
+  const manifest = JSON.parse(fs.readFileSync(path.join(root, 'docs/asset-provenance/pivot/saved/sources.json'), 'utf8'));
   assert.equal(manifest.nodeId, '1569:8811'); assert.equal(manifest.emptyNodeId, '1363:9389');
   assert.equal(manifest.layout.columns, 2); assert.equal(manifest.layout.panelWidth, 327);
   assert.equal(manifest.layout.cardWidth, 148); assert.equal(manifest.layout.cardHeight, 184.661);

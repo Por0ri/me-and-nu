@@ -5,14 +5,19 @@ the same validation. Revisions never replace a sealed policy or its records.
 """
 from copy import deepcopy
 from datetime import datetime
+from decimal import Decimal
 import hashlib
 import json
+import re
 
 
 REVISION_FIELDS = frozenset({"schema_version", "purpose", "policy_date", "day_policy_sha256",
     "effective_record_index", "prior_records_sha256", "prior_seen_count", "prior_seen_sha256",
     "prior_daily_attempts", "prior_daily_successes", "max_attempts", "success_target", "approved_at", "reason"})
 RECORD_REVISION = "daily_limit_revision_sha256"
+COST_GUARD_FIELDS = frozenset({"schema_version", "daily_cost_limit_usd", "attempt_cost_reserve_usd",
+    "unknown_cost_reserve_usd", "paid_failure_limit"})
+_USD = re.compile(r"(0|[1-9][0-9]{0,5})\.[0-9]{2,8}")
 
 
 class DailyLimitError(ValueError):
@@ -48,6 +53,30 @@ def policy_attempt_limit(policy):
     return expected
 
 
+def cost_guard(policy):
+    """Validated daily money/failure guard; None keeps a day's original fail-closed rules.
+
+    Only a 40-attempt count policy may carry it. Amounts stay explicit strings in
+    the sealed policy, so a guard can never be added or changed after sealing.
+    """
+    if "cost_guard" not in policy:
+        return None
+    guard = policy["cost_guard"]
+    _require(isinstance(guard, dict) and set(guard) == COST_GUARD_FIELDS
+        and type(guard["schema_version"]) is int and guard["schema_version"] == 1, "invalid_daily_cost_guard")
+    _require(policy.get("schema_version") == 3 and policy_attempt_limit(policy) == 40
+        and policy.get("limit_mode") == "daily_counts", "cost_guard_requires_forty_attempt_count_policy")
+    amounts = {}
+    for key in ("daily_cost_limit_usd", "attempt_cost_reserve_usd", "unknown_cost_reserve_usd"):
+        _require(isinstance(guard[key], str) and _USD.fullmatch(guard[key]) is not None, "invalid_daily_cost_guard")
+        amounts[key] = Decimal(guard[key])
+    failures = guard["paid_failure_limit"]
+    _require(0 < amounts["attempt_cost_reserve_usd"] <= amounts["daily_cost_limit_usd"]
+        and 0 < amounts["unknown_cost_reserve_usd"] <= amounts["daily_cost_limit_usd"]
+        and type(failures) is int and 1 <= failures <= 40, "invalid_daily_cost_guard")
+    return {**amounts, "paid_failure_limit": failures}
+
+
 def validate_limit_revisions(state):
     """Validate approvals, untouched prefixes and every subsequent row binding."""
     revisions = state.get("daily_limit_revisions", [])
@@ -72,7 +101,7 @@ def validate_limit_revisions(state):
         _require(len(matches) == 1 and day not in by_day)
         number, policy = matches[0]
         _require(policy.get("schema_version") == 3 and policy_attempt_limit(policy) == 40
-            and policy.get("limit_mode") == "daily_counts"
+            and policy.get("limit_mode") == "daily_counts" and "cost_guard" not in policy
             and revision["day_policy_sha256"] == digest(policy))
         index, start = revision["effective_record_index"], policy["start_record_index"]
         end = policies[number + 1]["start_record_index"] if number + 1 < len(policies) else len(records)
@@ -110,7 +139,7 @@ def build_limit_revision(state, *, reason, approved_at):
     """Propose only; caller separately backs up and CAS-appends under locks."""
     validate_limit_revisions(state)
     policy = state["daily_policy"]
-    _require(policy.get("schema_version") == 3 and policy_attempt_limit(policy) == 40
+    _require(policy.get("schema_version") == 3 and policy_attempt_limit(policy) == 40 and "cost_guard" not in policy
         and state.get("status") == "stopped" and state.get("config", {}).get("limit_mode") == "daily_counts"
         and state["config"].get("total_budget_usd") is None, "daily_limit_revision_requires_stopped_count_day")
     _require(not any(row["policy_date"] == policy["policy_date"] for row in state.get("daily_limit_revisions", [])),

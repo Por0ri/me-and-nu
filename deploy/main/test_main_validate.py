@@ -144,6 +144,7 @@ class MainPreparationTest(unittest.TestCase):
         report = guard.validate(self.values())
         self.assertEqual((report["chatbot_llm_key"], report["chatbot_dictionary"]), ("empty", "empty"))
         self.assertEqual(report["chatbot_daily_total_limit"], 100)
+        self.assertEqual(report["chatbot_daily_question_limit"], 50)
         values = self.chatbot_values()
         report = guard.validate(values)
         self.assertEqual((report["chatbot_llm_key"], report["chatbot_dictionary"]), ("set", "set"))
@@ -182,9 +183,21 @@ class MainPreparationTest(unittest.TestCase):
             with self.subTest(value=value), self.assertRaises(guard.GuardError):
                 guard.validate(self.values() | {"MAIN_CHAT_DAILY_TOTAL_LIMIT": value})
 
+    def test_chatbot_daily_question_limit_is_optional_and_an_explicit_positive_number(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "old-main.env"
+            values = {key: value for key, value in self.values().items() if key != "MAIN_CHAT_DAILY_QUESTION_LIMIT"}
+            path.write_text("\n".join(f"{key}={value}" for key, value in values.items()), encoding="utf-8")
+            self.assertEqual(guard.validate(guard.read_manifest(path))["chatbot_daily_question_limit"], 50)
+        self.assertEqual(guard.validate(self.values() | {"MAIN_CHAT_DAILY_QUESTION_LIMIT": "100"})["chatbot_daily_question_limit"], 100)
+        for value in ("0", "", "-50", "1000000", "1,00", "050"):  # 0 would mean unlimited
+            with self.subTest(value=value), self.assertRaises(guard.GuardError):
+                guard.validate(self.values() | {"MAIN_CHAT_DAILY_QUESTION_LIMIT": value})
+
     def test_compose_passes_chatbot_settings_to_the_api_only_from_the_server_file(self):
         self.assertIsNotNone(shutil.which("docker"), "Docker Compose CLI is required for offline rendering only")
-        values = self.chatbot_values() | {"MAIN_IMAGE_TAG": "a" * 40, "MAIN_CHAT_DAILY_TOTAL_LIMIT": "5000"}
+        values = self.chatbot_values() | {"MAIN_IMAGE_TAG": "a" * 40, "MAIN_CHAT_DAILY_TOTAL_LIMIT": "5000",
+                                          "MAIN_CHAT_DAILY_QUESTION_LIMIT": "100"}
         with tempfile.TemporaryDirectory() as temporary:
             env_file = Path(temporary) / "main.env"
             env_file.write_text("\n".join(f"{key}={value}" for key, value in values.items()), encoding="utf-8")
@@ -200,9 +213,11 @@ class MainPreparationTest(unittest.TestCase):
         self.assertEqual(api_environment["DICT_DATABASE_URL"], values["MAIN_DICT_DATABASE_URL"])
         self.assertEqual((api_environment["OPENAI_API_KEY"], api_environment["TMDB_KEY"]), ("", ""))
         self.assertEqual(api_environment["CHAT_DAILY_TOTAL_LIMIT"], "5000")
+        self.assertEqual(api_environment["CHAT_DAILY_QUESTION_LIMIT"], "100")
         guard.validate_config(config, values)
         for name, key, value in (("other_dictionary", "DICT_DATABASE_URL", ""), ("paid_key", "OPENAI_API_KEY", "synthetic"),
-                                 ("other_llm_key", "LLM_KEY", "synthetic-other"), ("other_limit", "CHAT_DAILY_TOTAL_LIMIT", "100")):
+                                 ("other_llm_key", "LLM_KEY", "synthetic-other"), ("other_limit", "CHAT_DAILY_TOTAL_LIMIT", "100"),
+                                 ("other_user_limit", "CHAT_DAILY_QUESTION_LIMIT", "30")):
             with self.subTest(name=name), self.assertRaises(guard.GuardError):
                 modified = copy.deepcopy(config)
                 modified["services"]["api"]["environment"][key] = value

@@ -120,7 +120,7 @@ async function verify(browser, width) {
     assert.match(await dialog.innerText(), /버전 v0\.3 · 시행일 2026년 11월 2일[\s\S]*meandnu2026@kakao\.com/);
     assert.doesNotMatch(await dialog.innerText(), /figma-preview-only|연락용 이메일 주소|개발용 검토 문서/);
     await close(details); assert.deepEqual(await page.getByRole('checkbox').evaluateAll(inputs => inputs.map(input => input.checked)), choices);
-    assert.equal(await page.getByRole('button', { name: '시작하기', exact: true }).isEnabled(), true);
+    assert.equal(await page.getByRole('button', { name: '동의하기', exact: true }).isEnabled(), true);
     assert.equal(calls.length, beforeDefault);
     step = 'no static source or cross-origin endpoint exposure';
     for (const endpoint of ['/dev/policy-review/team-policy-2026-10-23.md', '/dev/policy-review/provenance.json']) {
