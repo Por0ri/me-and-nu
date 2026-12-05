@@ -52,11 +52,13 @@ TOPIC_SWITCH = "TOPIC_SWITCH"  # 예전 답(분야 바꾸기 제안)을 읽을 �
 INSUFFICIENT = "EVIDENCE_INSUFFICIENT"
 INSUFFICIENT_MESSAGE = "확인된 자료가 부족해서 단정하진 않았어."
 GENERAL = "GENERAL_ANSWER"  # 내부 표시: 자료 없이 답한 잡담 · 일반 설명 · 분야 밖 안내 (contextCoverage none)
+SCOPE_MESSAGE = "여기선 애니 얘기랑 미뉴 이용을 도와줄 수 있어. 지금 기분에 맞는 작품을 찾고 싶으면 같이 골라보자."
+TASTE_MESSAGE = "홈 추천에 반영하고 싶으면 MY → 내 정보 → ‘내 피드 취향 조정하기’에서 원하는 취향을 골라 저장해 줘."
 SPOILER_CONFIRMATION = "스포일러가 포함돼. 그래도 알려줄까?"
 NO_CONTENT = "NO_MATCHING_CONTENT"  # 내부 표시: 글 찾기에서 맞는 글이 없었다 (contextCoverage none)
 INTERNAL_NOTICES = {TOPIC_SWITCH, GENERAL, NO_CONTENT}
 # LLM 이 나누는 질문 종류: 사실(근거 필요) · 글 찾기(카드로 답) · 잡담(혼자 답해도 됨) · 분야 밖(정중히 거절)
-ANSWER_KINDS = ("fact", "find", "chat", "out_of_scope")
+ANSWER_KINDS = ("fact", "find", "chat")
 # answer_sources 안에서 답에 고른 글(카드)을 구분하는 표시. 글 번호만 저장하고 카드는 조회할 때 새로 만든다
 CARD_SOURCE = "card"
 MAX_PICKS = 5
@@ -284,6 +286,51 @@ async def _source_url(db: AsyncSession, content_id: int) -> str:
     return source[0].source_url if source else ""
 
 
+def _local_answer_kind(question: str) -> str | None:
+    """명확한 요청만 로컬에서 처리하고, 작품명이나 대화 맥락이 필요한 판단은 답변 모델에 맡긴다."""
+    text = re.sub(r"\s+", "", question.casefold())
+    # 설정 단어가 나온 것만으로 검색을 가로채지 않는다. 간단한 변경 요청만 바로 안내한다.
+    # 부정이나 여러 의도가 섞인 문장은 원문 그대로 검색·분류 단계에 보낸다.
+    setting_request = re.fullmatch(
+        r"(?:(?:내피드|홈피드|홈추천|추천피드|추천기준|(?:내)?취향(?:설정)?)"
+        r"(?:을|를|은|는|에)?(?:어디서|어떻게|좀)?"
+        r"(?:바꿔|바꾸고싶어|바꿀수있어|(?:설정|수정|변경|조정|저장|반영|초기화)(?:해|하고싶어))"
+        r"|(?:홈피드|피드|홈화면)에[^.!?]{0,20}(?:더띄워|덜띄워|그만띄워|안뜨게해|더뜨게해|반영해))"
+        r"(?:줘|주세요)?[.!?~]*", text)
+    if setting_request:
+        return "taste_settings"
+    # 주제를 명시적으로 접으면 그 뒤의 요청만 로컬 판별에 쓴다.
+    # 모델에 전달할 원문과 대화 이력은 그대로 유지한다.
+    text = re.split(r"(?:그건|그얘기는|그이야기는|애니얘기는)됐고[,，]?", text)[-1]
+    # 캐릭터 말투를 지정해도 요청한 결과물이 실제 자소서·면접 답안이면 대행 요청이다.
+    # 명시적으로 작품이나 미뉴 글도 찾는 복합 질문은 모델이 그 부분만 답한다.
+    career_task = re.search(
+        r"(?:자기소개서|자소서|면접(?:예상)?(?:답변|질문|대본))"
+        r"[^.!?]{0,20}(?:써|작성해|만들어|고쳐|첨삭해|대신해)"
+        r"(?:줘(?:요)?|주세요|줄래(?:요)?|줄까(?:요)?|주고|주라|라)?[?!.~ㅋㅎ]*$", text)
+    if career_task and not re.search(
+        r"(?:애니(?:메이션)?|만화|작품|미뉴(?:글|콘텐츠)|굿즈|팝업)(?:를|을|도)?"
+        r"(?:한편|하나|좀|몇개)?(?:추천해|찾아|보여)", text):
+        return "out_of_scope"
+    # “힘들 때 볼 애니 추천”처럼 기분은 배경이고 요청은 작품 추천인 경우를 살린다.
+    anime_request = re.search(
+        r"(?:애니|만화|작품|캐릭터|회차|팝업|굿즈|성우|장르|영화|줄거리|일상물|액션물)"
+        r".{0,18}(?:추천|찾아|보여|소개|알려|보고싶|뭐야|누구)", text)
+    if anime_request:
+        return None
+    if re.search(r"(?:(?:고민|연애|진로|취업)상담(?:해|좀|부탁|가능|받고싶|[?!.~]*$)|고민.{0,6}들어[줘줄]|상담해[줘줄]|"
+                 r"^(?:나|내가)?(?:요즘)?고민이?(?:있어|있는데)[.?!~]*$|"
+                 r"(?:친구|애인|남친|여친)(?:랑|하고|와)싸웠.{0,10}(?:어떡|어떻|조언)|"
+                 r"(?:오늘|내일|지금|이번주).{0,8}날씨(?!의아이)|날씨(?:알려|어때|어떻)|"
+                 r"(?:숙제|과제|자소서|파이썬코드|코딩문제).{0,8}(?:대신|풀어|써줘|짜줘|해줘)|"
+                 r"(?:주식종목|투자종목|점심메뉴|저녁메뉴)추천)", text):
+        return "out_of_scope"
+    if (re.search(r"아까|사실|생각해보니|정정", text)
+            and re.search(r"(?:일상물|액션물|로맨스물|판타지물|학원물|스포츠물|로코)(?:이|가|을|를)?더좋아[.!~ㅋㅎ]*$", text)):
+        return "taste_settings"
+    return None
+
+
 def _instructions() -> str:
     return (
         "너는 애니메이션 콘텐츠 큐레이션 서비스 me;nu의 AI 도우미다.\n"
@@ -291,10 +338,16 @@ def _instructions() -> str:
         "- fact: 특정 작품 · 캐릭터 · 인물 · 곡의 사실(방영일 · 화수 · 성우 · 제작진 · 줄거리 · 결말 등)을 묻는 질문\n"
         "- find: me;nu 글(콘텐츠 · 카드뉴스)을 찾거나 추천해 달라는 질문. 내가 본 글 · 좋아요 누른 글 · 저장한 글 · "
         "비슷한 글 찾기, '요즘 볼만한 거 추천해줘'도 여기에 넣는다\n"
-        "- chat: 인사 · 잡담 · 감상 나누기, 장르 · 용어 같은 일반 설명, 질문이 모호해서 되묻는 경우\n"
+        "- chat: 짧은 인사, 애니 감상·취향 이야기, 애니 용어 설명, 미뉴 이용 안내. 일반 잡담이나 개인 상담은 out_of_scope.\n"
+        "- taste_settings: 내 취향을 정정하거나 저장된 취향·홈 추천을 바꾸려는 요청. "
+        "지금 이 대화에서 취향에 맞는 글을 찾아 달라는 요청은 find. 설정을 그대로 두고 추천만 원할 때도 find로 답한다. "
+        "챗봇은 홈 피드·설정을 바꾸거나 다음 대화까지 기억할 수 없다.\n"
         "- spoiler_check: 답하면 결말·반전 등이 드러나는데 이번 작품의 해당 내용에 대한 스포일러 동의가 아직 없는 경우\n"
-        "- out_of_scope: 애니메이션과 관계없는 질문 (날씨 · 주식 · 숙제 등)\n"
+        "- out_of_scope: 고민·연애·진로 상담, 과제·코딩 대행 등 애니와 미뉴 밖의 요청. "
+        "마지막 메시지가 앞선 주제를 접으면 새 요청을 기준으로 판단한다. 작품명이나 캐릭터 말투를 붙여도 실제 요청으로 판단한다. 범위 밖 질문에는 실질적인 조언이나 해결책을 쓰지 않는다. "
+        "힘들어서 볼 애니를 찾는 경우처럼 요청이 섞이면 애니·미뉴 부분만 답한다.\n"
         "규칙:\n"
+        "- 미뉴는 새 글을 감시해 나중에 먼저 연락하거나 추천을 예약할 수 없다. 검색 결과가 없으면 지금 찾은 결과만 말해.\n"
         "- fact: [자료](우리 글)와 [사전](출처가 붙은 사실) 안에서만 답한다. 둘 다에 없으면 지어내지 말고 "
         "\"내가 가진 자료로는 확인이 안 돼\"처럼 솔직하게 말한다.\n"
         "- find: [찾은 글]에서 질문에 맞는 글을 잘 맞는 순서로 최대 5개 골라 picks에 번호를 적는다. answer는 고른 글을 "
@@ -310,8 +363,7 @@ def _instructions() -> str:
         "'기준 작품 없음'이면 무엇과 비슷한 글을 원하는지 되묻는다.\n"
         "- chat: 자료 없이 자연스럽게 답해도 된다. 의견 · 감상은 자유롭게 말해도 되지만, 특정 작품 · 인물의 구체적인 사실"
         "(이름 · 날짜 · 숫자 · 누가 무엇을 했는지 · 결말)은 [자료] · [사전]에 있는 것만 말한다.\n"
-        "- out_of_scope: 확인하거나 도와줄 수 있는 범위를 친절하게 한 문장으로 알려 줘. "
-        "예를 들어 실시간 날씨는 여기서 확인하기 어렵다고 말해. 사용자가 질문을 잘못한 것처럼 몰거나 훈계하지 마.\n"
+        "- out_of_scope · taste_settings: 종류만 판단하면 서버가 안내 문구를 붙인다. answer는 비우고 자료와 카드도 고르지 마.\n"
         "- 작품 정보 · 캐릭터 · 성우 · 제작진 · 방영 일정 같은 사실은 [사전]을 먼저 쓴다. "
         "'출처마다 값이 다름'이라고 적힌 사실은 단정하지 말고 출처마다 다르다고 함께 말한다.\n"
         "- 시즌 · 극장판이 여러 개인 작품은 어느 시즌 이야기인지 밝힌다.\n"
@@ -341,7 +393,7 @@ def _instructions() -> str:
         "- '자료 1', '사실 3', '글 2' 같은 번호와 주소(URL)는 답변 문장에 쓰지 않는다 (근거와 글 카드는 화면에 따로 보인다). "
         "'이 글', '관련 글'처럼 말하고 번호는 used · usedFacts · picks에만 적는다.\n"
         "반드시 아래 JSON 하나로만 답한다:\n"
-        '{"kind": "fact" 또는 "find" 또는 "chat" 또는 "spoiler_check" 또는 "out_of_scope", "answer": "답변", "used": [답에 쓴 자료 번호], '
+        '{"kind": "fact" 또는 "find" 또는 "chat" 또는 "taste_settings" 또는 "spoiler_check" 또는 "out_of_scope", "answer": "답변", "used": [답에 쓴 자료 번호], '
         '"usedFacts": [답에 쓴 사전 사실 번호], "picks": [find 일 때 고른 글 번호], '
         '"evidence": fact 이면 "sufficient" 또는 "insufficient", 아니면 null}'
     )
@@ -508,6 +560,16 @@ def _evidence_history(history: list[ChatMessage]) -> list[ChatMessage]:
     return history
 
 
+async def _save_scope_reply(db: AsyncSession, job: ChatMessage, kind: str) -> None:
+    blocked = kind == "out_of_scope"
+    job.result_type = "blocked" if blocked else "answer"
+    job.message_body = SCOPE_MESSAGE if blocked else TASTE_MESSAGE
+    job.answer_sources = []
+    job.notices = [{"code": GENERAL}]
+    job.written_at = datetime.now(timezone.utc)
+    await db.commit()
+
+
 async def _fill_answer(db: AsyncSession, job: ChatMessage) -> None:
     session = await db.get(ChatSession, job.chat_session_id)
     tap = await db.get(Tap, session.tap_id)
@@ -529,6 +591,10 @@ async def _fill_answer(db: AsyncSession, job: ChatMessage) -> None:
     if not history or history[-1].sender_role != "user":
         raise RuntimeError("question not found")
     question = history[-1]
+    local_kind = _local_answer_kind(question.message_body)
+    if local_kind:
+        await _save_scope_reply(db, job, local_kind)
+        return
 
     evidence_history = _evidence_history(history)
     evidence_question = evidence_history[-1]
@@ -550,6 +616,9 @@ async def _fill_answer(db: AsyncSession, job: ChatMessage) -> None:
     # 여기까지는 읽기만 했고, 세션이 expire_on_commit=False 라 읽어 둔 값은 커밋 뒤에도 그대로 쓴다.
     await db.commit()
     reply = await llm.ask_json(_instructions(), prompt)
+    if reply.get("kind") in ("out_of_scope", "taste_settings"):
+        await _save_scope_reply(db, job, reply["kind"])
+        return
     if reply.get("kind") == "spoiler_check":
         # 근거 제목에도 반전이 들어갈 수 있으므로 확인 턴은 질문만 반환한다.
         reply = {"kind": "chat", "answer": SPOILER_CONFIRMATION}
@@ -566,16 +635,14 @@ async def _fill_answer(db: AsyncSession, job: ChatMessage) -> None:
         for number in _numbers(reply.get("picks"), len(found.contents))[:MAX_PICKS]
     ] if kind == "find" else []
     sources: list[dict] = []
-    fact_sources: list[dict[str, str]] = []
-    if kind != "out_of_scope":
-        for number in _numbers(reply.get("used"), len(materials)):
-            content = materials[number - 1]
-            sources.append({
-                "contentId": content.content_id,
-                "title": content.title,
-                "url": await _source_url(db, content.content_id),
-            })
-        fact_sources = _fact_sources(facts, _numbers(reply.get("usedFacts"), len(facts)))
+    for number in _numbers(reply.get("used"), len(materials)):
+        content = materials[number - 1]
+        sources.append({
+            "contentId": content.content_id,
+            "title": content.title,
+            "url": await _source_url(db, content.content_id),
+        })
+    fact_sources = _fact_sources(facts, _numbers(reply.get("usedFacts"), len(facts)))
     notices: list[dict[str, str]] = []
     if kind == "find":
         if not cards:
@@ -591,8 +658,7 @@ async def _fill_answer(db: AsyncSession, job: ChatMessage) -> None:
     elif kind != "fact" and not (sources or fact_sources):
         # 잡담 · 분야 밖 안내는 근거가 없어도 정상 답이다 (자료 부족 안내 · 못 답한 질문 기록 없음)
         notices.append({"code": GENERAL})
-    # 분야 밖 안내는 관리자 집계에서 오류 · 근거 없음과 따로 세도록 blocked 로 남긴다 (화면에는 answer)
-    job.result_type = "blocked" if kind == "out_of_scope" else "answer"
+    job.result_type = "answer"
     job.message_body = answer
     job.answer_sources = sources + fact_sources + cards
     job.notices = notices

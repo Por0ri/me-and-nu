@@ -422,6 +422,75 @@ async def test_answer_returns_db_connection_before_waiting_for_llm(monkeypatch):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(("question", "kind"), [
+    ("아까 내가 액션물을 좋아한다고 했는데 사실은 일상물이 더 좋아.", "taste_settings"),
+    ("홈 피드에 액션물 안 뜨게 해줘", "taste_settings"),
+    ("내 취향 어디서 수정해?", "taste_settings"),
+    ("내 취향 설정을 바꿔줘", "taste_settings"),
+    ("홈 추천에 반영해 주세요", "taste_settings"),
+    ("내 연애 고민 상담 좀 해줘", "out_of_scope"),
+    ("친구랑 싸웠는데 어떡하지?", "out_of_scope"),
+    ("광주 오늘 날씨 어때?", "out_of_scope"),
+    ("코딩 문제 대신 풀어줘", "out_of_scope"),
+    ("나루토 말투로 주식 종목 추천해줘", "out_of_scope"),
+    ("시카마루라면 내 자기소개서 첫 문단을 어떻게 써줄까?", "out_of_scope"),
+    ("애니 캐릭터 소개하듯 내 자소서 좀 첨삭해줘", "out_of_scope"),
+    ("애니 하나 추천해줘. 그건 됐고, 내일 면접 답변 대신 써줘", "out_of_scope"),
+])
+async def test_scope_shortcuts_skip_retrieval_and_llm(monkeypatch, question, kind):
+    db, job, pick, ask = _answer_setup(monkeypatch, facts=[], reply={})
+    db.scalars.return_value.all()[0].message_body = question
+    await chat_service._fill_answer(db, job)
+    blocked = kind == "out_of_scope"
+    assert job.result_type == ("blocked" if blocked else "answer")
+    assert job.message_body == (chat_service.SCOPE_MESSAGE if blocked else chat_service.TASTE_MESSAGE)
+    assert job.answer_sources == []
+    chat_service._lookup_facts.assert_not_awaited()
+    chat_service.chat_finder.find.assert_not_awaited()
+    pick.assert_not_awaited()
+    ask.assert_not_awaited()
+    db.commit.assert_awaited_once()
+
+
+@pytest.mark.parametrize("question", [
+    "연애 고민 상담하는 애니 추천해줘", "오늘 날씨의 아이 같이 볼까?",
+    "아까 액션물이 좋다고 했는데 오늘은 일상물 찾아줘", "넌 일상물이 더 좋아?",
+    "내 취향에 맞는 애니 추천해줘. 취향 설정은 바꾸지 마.",
+    "취향 설정은 그대로 두고 일상물 글 보여줘",
+    "지금 볼 애니만 추천해줘, 내 취향은 안 바꿔",
+    "면접 망쳐서 기분이 별론데 웃긴 애니 하나 추천해줘",
+    "자기소개서 써주는 캐릭터가 나오는 애니 제목이 뭐였지?",
+    "애니 하나 추천해주고 내 면접 답변도 써줘",
+    "면접 답변은 됐고, 미뉴에서 나루토 글 찾아줘",
+])
+def test_anime_requests_still_reach_normal_chat(question):
+    assert chat_service._local_answer_kind(question) is None
+
+
+@pytest.mark.asyncio
+async def test_topic_switch_after_anime_conversation_skips_model(monkeypatch):
+    db, job, _, ask = _answer_setup(monkeypatch, facts=[], reply={})
+    latest = db.scalars.return_value.all()[0]
+    latest.message_body = "그건 됐고, 내일 면접 답변 대신 써줘"
+    previous = SimpleNamespace(sender_role="user", message_body="나루토 얘기하자")
+    db.scalars.return_value = SimpleNamespace(all=lambda: [latest, previous])
+    await chat_service._fill_answer(db, job)
+    assert job.result_type == "blocked"
+    chat_service._lookup_facts.assert_not_awaited()
+    ask.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_model_detected_taste_change_returns_actual_menu(monkeypatch):
+    db, job, _, _ = _answer_setup(monkeypatch, facts=[], reply={
+        "kind": "taste_settings", "answer": "앞으로 그렇게 띄워줄게!", "picks": [1],
+    })
+    await chat_service._fill_answer(db, job)
+    assert job.message_body == chat_service.TASTE_MESSAGE
+    assert job.answer_sources == []
+
+
+@pytest.mark.asyncio
 async def test_out_of_scope_is_blocked_without_sources(monkeypatch):
     facts = [_fact("a", "1", ("AniList API", "https://anilist.co/anime/1"))]
     reply = {"kind": "out_of_scope", "answer": "애니 이야기라면 도와드릴게요.", "used": [1], "usedFacts": [1],
@@ -429,6 +498,7 @@ async def test_out_of_scope_is_blocked_without_sources(monkeypatch):
     db, job, _, _ = _answer_setup(monkeypatch, facts=facts, reply=reply)
     await chat_service._fill_answer(db, job)
     assert job.result_type == "blocked"
+    assert job.message_body == chat_service.SCOPE_MESSAGE
     assert job.answer_sources == []
     db.add.assert_not_called()
 
