@@ -36,7 +36,16 @@ daily_limits = _daily_limits_module()
 
 KST = timezone(timedelta(hours=9))
 PROJECT = "menu-daily-generation"
-SAFE_STOPS = {"deadline_reached", "insufficient_time_for_new_job"}
+# Guarded stops end only that KST day: a third paid/unknown-cost RAG failure,
+# provider credit exhaustion, the daily money limit, or one attempt above its
+# reserve. The next day still needs its own sealed plan.
+SAFE_STOPS = {"deadline_reached", "insufficient_time_for_new_job",
+              "daily_failure_limit_reached", "provider_credit_exhausted",
+              "daily_budget_reached", "attempt_cost_exceeded_reserve"}
+GUARD_ARGUMENTS = (("daily_cost_limit_usd", "--daily-cost-limit-usd"),
+                   ("attempt_cost_reserve_usd", "--attempt-cost-reserve-usd"),
+                   ("unknown_cost_reserve_usd", "--unknown-cost-reserve-usd"),
+                   ("paid_failure_limit", "--paid-failure-limit"))
 COMPLETIONS = {"daily_success_target_reached", "daily_attempt_limit_reached"}
 POLICY_FIELDS = {"schema_version", "purpose", "release_sha", "seed_checkpoint", "seed_sha256",
                  "routes", "max_attempts", "success_target", "target"}
@@ -201,9 +210,17 @@ def relative(value):
 
 def validate_policy(policy):
     require(isinstance(policy, dict) and type(policy.get("schema_version")) is int
-            and (policy["schema_version"] == 1 and set(policy) == POLICY_FIELDS
-                 or policy["schema_version"] in {2, 3} and set(policy) == POLICY_FIELDS | {"rag"})
+            and (policy["schema_version"] == 1 and set(policy) in (POLICY_FIELDS, POLICY_FIELDS | {"cost_guard"})
+                 or policy["schema_version"] in {2, 3} and set(policy) == POLICY_FIELDS | {"rag"}
+                 or policy["schema_version"] == 2 and set(policy) == POLICY_FIELDS | {"rag", "cost_guard"})
             and policy["purpose"] == "daily_count_schedule", "invalid_schedule_policy")
+    if "cost_guard" in policy:
+        # Same stdlib validator the Worker seals into each 40-attempt day policy.
+        try:
+            daily_limits.cost_guard({"schema_version": 3, "limit_mode": "daily_counts", "max_attempts": 40,
+                                     "success_target": 20, "cost_guard": policy["cost_guard"]})
+        except daily_limits.DailyLimitError:
+            raise ScheduleError("invalid_schedule_cost_guard") from None
     if policy["schema_version"] in {2, 3}:
         rag = policy["rag"]
         require(isinstance(rag, dict) and set(rag) == RAG_FIELDS and type(rag["enabled"]) is bool,
@@ -557,10 +574,14 @@ class Supervisor:
         # An already sealed day's plan remains byte-for-byte unchanged. A
         # same-day revision changes only its effective execution limit.
         plan_path = self.host(entry["directory"] + "/plan.json")
-        success_only = (read_json(plan_path).get("daily_policy", {}).get("schema_version") == 4
-                        if plan_path.exists() else self.policy["max_attempts"] is None)
+        sealed = read_json(plan_path).get("daily_policy", {}) if plan_path.exists() else None
+        success_only = (sealed.get("schema_version") == 4 if sealed is not None
+                        else self.policy["max_attempts"] is None)
         if success_only:
             args.append("--success-target-only")
+        guard = sealed.get("cost_guard") if sealed is not None else self.policy.get("cost_guard")
+        if guard is not None:
+            args += [item for key, flag in GUARD_ARGUMENTS for item in (flag, str(guard[key]))]
         if self.rag:
             args += ["--rag-scope", self.container(self.rag["scope_file"]),
                 "--expected-rag-scope-sha256", self.rag["scope_sha256"],
@@ -597,6 +618,15 @@ class Supervisor:
         elif uncapped:
             require("max_new_jobs" in config and config["max_new_jobs"] is None,
                     "generated_plan_limits_changed")
+        else:
+            # A capped day may start exactly 40 new jobs after its sealed parent.
+            parent = read_json(self.host(entry["source"]))
+            slots = sum(row.get("counts_slot") is True for row in parent.get("records", []))
+            require(type(config.get("max_new_jobs")) is int and config["max_new_jobs"] == slots + 40,
+                    "generated_plan_limits_changed")
+        guard = self.policy.get("cost_guard")
+        require(policy.get("cost_guard") == guard if guard is not None else "cost_guard" not in policy,
+                "generated_plan_cost_guard_changed")
         require(policy.get("policy_date") == entry["date"]
                 and policy.get("delivery_root") == self.container(entry["directory"] + "/inbox")
                 and plan.get("source_checkpoint") == self.container(entry["source"])

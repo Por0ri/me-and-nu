@@ -18,6 +18,7 @@ from io import BytesIO
 import json
 import math
 from pathlib import Path
+import re
 import sqlite3
 import threading
 from typing import Mapping
@@ -41,6 +42,26 @@ class BridgeError(ValueError):
 
 _ACTIVE_CONNECTIONS: set[int] = set()
 _CONNECTION_GUARD = threading.Lock()
+_PROVIDER_CODES = frozenset({"rate_limit_exceeded", "insufficient_quota", "billing_hard_limit_reached",
+                            "billing_not_active"})
+_ERROR_TYPES = frozenset({"APIConnectionError", "APIError", "APIResponseValidationError", "APIStatusError",
+    "APITimeoutError", "AuthenticationError", "BadRequestError", "ConflictError", "ConnectionError",
+    "ContentFilterFinishReasonError", "InternalServerError", "JSONDecodeError", "LengthFinishReasonError",
+    "NotFoundError", "OpenAIError", "PermissionDeniedError", "RateLimitError", "RuntimeError",
+    "TimeoutError", "TypeError", "UnprocessableEntityError", "ValueError"})
+
+
+def _failure_metadata(error):
+    """Keep fixed diagnostic values, never provider messages, bodies or headers."""
+    name = type(error).__name__
+    details = {"error": name if name in _ERROR_TYPES else "Exception"}
+    code = getattr(error, "code", None)
+    if isinstance(code, str) and code in _PROVIDER_CODES:
+        details["error_code"] = code
+    status = getattr(error, "status_code", None)
+    if type(status) is int and 400 <= status <= 599:
+        details["http_status"] = status
+    return details
 
 
 def _jsonable(value):
@@ -73,7 +94,11 @@ class UsageLedger:
             if any(not Decimal(str(value)).is_finite() or Decimal(str(value)) < 0 for value in rates.values()):
                 raise BridgeError("invalid_model_pricing")
 
-    def record(self, stage, *, model=None, tokens=None, error=None, estimated_cost_usd=None):
+    def record(self, stage, *, model=None, tokens=None, error=None, estimated_cost_usd=None,
+               error_code=None, http_status=None):
+        # Wrappers must expose the provider model name, but malformed metadata
+        # must not discard already measured usage during result serialization.
+        model = model if isinstance(model, str) and re.fullmatch(r"[A-Za-z0-9_.:/-]{1,160}", model) else None
         tokens = tokens if isinstance(tokens, dict) else {}
         tokens = {key: value for key, value in tokens.items()
                   if key in {"input_tokens", "output_tokens", "cached_input_tokens"}
@@ -96,6 +121,10 @@ class UsageLedger:
                              "estimated_cost_usd": amount, "simulated": self.simulated,
                              "usage_complete": {"input_tokens", "output_tokens"} <= tokens.keys(),
                              "error": error})
+        if isinstance(error_code, str) and error_code in _PROVIDER_CODES:
+            self.records[-1]["error_code"] = error_code
+        if type(http_status) is int and 400 <= http_status <= 599:
+            self.records[-1]["http_status"] = http_status
 
     def provider(self, stage, response, *, model=None):
         usage = getattr(response, "usage", None)
@@ -129,7 +158,7 @@ class RecordedModel:
         except Exception as error:
             if len(self.ledger.records) == before:
                 self.ledger.record(self.stage, model=getattr(self.model, "model", None),
-                                   error=type(error).__name__)
+                                   **_failure_metadata(error))
             raise
         if len(self.ledger.records) == before:
             self.ledger.record(self.stage, model=getattr(result, "model_name", None),
@@ -174,7 +203,7 @@ class RecordedQueryEmbeddings:
             return vector
         except Exception as error:
             if len(self.ledger.records) == before:
-                self.ledger.record("query_embedding", model="text-embedding-3-small", error=type(error).__name__)
+                self.ledger.record("query_embedding", model="text-embedding-3-small", **_failure_metadata(error))
             raise
 
 

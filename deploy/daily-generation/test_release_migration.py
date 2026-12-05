@@ -3,6 +3,7 @@ import copy
 import importlib
 import json
 import os
+import re
 import sys
 import unittest
 from unittest.mock import patch
@@ -14,13 +15,18 @@ scheduler = fixtures.scheduler
 sys.modules["scheduled_run"] = scheduler
 migration_module = importlib.import_module("release_migration")
 
+WORKER_IMAGE = b"RAG_WORKER_IMAGE='sha256:" + b"1" * 64 + b"'"
+IMPORTER_IMAGE = b"RAG_IMPORTER_IMAGE=sha256:" + b"2" * 64
+
 
 class ReleaseMigrationTests(unittest.TestCase):
     def setUp(self):
         fixture = self.fixture = fixtures.ScheduleTests("runTest")
         fixture.setUp()
         self.addCleanup(fixture.doCleanups)
-        fixture.env.write_bytes(fixture.env.read_bytes() + b"DAILY_RELEASE_TAG='" + b"a" * 40 + b"'\n")
+        # Unchanged RAG image lines are allowed in every release update below.
+        fixture.env.write_bytes(fixture.env.read_bytes() + b"DAILY_RELEASE_TAG='" + b"a" * 40 + b"'\n"
+                                + WORKER_IMAGE + b"\n" + IMPORTER_IMAGE + b"\n")
         fixture.generation_stop = "job_requires_attention"
         with self.assertRaises(scheduler.ScheduleError):
             fixture.supervisor().run(apply=True)
@@ -146,6 +152,49 @@ class ReleaseMigrationTests(unittest.TestCase):
         with self.assertRaisesRegex(scheduler.ScheduleError, "migration_compose_change_forbidden"):
             self.make_migration()
 
+    def test_rag_image_ids_change_with_the_release_and_are_shown_in_the_plan(self):
+        self.assertEqual(self.plan["environment_changes"], {})
+        raw = self.new_env.read_bytes()
+        self.new_env.write_bytes(raw.replace(b"1" * 64, b"3" * 64).replace(b"2" * 64, b"4" * 64))
+        migration = self.make_migration()
+        plan = migration.plan()
+        self.assertEqual(plan["environment_changes"], {
+            "RAG_WORKER_IMAGE": {"before": "sha256:" + "1" * 64, "after": "sha256:" + "3" * 64},
+            "RAG_IMPORTER_IMAGE": {"before": "sha256:" + "2" * 64, "after": "sha256:" + "4" * 64}})
+        self.assertEqual(migration.apply(plan, scheduler.digest(plan))["status"], "migrated_inactive")
+        entry = migration.new.load_journal()["days"][-1]
+        migration.new.artifacts(entry)
+        runtime = (self.fixture.state / entry["directory"] / "runtime.env").read_bytes()
+        self.assertIn(b"RAG_WORKER_IMAGE='sha256:" + b"3" * 64 + b"'\n", runtime)
+        self.assertIn(b"RAG_IMPORTER_IMAGE=sha256:" + b"4" * 64 + b"\n", runtime)
+        self.assertNotIn(b"1" * 64, runtime)
+        self.assertEqual(self.old.env_path.read_bytes(), self.old.base_env)
+
+    def test_image_lines_cannot_hide_tags_options_or_other_changes(self):
+        old = self.old.base_env
+        new = old.replace(b"a" * 40, b"b" * 40)
+        changed = IMPORTER_IMAGE.replace(b"2" * 64, b"3" * 64)
+        rejected = {
+            "mutable_tag": new.replace(WORKER_IMAGE, b"RAG_WORKER_IMAGE='menu-rag:latest'"),
+            "short_id": new.replace(WORKER_IMAGE, b"RAG_WORKER_IMAGE='sha256:" + b"3" * 63 + b"'"),
+            "extra_option": new.replace(IMPORTER_IMAGE, changed + b" --privileged"),
+            "renamed_key": new.replace(IMPORTER_IMAGE, changed.replace(b"IMAGE=", b"IMAGES=")),
+            "added_line": new + changed + b"\n",
+            "reordered": new.replace(WORKER_IMAGE + b"\n" + IMPORTER_IMAGE, IMPORTER_IMAGE + b"\n" + WORKER_IMAGE),
+            "credential_with_image": new.replace(b"synthetic", b"changed").replace(IMPORTER_IMAGE, changed),
+            "line_ending": new.replace(IMPORTER_IMAGE + b"\n", changed + b"\r\n"),
+            "release_tag_unchanged": old.replace(IMPORTER_IMAGE, changed),
+        }
+        for name, raw in rejected.items():
+            with self.subTest(name=name), self.assertRaisesRegex(scheduler.ScheduleError,
+                                                                 "migration_environment_change_forbidden"):
+                migration_module.environment_changes(old, raw, "a" * 40, "b" * 40)
+        duplicate = old + IMPORTER_IMAGE + b"\n"
+        with self.assertRaisesRegex(scheduler.ScheduleError, "migration_environment_change_forbidden"):
+            migration_module.environment_changes(duplicate, duplicate.replace(b"a" * 40, b"b" * 40), "a" * 40, "b" * 40)
+        self.assertEqual(migration_module.environment_changes(old, new.replace(IMPORTER_IMAGE, changed), "a" * 40, "b" * 40),
+                         {"RAG_IMPORTER_IMAGE": {"before": "sha256:" + "2" * 64, "after": "sha256:" + "3" * 64}})
+
     def test_reviewed_digest_and_quiescence_fail_before_backups_or_writes(self):
         before = self.bytes()
         with self.assertRaisesRegex(scheduler.ScheduleError, "reviewed_migration_digest_required"):
@@ -157,6 +206,13 @@ class ReleaseMigrationTests(unittest.TestCase):
             self.migration.apply(self.plan, self.plan_sha)
         self.assertEqual(self.bytes(), before)
         self.assertFalse(self.backup.exists())
+
+    def test_day_without_rag_writes_the_same_planning_environment_as_before(self):
+        self.migration.apply(self.plan, self.plan_sha)
+        entry = self.migration.new.load_journal()["days"][-1]
+        self.assertNotIn("rag_import_policy_sha256", entry)
+        planning = (self.fixture.state / entry["directory"] / "planning.env").read_bytes()
+        self.assertEqual(planning, self.migration.new.env_bytes(entry))
 
     def test_active_day_cannot_be_rebound(self):
         journal = self.old.load_journal()
@@ -171,6 +227,101 @@ class ReleaseMigrationTests(unittest.TestCase):
             with self.assertRaisesRegex(scheduler.ScheduleError, "schedule_already_running"):
                 self.migration.apply(self.plan, self.plan_sha)
         self.assertFalse(self.backup.exists())
+
+
+class RagDayReleaseMigrationTests(unittest.TestCase):
+    """A blocked RAG day like 11/27: prepare() wrote planning.env before the RAG import digest."""
+
+    def setUp(self):
+        fixture = self.fixture = fixtures.MixedScheduleTests("runTest")
+        fixture.setUp()
+        self.addCleanup(fixture.doCleanups)
+        fixture.mixed(enabled=True)
+        fixture.env.write_bytes(fixture.env.read_bytes() + b"DAILY_RELEASE_TAG='" + b"a" * 40 + b"'\n"
+                                + IMPORTER_IMAGE + b"\n")
+        fixture.generation_stop = "job_requires_attention"
+        with self.assertRaises(scheduler.ScheduleError):
+            fixture.supervisor().run(apply=True)
+        self.old = fixture.supervisor()
+        entry = self.old.load_journal()["days"][-1]
+        self.assertEqual(entry["phase"], "blocked")
+        self.planning = fixture.state / entry["directory"] / "planning.env"
+        self.runtime = fixture.state / entry["directory"] / "runtime.env"
+        self.zero = b"RAG_IMPORT_POLICY_SHA256='" + b"0" * 64 + b"'"
+        self.real = b"RAG_IMPORT_POLICY_SHA256='" + entry["rag_import_policy_sha256"].encode() + b"'"
+
+    def rebind(self, old, name, tag, worker):
+        release = self.fixture.root / name
+        for compose in old.compose_hashes:
+            (release / compose).parent.mkdir(parents=True, exist_ok=True)
+            (release / compose).write_bytes((old.release / compose).read_bytes())
+        env = release / "private.env"
+        raw = old.base_env.replace(f"DAILY_RELEASE_TAG='{old.policy['release_sha']}'".encode(),
+                                   f"DAILY_RELEASE_TAG='{tag * 40}'".encode())
+        env.write_bytes(re.sub(rb"RAG_WORKER_IMAGE='sha256:[0-9a-f]{64}'",
+                               f"RAG_WORKER_IMAGE='sha256:{worker * 64}'".encode(), raw))
+        os.chmod(env, 0o600)
+        policy = {**copy.deepcopy(old.policy), "release_sha": tag * 40}
+        new = scheduler.Supervisor(policy=policy, reviewed_sha256=scheduler.digest(policy),
+            state_root=self.fixture.state, runtime_env=env, release_dir=release,
+            now=lambda: self.fixture.now, runner=self.fixture.runner, owner=None)
+        return migration_module.Migration(old, new, self.fixture.root / (name + "-backup"), quiescent=lambda: None)
+
+    def lines(self, path):
+        return path.read_bytes().splitlines()
+
+    def test_prepared_zero_digest_is_accepted_and_kept_through_repeated_migrations(self):
+        self.assertIn(self.zero, self.lines(self.planning))
+        self.assertIn(self.real, self.lines(self.runtime))
+        old, calls = self.old, len(self.fixture.calls)
+        for name, tag, worker in (("release-b", "b", "c"), ("release-d", "d", "e")):
+            with self.subTest(release=name):
+                migration = self.rebind(old, name, tag, worker)
+                plan = migration.plan()
+                self.assertEqual(plan["environment_changes"], {"RAG_WORKER_IMAGE": {
+                    "before": old.base_env.split(b"RAG_WORKER_IMAGE='")[1][:71].decode(),
+                    "after": "sha256:" + worker * 64}})
+                self.assertEqual(migration.apply(plan, scheduler.digest(plan))["status"], "migrated_inactive")
+                entry = migration.new.load_journal()["days"][-1]
+                migration.new.artifacts(entry)
+                planning, runtime = self.lines(self.planning), self.lines(self.runtime)
+                self.assertIn(self.zero, planning)
+                self.assertIn(self.real, runtime)
+                for values in (planning, runtime):
+                    self.assertEqual(values.count(f"DAILY_RELEASE_TAG='{tag * 40}'".encode()), 2)
+                    self.assertIn(f"RAG_WORKER_IMAGE='sha256:{worker * 64}'".encode(), values)
+                self.assertEqual(self.planning.read_bytes(), migration_module.planning_environment(migration.new, entry))
+                old = migration.new
+        self.assertEqual(len(self.fixture.calls), calls)
+
+    def test_real_digest_form_is_accepted_and_written_back_as_prepared(self):
+        entry = self.old.load_journal()["days"][-1]
+        scheduler.atomic_bytes(self.planning, self.old.env_bytes(entry))
+        self.assertIn(self.real, self.lines(self.planning))
+        migration = self.rebind(self.old, "release-b", "b", "c")
+        plan = migration.plan()
+        migration.apply(plan, scheduler.digest(plan))
+        self.assertIn(self.zero, self.lines(self.planning))
+        self.assertNotIn(self.real, self.lines(self.planning))
+
+    def test_any_other_planning_change_is_still_rejected(self):
+        entry = self.old.load_journal()["days"][-1]
+        prepared = self.planning.read_bytes()
+        changed = {
+            "extra_line": prepared + b"EXTRA='1'\n",
+            "other_rag_digest": prepared.replace(self.zero, b"RAG_IMPORT_POLICY_SHA256='" + b"1" * 64 + b"'"),
+            "runtime_copy": self.runtime.read_bytes(),
+            "plan_digest": prepared.replace(b"DAILY_PLAN_SHA256='" + b"0" * 64,
+                                            b"DAILY_PLAN_SHA256='" + entry["plan_sha256"].encode()),
+        }
+        for name, raw in changed.items():
+            with self.subTest(name=name):
+                self.assertNotEqual(raw, prepared)
+                scheduler.atomic_bytes(self.planning, raw)
+                with self.assertRaisesRegex(scheduler.ScheduleError, "old_planning_environment_changed"):
+                    self.rebind(self.old, "release-" + name, "b", "c").plan()
+        scheduler.atomic_bytes(self.planning, prepared)
+        self.rebind(self.old, "release-restored", "b", "c").plan()
 
 
 class QuiescenceTests(unittest.TestCase):

@@ -7,7 +7,7 @@ import hashlib
 from pathlib import Path
 from uuid import UUID
 
-from menu_worker.bounded_generation import Controller, StopRun, read_json, write_json
+from menu_worker.bounded_generation import Controller, StopRun, money, read_json, write_json
 from menu_worker.bounded_resume import digest, require
 from menu_worker.daily_allocation import article_identity, route_key, run_allocated
 from menu_worker.daily_limits import effective_daily_attempt_limit, effective_total_attempt_limit, record_limit_metadata
@@ -15,7 +15,13 @@ from menu_worker.daily_limits import effective_daily_attempt_limit, effective_to
 KST = timezone(timedelta(hours=9))
 MAX_DAILY_ATTEMPTS = 40
 DAILY_SUCCESS_TARGET = 20
-SAFE_DAY_STOPS = frozenset({"deadline_reached", "insufficient_time_for_new_job", "estimated_budget_reserve_unavailable"})
+# Guarded days end here without blocking tomorrow: a third paid/unknown-cost
+# failure, provider credit exhaustion, the daily money limit, or one attempt
+# costing more than its reserve stops new work for the KST day only.
+GUARDED_DAY_STOPS = frozenset({"daily_failure_limit_reached", "provider_credit_exhausted",
+                               "daily_budget_reached", "attempt_cost_exceeded_reserve"})
+SAFE_DAY_STOPS = frozenset({"deadline_reached", "insufficient_time_for_new_job", "estimated_budget_reserve_unavailable",
+                            *GUARDED_DAY_STOPS})
 DAILY_COMPLETIONS = frozenset({"daily_success_target_reached", "daily_attempt_limit_reached"})
 
 
@@ -76,6 +82,57 @@ class DailyController(Controller):
         limit = effective_total_attempt_limit(self.state)
         if limit is not None and self.used_slots() >= limit:
             return "daily_attempt_limit_reached"
+        return None
+
+    def daily_charges(self, guard):
+        """(measured, charged) per counted record today. Unknown parts are reserved, never zero."""
+        from menu_worker.rag_attempt_failure import MARKER, closed_costs
+        unknown = guard["unknown_cost_reserve_usd"]
+        charges = []
+        for row in self.state["records"][self.state["daily_policy"]["start_record_index"]:]:
+            if not row.get("counts_slot"):
+                continue
+            if row.get(MARKER) is not None:
+                charges.append(closed_costs(row))
+            elif row.get("accounting_method") == "unknown":
+                from menu_worker.failure_recovery import validate_recovery_record
+                partial = validate_recovery_record(row)["known_partial_estimated_usd"]
+                known = money(partial) if partial is not None else Decimal(0)
+                charges.append((known, known + unknown))
+            elif row.get("accounting_method") == "reserve":
+                charges.append((Decimal(0), money(row["reserved_cost_usd"])))
+            elif row.get("estimated_cost_usd") is not None and not row.get("rag_cost_incomplete"):
+                cost = money(row["estimated_cost_usd"])
+                charges.append((cost, cost))
+            elif row.get("rag_known_partial_usd") is not None:
+                known = money(row["rag_known_partial_usd"])
+                charges.append((known, known + unknown))
+            else:
+                charges.append((Decimal(0), unknown))
+        return charges
+
+    def daily_stop_reason(self):
+        """Checked before every new reservation, never while a job is in flight."""
+        from menu_worker.daily_limits import cost_guard
+        guard = cost_guard(self.state["daily_policy"])
+        if guard is None:
+            return None
+        from menu_worker.rag_attempt_failure import MARKER, credit_exhausted
+        today = self.state["records"][self.state["daily_policy"]["start_record_index"]:]
+        failures = [row for row in today if row.get(MARKER) is not None]
+        if any(credit_exhausted(row) for row in failures):
+            return "provider_credit_exhausted"
+        if len(failures) >= guard["paid_failure_limit"]:
+            return "daily_failure_limit_reached"
+        charges = self.daily_charges(guard)
+        # A measured attempt above its reserve ends the day at once, so the money
+        # limit can be overshot by at most that single attempt. Failure reserves
+        # are guard charges, not measurements, and follow the failure limit.
+        if any(measured > guard["attempt_cost_reserve_usd"] for measured, _ in charges):
+            return "attempt_cost_exceeded_reserve"
+        if sum((charged for _, charged in charges), Decimal(0)) + guard["attempt_cost_reserve_usd"] \
+                > guard["daily_cost_limit_usd"]:
+            return "daily_budget_reached"
         return None
 
     def check(self):
@@ -168,7 +225,12 @@ class DailyController(Controller):
         unknown = set(self.unknown_cost_jobs())
         daily_unknown = [row["job_id"] for row in today if row.get("job_id") in unknown]
         subtotal = str(self.spent() - Decimal(policy["prior_accounted_usd"]))
-        return {**super().summary(), "policy_date": policy["policy_date"], "day_policy_sha256": digest(policy),
+        from menu_worker.daily_limits import cost_guard
+        guard = cost_guard(policy)
+        guarded = {} if guard is None else {
+            "daily_cost_limit_usd": policy["cost_guard"]["daily_cost_limit_usd"],
+            "daily_charged_usd": str(sum((charged for _, charged in self.daily_charges(guard)), Decimal(0)))}
+        return {**super().summary(), **guarded, "policy_date": policy["policy_date"], "day_policy_sha256": digest(policy),
                 "daily_attempts": sum(bool(r.get("counts_slot")) for r in today),
                 "daily_successes": len({article_identity(r) for r in successful_records(self.state)}),
                 "daily_deliveries": sum(bool(r.get("delivery_envelope_path")) for r in today),

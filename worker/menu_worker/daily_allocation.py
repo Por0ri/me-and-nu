@@ -61,6 +61,9 @@ def seen_articles(state):
 
 def ready_for_new_job(controller):
     controller.check()
+    reason = controller.daily_stop_reason()
+    if reason is not None:
+        controller.stop(reason)
     if controller.budget_exceeded(money(controller.config["next_job_reserve_usd"])):
         controller.stop("estimated_budget_reserve_unavailable")
     if controller.now() + controller.config["job_timeout_seconds"] > controller.deadline:

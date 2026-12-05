@@ -191,6 +191,64 @@ def test_detail_may_include_additional_declared_source(tmp_path, raw_bundle):
         prepare(tmp_path, raw_bundle)
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("photos", ["absent", "empty", "composite"])
+async def test_period_cover_photo_list_is_left_out_of_validation_only(engine, tmp_path, raw_bundle, photos):
+    # Older posts have no photo list; newer cards carry an empty list or a composed cover's photos.
+    package = raw_bundle["items"][0]["package"]
+    if photos != "absent":
+        for card in package["cards"]:
+            card["layout"][seed.COVER_PHOTO_FIELD] = (
+                ["photo-a", "photo-b"] if photos == "composite" and card["page"] == 1 else [])
+    if photos == "composite":
+        package["cards"][0]["layout"]["template"] = "goods_lineup_2"
+    original = deepcopy(package)
+    bundle = prepare(tmp_path, raw_bundle)
+    assert bundle.items[0].raw.package == original
+    assert all(seed.COVER_PHOTO_FIELD not in card.layout.model_dump() for card in bundle.items[0].package.cards)
+    with Session(engine) as session, session.begin():
+        assert (await seed.import_bundle(AsyncAdapter(session), bundle, apply=True, now=NOW))["created"] == 1
+    with Session(engine) as session, session.begin():
+        # A replay compares stored layouts with the validated copy: the stored shape is unchanged.
+        assert (await seed.import_bundle(AsyncAdapter(session), bundle, apply=True, now=NOW))["unchanged"] == 1
+        layouts = session.scalars(select(ContentSlide.layout_json).order_by(ContentSlide.page)).all()
+        assert len(layouts) == 3 and all(seed.COVER_PHOTO_FIELD not in layout for layout in layouts)
+        assert layouts[0]["template"] == ("goods_lineup_2" if photos == "composite" else "split")
+
+
+def test_cover_photo_list_stays_bound_to_the_reviewed_digest(tmp_path, raw_bundle):
+    layout = raw_bundle["items"][0]["package"]["cards"][0]["layout"]
+    plain = prepare(tmp_path, raw_bundle).items[0].digest
+    layout[seed.COVER_PHOTO_FIELD] = []
+    empty = prepare(tmp_path, raw_bundle).items[0].digest
+    layout[seed.COVER_PHOTO_FIELD] = ["photo-a", "photo-b"]
+    composite = prepare(tmp_path, raw_bundle).items[0].digest
+    assert len({plain, empty, composite}) == 3
+
+
+@pytest.mark.parametrize("change", [
+    {"unknown_layout_field": 1},
+    {seed.COVER_PHOTO_FIELD: ["photo-a"], "unknown_layout_field": 1},
+    {seed.COVER_PHOTO_FIELD: "photo-a"},
+    {seed.COVER_PHOTO_FIELD: [1]},
+    {seed.COVER_PHOTO_FIELD: [""]},
+    {seed.COVER_PHOTO_FIELD: ["photo"] * 11},
+])
+def test_other_unknown_layout_fields_and_malformed_photo_lists_are_still_rejected(tmp_path, raw_bundle, change):
+    raw_bundle["items"][0]["package"]["cards"][0]["layout"].update(change)
+    with pytest.raises(seed.CarouselImportError):
+        prepare(tmp_path, raw_bundle)
+
+
+def test_rag_bundles_keep_the_strict_layout(tmp_path, raw_bundle, monkeypatch):
+    from app.services import rag_staging
+    monkeypatch.setattr(rag_staging, "validate_rag_item", lambda *args, **kwargs: None)
+    raw_bundle["producer"] = "ani_rag"
+    raw_bundle["items"][0]["package"]["cards"][0]["layout"][seed.COVER_PHOTO_FIELD] = []
+    with pytest.raises(seed.CarouselImportError, match="layout"):
+        prepare(tmp_path, raw_bundle)
+
+
 @pytest.mark.parametrize("case", ["missing_png", "bad_hash", "wrong_dimensions", "not_png", "traversal", "absolute", "duplicate_page",
     "missing_asset", "too_few_cards", "gap_pages", "unknown_fact", "unknown_source", "invalid_url", "credentials", "bad_layout",
     "empty_title", "long_title", "expired", "naive_expiry", "early_purge", "duplicate_request", "unknown_bundle_field", "bad_scale"])

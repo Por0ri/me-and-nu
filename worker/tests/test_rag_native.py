@@ -4,13 +4,15 @@ from contextlib import contextmanager
 from dataclasses import asdict, replace
 import hashlib
 import importlib.util
+import json
 from pathlib import Path
 import unittest
 from unittest.mock import patch
 from uuid import uuid4
 
 from menu_worker.rag_contract import RagContractError, RagRequest
-from menu_worker.rag_native import RagNativeConfig, build_native_callbacks, _GuardedModel, _GuardedEmbeddings
+from menu_worker.rag_native import (RagNativeConfig, RagNativeFailure, build_native_callbacks,
+                                    _GuardedModel, _GuardedEmbeddings)
 
 
 class RagNativeTests(unittest.TestCase):
@@ -209,6 +211,89 @@ class RagNativeTests(unittest.TestCase):
         self.assertEqual(result["outcome"], "failed")
         self.assertIn("usage_records", result)
         self.assertIn("cost_accounting", result)
+
+    def test_guarded_rate_limit_seals_native_failure_and_preserves_unknown_cost(self):
+        """Exercise the production wrapper chain with only a local fake model."""
+        from ani_rag.celery_bridge import UsageLedger
+        from ani_rag.storage.sqlite_core import SQLiteRagStore
+        from ani_rag.storage.sqlite_workflow import SQLiteImageReader
+        rates = {"input": "1", "output": "2", "cached_input": "0.1"}
+        config = replace(self.config, offline=False, pricing={
+            self.config.model: rates, "text-embedding-3-small": {**rates, "output": "0"}})
+        ledger = UsageLedger(pricing=config.pricing)
+        calls = []
+
+        class RateLimitError(Exception):
+            code = "insufficient_quota"
+            status_code = 429
+
+        class Model:
+            model = config.model
+            async def generate_json(self, **_kwargs):
+                calls.append(True)
+                raise RateLimitError("private provider response sk-fixture-secret https://private.test")
+            generate_json_with_images = generate_json
+
+        @contextmanager
+        def runtime(_config, connection, pulse):
+            # The real run requires a fresh ledger. Simulate an earlier measured
+            # embedding response when retrieval occurs, without any network.
+            class Retriever:
+                async def retrieve(_self, request):
+                    ledger.record("query_embedding", model="text-embedding-3-small",
+                                  tokens={"input_tokens": 11, "output_tokens": 0})
+                    return await self.fixture.retriever.retrieve(request)
+            yield {"retriever": Retriever(), "images": SQLiteImageReader(SQLiteRagStore(connection)),
+                "generation_model": _GuardedModel(Model(), pulse),
+                "review_model": _GuardedModel(Model(), pulse), "usage": ledger}
+
+        with patch("menu_worker.rag_native._runtime", runtime):
+            result = asyncio.run(build_native_callbacks(config)[1](self.job, lambda: None))
+        self.assertEqual((result["outcome"], result["reason"]), ("failed", "generation_error:RateLimitError"))
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(result["usage_records"][0]["estimated_cost_usd"], "0.000011")
+        failure = result["usage_records"][-1]
+        self.assertEqual((failure["model"], failure["error"]), (config.model, "RateLimitError"))
+        self.assertEqual((failure["error_code"], failure["http_status"]), ("insufficient_quota", 429))
+        self.assertIsNone(failure["estimated_cost_usd"])
+        self.assertFalse(result["cost_accounting"]["complete"])
+        self.assertIsNone(result["cost_accounting"]["total_estimated_cost_usd"])
+        row = self.fixture.db.execute("SELECT state,result_json FROM rag_celery_attempt").fetchone()
+        self.assertEqual(row["state"], "complete")
+        self.assertEqual(json.loads(row["result_json"])["usage_records"], result["usage_records"])
+        encoded = json.dumps(result)
+        for private in ("private provider", "sk-fixture-secret", "private.test"):
+            self.assertNotIn(private, encoded)
+
+    def test_bridge_persistence_failure_keeps_measured_usage_for_delivery_handler(self):
+        from ani_rag.celery_bridge import UsageLedger
+        ledger = UsageLedger(simulated=True)
+        @contextmanager
+        def runtime(_config, _connection, _pulse):
+            yield {"usage": ledger}
+        async def failed(*_args, **_kwargs):
+            ledger.record("generation", model="fixture-model")
+            raise TypeError("private serialization details")
+        with patch("ani_rag.celery_bridge.run_single_request", side_effect=failed):
+            with self.assertRaises(RagNativeFailure) as raised:
+                asyncio.run(build_native_callbacks(self.config, runtime_factory=runtime)[1](self.job, lambda: None))
+        error = raised.exception
+        self.assertEqual(error.failure_stage, "native_execution")
+        self.assertIsInstance(error.original_error, TypeError)
+        self.assertEqual(error.usage_records, ledger.records)
+        self.assertIsNot(error.usage_records, ledger.records)
+
+    def test_runtime_teardown_failure_preserves_returned_usage(self):
+        usage = [{"stage": "generation", "estimated_cost_usd": "0.01"}]
+        @contextmanager
+        def runtime(_config, _connection, _pulse):
+            yield {}
+            raise RuntimeError("private cleanup details")
+        with patch("ani_rag.celery_bridge.run_single_request", return_value={"usage_records": usage}):
+            with self.assertRaises(RagNativeFailure) as raised:
+                asyncio.run(build_native_callbacks(self.config, runtime_factory=runtime)[1](self.job, lambda: None))
+        self.assertEqual(raised.exception.failure_stage, "native_cleanup")
+        self.assertEqual(raised.exception.usage_records, usage)
 
 
 class GuardedProviderTests(unittest.TestCase):

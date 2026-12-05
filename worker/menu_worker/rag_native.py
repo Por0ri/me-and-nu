@@ -6,6 +6,7 @@ transaction, pgvector is read-only, and service DB settings are never accepted.
 from contextlib import closing, contextmanager
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
+from copy import deepcopy
 import hashlib
 from pathlib import Path
 import sqlite3
@@ -157,17 +158,20 @@ def _verify_result(config, job, result):
 
 class _GuardedModel:
     def __init__(self, model, pulse):
-        self.model, self.pulse = model, pulse
+        self._model, self.pulse = model, pulse
+        # RecordedModel reads .model on failures before a provider response.
+        # Expose serializable provider metadata, never the wrapped client.
+        self.model = getattr(model, "model", None)
 
     async def generate_json(self, **kwargs):
         self.pulse()
-        result = await self.model.generate_json(**kwargs)
+        result = await self._model.generate_json(**kwargs)
         self.pulse()
         return result
 
     async def generate_json_with_images(self, **kwargs):
         self.pulse()
-        result = await self.model.generate_json_with_images(**kwargs)
+        result = await self._model.generate_json_with_images(**kwargs)
         self.pulse()
         return result
 
@@ -181,6 +185,14 @@ class _GuardedEmbeddings:
         result = await self.embeddings.embed_query(text)
         self.pulse()
         return result
+
+
+class RagNativeFailure(RuntimeError):
+    """Preserve measured usage across bridge persistence and context failures."""
+    def __init__(self, error, stage, usage_records):
+        super().__init__("rag_native_execution_failed")
+        self.original_error, self.failure_stage = error, stage
+        self.usage_records = deepcopy(usage_records)
 
 
 @contextmanager
@@ -250,13 +262,21 @@ def build_native_callbacks(config: RagNativeConfig, *, runtime_factory=None):
         request = validate_request(job["request"])
         native = GenerationWorkRequest(request.work_id, request.query, RagContentType(request.content_type),
             tuple(key for key, _ in request.seed_evidence), (request.menu_work_id,))
-        with closing(sqlite3.connect(database, timeout=60, check_same_thread=False)) as connection:
-            connection.execute("PRAGMA foreign_keys=ON")
-            with (runtime_factory or _runtime)(config, connection, pulse) as dependencies:
-                result = await run_single_request(connection, request=native, namespace=request.namespace,
-                    job_id=job["job_id"], attempt_id=job["generation_attempt_id"],
-                    source_ids=request.allowed_source_ids, allow_paid=not config.offline,
-                    offline=config.offline, **dependencies)
+        dependencies, result, stage = {}, None, "native_runtime"
+        try:
+            with closing(sqlite3.connect(database, timeout=60, check_same_thread=False)) as connection:
+                connection.execute("PRAGMA foreign_keys=ON")
+                with (runtime_factory or _runtime)(config, connection, pulse) as dependencies:
+                    stage = "native_execution"
+                    result = await run_single_request(connection, request=native, namespace=request.namespace,
+                        job_id=job["job_id"], attempt_id=job["generation_attempt_id"],
+                        source_ids=request.allowed_source_ids, allow_paid=not config.offline,
+                        offline=config.offline, **dependencies)
+                    stage = "native_cleanup"
+        except Exception as error:
+            usage = result.get("usage_records", []) if isinstance(result, dict) else getattr(
+                dependencies.get("usage"), "records", [])
+            raise RagNativeFailure(error, stage, usage) from error
         # Return measured usage even when the lease/provenance check fails after
         # the producer completed. The outer delivery handler will preserve it.
         try:

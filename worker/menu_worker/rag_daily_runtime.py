@@ -52,6 +52,14 @@ def verify_rag_completion(record, store, read_result, *, state=None, artifact_ro
     require(job is not None and job.get("request") == request.as_dict()
             and job.get("input_sha256") == request.input_sha256
             and job.get("admission_receipt") == record["rag_admission"], "rag_completed_job_changed")
+    from menu_worker.rag_attempt_failure import MARKER, verify_failed_attempt
+    if record.get(MARKER) is not None:
+        # A started failure is never revalidated as a zero-cost preflight.
+        verify_failed_attempt(state, record, job)
+        if record.get("failure_recovery_receipt"):
+            from menu_worker.rag_unknown_cost_recovery import validate_recovery_record
+            validate_recovery_record(record, store=store, artifact_root=artifact_root)
+        return
     if record.get("execution_status") == "failed":
         from menu_worker.rag_preflight_failure import verify_zero_preflight_completion
         verify_zero_preflight_completion(state, record, job, artifact_root=artifact_root)
