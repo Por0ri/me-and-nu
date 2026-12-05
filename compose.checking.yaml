@@ -108,7 +108,7 @@ services:
 
   migrate:
     <<: *backend
-    command: [python, -m, alembic, upgrade, c3f7a9e1d264]
+    command: [python, -m, alembic, upgrade, 81b3b359a9c6]
     restart: "no"
     mem_limit: 256m
     cpus: "0.25"

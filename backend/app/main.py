@@ -10,6 +10,24 @@ from app.core.config import settings
 from app.core.exceptions import install_exception_handlers
 from app.core.oauth_logging import install_oauth_access_log_filter
 from app.core.redis import redis_lifespan
+from app.services.profile_image_service import UPLOAD_PATH as PROFILE_IMAGE_UPLOAD_PATH
+from app.services.profile_image_service import VIEW_PATH as PROFILE_IMAGE_VIEW_PATH
+
+
+def _sends_raw_image(request: Request) -> bool:
+    """프로필 사진 올리기만 본문이 JSON 이 아니라 사진 파일 그대로다 (2026-12-05)."""
+    return request.method == "PUT" and request.url.path == PROFILE_IMAGE_UPLOAD_PATH
+
+
+def _keeps_image_cache(request: Request, response) -> bool:
+    """프로필 사진 보기는 브라우저가 저장해 둬야 해서 라우트가 정한 Cache-Control 을 둔다 (오류는 그대로 no-store)."""
+    return (
+        request.method == "GET"
+        and PROFILE_IMAGE_VIEW_PATH.match(request.url.path) is not None
+        and response.status_code in (200, 304)
+        and "cache-control" in response.headers
+    )
+
 
 def create_app(enable_dev_api: bool | None = None, enable_debate: bool | None = None) -> FastAPI:
     install_oauth_access_log_filter()
@@ -30,7 +48,8 @@ def create_app(enable_dev_api: bool | None = None, enable_debate: bool | None = 
     @api.middleware("http")
     async def v1_response_contract(request: Request, call_next):
         path = request.url.path
-        if path.startswith("/api/v1/") and request.method in {"POST", "PUT", "PATCH"}:
+        if (path.startswith("/api/v1/") and request.method in {"POST", "PUT", "PATCH"}
+                and not _sends_raw_image(request)):
             has_body = request.headers.get("content-length", "0") != "0" or "transfer-encoding" in request.headers
             content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
             if has_body and content_type and content_type != "application/json" and not content_type.endswith("+json"):
@@ -40,7 +59,7 @@ def create_app(enable_dev_api: bool | None = None, enable_debate: bool | None = 
                     headers={"Cache-Control": "private, no-store"},
                 )
         response = await call_next(request)
-        if path.startswith("/api/v1/"):
+        if path.startswith("/api/v1/") and not _keeps_image_cache(request, response):
             response.headers["Cache-Control"] = "private, no-store"
         return response
 

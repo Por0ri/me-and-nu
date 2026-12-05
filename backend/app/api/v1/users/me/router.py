@@ -1,6 +1,6 @@
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import AuthContext, get_auth_context, require_csrf, require_onboarding
@@ -13,6 +13,9 @@ from app.schemas.onboarding import NICKNAME_TAKEN, NicknameCheckResponse
 from app.schemas.profile import ProfilePatchRequest, ProfileResponse
 from app.schemas.withdrawal import WithdrawalResponse
 from app.services.onboarding_service import check_nickname, reject_taken_nickname
+from app.services.profile_image_service import (
+    UPLOAD_CONTENT_TYPES, lock_member, prepare_upload, remove_profile_image, save_profile_image,
+)
 from app.services.withdrawal_service import request_withdrawal
 
 router = APIRouter(prefix="/users/me", tags=["사용자"])
@@ -24,9 +27,14 @@ def profile_response(user: UserAccount) -> ProfileResponse:
         nickname=user.nickname,
         email=user.email,
         profile_image_id=None,
-        profile_image_url=None,
+        profile_image_url=user.profile_image_url,
         account_type=user.account_type,
     )
+
+
+def _error(description: str, code: str, message: str) -> dict:
+    return {"model": ErrorResponse, "description": description,
+            "content": {"application/json": {"example": {"code": code, "message": message}}}}
 
 
 @router.get(
@@ -61,10 +69,10 @@ async def check_profile_nickname(
     "",
     response_model=ProfileResponse,
     summary="내 프로필 정정",
-    description="nickname과 profileImageId만 수정합니다. nickname은 온보딩과 같은 규칙(앞뒤 공백을 지운 2~20자 한글·영문·숫자, 띄어쓰기·특수문자 제외)이며, 온보딩을 마친 다른 회원이 이미 쓰면 409 NICKNAME_TAKEN입니다. 본인의 지금 닉네임은 그대로 저장할 수 있습니다. 이미지 업로드 API가 아직 없으므로 profileImageId는 null만 사용할 수 있습니다. birthDate는 null을 포함해 전송하면 422이며 응답에도 포함하지 않습니다. X-CSRF-Token이 필요합니다.",
+    description="nickname과 profileImageId만 수정합니다. nickname은 온보딩과 같은 규칙(앞뒤 공백을 지운 2~20자 한글·영문·숫자, 띄어쓰기·특수문자 제외)이며, 온보딩을 마친 다른 회원이 이미 쓰면 409 NICKNAME_TAKEN입니다. 본인의 지금 닉네임은 그대로 저장할 수 있습니다. 사진은 PUT /users/me/profile-image 로 올리며 사진 번호(imageId)를 따로 주지 않으므로 profileImageId는 null만 받고, null이면 프로필 사진을 지웁니다(DELETE /users/me/profile-image 와 같음). birthDate는 null을 포함해 전송하면 422이며 응답에도 포함하지 않습니다. X-CSRF-Token이 필요합니다.",
     responses={
         **COMMON_ERRORS,
-        404: {"description": "프로필 이미지 없음", "content": {"application/json": {"example": {"code": "IMAGE_NOT_FOUND", "message": "프로필 이미지 업로드 기능이 아직 제공되지 않습니다."}}}},
+        404: {"description": "프로필 이미지 없음", "content": {"application/json": {"example": {"code": "IMAGE_NOT_FOUND", "message": "사진 번호로는 바꿀 수 없습니다. PUT /users/me/profile-image 로 올려 주세요."}}}},
         409: {"description": "닉네임 중복(NICKNAME_TAKEN)", "content": {"application/json": {"example": {"code": "NICKNAME_TAKEN", "message": NICKNAME_TAKEN}}}},
     },
 )
@@ -75,13 +83,69 @@ async def patch_profile(
     _: Annotated[None, Depends(require_csrf)],
 ) -> ProfileResponse:
     if payload.profile_image_id is not None:
-        raise ApiError(404, "IMAGE_NOT_FOUND", "프로필 이미지 업로드 기능이 아직 제공되지 않습니다.")
+        raise ApiError(404, "IMAGE_NOT_FOUND", "사진 번호로는 바꿀 수 없습니다. PUT /users/me/profile-image 로 올려 주세요.")
+    if "profile_image_id" in payload.model_fields_set:
+        # 닉네임을 바꾸기 전에 잠그고 새로 읽는다 (새로 읽은 값이 바꾼 닉네임을 덮지 않게). 같은 트랜잭션이라 함께 저장된다.
+        user = await lock_member(db, user)
+        await remove_profile_image(db, user)
     if "nickname" in payload.model_fields_set:
         assert payload.nickname is not None
         await reject_taken_nickname(db, payload.nickname, user_id=user.user_id)
         user.nickname = payload.nickname
-    if "profile_image_id" in payload.model_fields_set:
-        user.profile_image_url = None
+    await db.commit()
+    return profile_response(user)
+
+
+@router.put(
+    "/profile-image",
+    response_model=ProfileResponse,
+    summary="프로필 사진 올리기 · 바꾸기",
+    description=(
+        "요청 본문에 사진 파일을 그대로 보냅니다 (multipart 아님). Content-Type은 image/jpeg · image/png · image/webp 이고 "
+        "5MB까지 받습니다. 서버가 폰 회전 정보를 반영해 가운데 정사각형으로 잘라 256px WEBP로 다시 만들어 저장하므로 "
+        "촬영 위치 같은 사진 정보는 남지 않습니다. 회원당 한 장이며 다시 올리면 바뀝니다. 응답의 profileImageUrl은 "
+        "API 주소 뒤에 붙여 쓰는 경로이고 사진이 바뀔 때마다 v 값이 바뀝니다. 온보딩을 마친 회원만 쓸 수 있고 X-CSRF-Token이 필요합니다."
+    ),
+    openapi_extra={"requestBody": {"required": True, "content": {
+        content_type: {"schema": {"type": "string", "format": "binary"}} for content_type in sorted(UPLOAD_CONTENT_TYPES)
+    }}},
+    responses={
+        **COMMON_ERRORS,
+        413: _error("5MB 초과 또는 너무 큰 가로세로", "PROFILE_IMAGE_TOO_LARGE", "사진이 너무 커요. 5MB 이하 사진을 골라 주세요."),
+        415: _error("JPG · PNG · WEBP 가 아님", "PROFILE_IMAGE_TYPE_UNSUPPORTED", "JPG · PNG · WEBP 사진만 올릴 수 있어요."),
+        422: _error("빈 본문 또는 읽을 수 없는 사진", "PROFILE_IMAGE_INVALID", "사진을 읽지 못했어요. 다른 사진을 골라 주세요."),
+    },
+)
+async def put_profile_image(
+    request: Request,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    user: Annotated[UserAccount, Depends(require_onboarding)],
+    _: Annotated[None, Depends(require_csrf)],
+) -> ProfileResponse:
+    # 인증 때 연 읽기 트랜잭션을 끝내 DB 연결부터 돌려준다. 사진을 받고 푸는 동안 (느린 폰 망이면 수십 초) 연결을 쥐면
+    # 운영 API (연결 2개) 의 다른 요청이 다 멈춘다. expire_on_commit=False 라 user 는 그대로 쓴다 (chat_service 와 같은 방식).
+    await db.commit()
+    image = await prepare_upload(request)
+    user = await lock_member(db, user)
+    await save_profile_image(db, user, image)
+    await db.commit()
+    return profile_response(user)
+
+
+@router.delete(
+    "/profile-image",
+    response_model=ProfileResponse,
+    summary="프로필 사진 지우기",
+    description="프로필 사진을 지우고 profileImageUrl을 null로 돌려줍니다. 사진이 없어도 200입니다. X-CSRF-Token이 필요합니다.",
+    responses=COMMON_ERRORS,
+)
+async def delete_profile_image(
+    db: Annotated[AsyncSession, Depends(get_db)],
+    user: Annotated[UserAccount, Depends(require_onboarding)],
+    _: Annotated[None, Depends(require_csrf)],
+) -> ProfileResponse:
+    user = await lock_member(db, user)
+    await remove_profile_image(db, user)
     await db.commit()
     return profile_response(user)
 
