@@ -529,3 +529,26 @@ def test_cards_show_the_author_nickname_and_hide_it_after_the_author_withdraws(d
         session.commit()
     # 탈퇴(유예 중 포함)한 작성자의 닉네임은 보여 주지 않는다.
     assert call(viewer, "GET", f"/debates/{debate_id}").json()["authorNickname"] == "알 수 없음"
+
+
+@pytest.mark.parametrize("hidden_status", ["withdrawn", "suspended"])
+def test_cards_show_the_author_photo_and_hide_it_with_the_nickname(debate_api, hidden_status):
+    # 2026-12-05 프로필 사진: 카드 작성자 줄 얼굴에 사진. 사진이 없으면 null (화면은 닉네임 첫 글자).
+    author = debate_api.member()
+    debate_id = create(author).json()["debateId"]
+    viewer = debate_api.member()
+    assert call(viewer, "GET", f"/debates/{debate_id}").json()["authorProfileImageUrl"] is None
+    photo = f"/api/v1/users/{author.user_id}/profile-image?v=0123456789abcdef"
+    with Session(debate_api.engine) as session:
+        session.get(UserAccount, author.user_id).profile_image_url = photo
+        session.commit()
+    assert call(viewer, "GET", f"/debates/{debate_id}").json()["authorProfileImageUrl"] == photo
+    listed = call(viewer, "GET", "/debates", params={"status": "voting"}).json()["items"]
+    assert [(row["authorNickname"], row["authorProfileImageUrl"]) for row in listed] == [("토론회원1", photo)]
+    # 표를 던진 응답의 카드도 같은 주소
+    assert call(viewer, "PUT", f"/debates/{debate_id}/vote").json()["debate"]["authorProfileImageUrl"] == photo
+    with Session(debate_api.engine) as session:
+        session.get(UserAccount, author.user_id).account_status = hidden_status
+        session.commit()
+    card = call(viewer, "GET", f"/debates/{debate_id}").json()
+    assert (card["authorNickname"], card["authorProfileImageUrl"]) == ("알 수 없음", None)

@@ -147,7 +147,7 @@ def test_stream_sends_missed_chat_first_then_live_events_once(stream_clock):
         frames = room.stream_events(_plan(subscriber, replay=[_view(11, mine=True)], known_upto=10))
         assert await anext(frames) == "retry: 3000\n\n"
         assert await anext(frames) == (
-            'id: 11\nevent: chat\ndata: {"messageId":11,"side":null,"nickname":"회원","body":"채팅 11",'
+            'id: 11\nevent: chat\ndata: {"messageId":11,"side":null,"nickname":"회원","profileImageUrl":null,"body":"채팅 11",'
             '"createdAt":"2026-11-19T03:00:00Z","isMine":true}\n\n'
         )
         hub.publish(5, _chat(11, sender=7))  # 방금 다시 보낸 것과 겹침: 보내지 않는다
@@ -157,9 +157,9 @@ def test_stream_sends_missed_chat_first_then_live_events_once(stream_clock):
         hub.publish(5, HubEvent(kind="sides", data={"participantCount": 1}))
         # 쌓여 있던 이벤트는 한 번에 묶여 온다. isMine은 받는 사람마다 계산한다.
         assert await anext(frames) == (
-            'id: 13\nevent: chat\ndata: {"messageId":13,"side":null,"nickname":"회원","body":"채팅 13",'
+            'id: 13\nevent: chat\ndata: {"messageId":13,"side":null,"nickname":"회원","profileImageUrl":null,"body":"채팅 13",'
             '"createdAt":"2026-11-19T03:00:00Z","isMine":true}\n\n'
-            'id: 12\nevent: chat\ndata: {"messageId":12,"side":null,"nickname":"회원","body":"채팅 12",'
+            'id: 12\nevent: chat\ndata: {"messageId":12,"side":null,"nickname":"회원","profileImageUrl":null,"body":"채팅 12",'
             '"createdAt":"2026-11-19T03:00:00Z","isMine":false}\n\n'
             'event: sides\ndata: {"participantCount":1}\n\n'
         )
@@ -575,6 +575,31 @@ def test_chat_of_a_withdrawn_member_stays_but_without_the_nickname(debate_api):
         session.commit()
     items = call(second, "GET", f"/debates/{debate_id}/messages").json()["items"]
     assert [(item["body"], item["nickname"]) for item in items] == [("탈퇴하기 전에 남긴 채팅", "알 수 없음")]
+
+
+def test_chat_carries_the_sender_photo_and_hides_it_with_the_nickname(debate_api, fast_stream):
+    # 2026-12-05 프로필 사진: 채팅 얼굴 자리에 보낸 사람 사진. 보낸 응답 · 실시간 · 목록 · 다시 연결 모두 같은 주소.
+    debate_id, _author, (first, second) = open_room(debate_api)
+    photo = f"/api/v1/users/{first.user_id}/profile-image?v=0123456789abcdef"
+    with Session(debate_api.engine) as session:
+        session.get(UserAccount, first.user_id).profile_image_url = photo
+        session.commit()
+    thread, result = open_stream(debate_api, second, debate_id, params={"after": 0})
+    sent = say(first, debate_id, "사진 있는 회원의 채팅").json()
+    plain = say(second, debate_id, "사진 없는 회원의 채팅").json()
+    assert (sent["profileImageUrl"], plain["profileImageUrl"]) == (photo, None)
+    live = [data["profileImageUrl"] for kind, _, data in events(finish(thread, result).text) if kind == "chat"]
+    assert live == [photo, None]
+    listed = call(second, "GET", f"/debates/{debate_id}/messages").json()["items"]
+    assert [item["profileImageUrl"] for item in listed] == [photo, None]
+    replayed = finish(*open_stream(debate_api, second, debate_id, params={"after": 0}))
+    assert [data["profileImageUrl"] for kind, _, data in events(replayed.text) if kind == "chat"] == [photo, None]
+    # 탈퇴(유예 중 포함)하면 닉네임과 함께 사진도 숨긴다.
+    with Session(debate_api.engine) as session:
+        session.get(UserAccount, first.user_id).account_status = "withdrawn"
+        session.commit()
+    listed = call(second, "GET", f"/debates/{debate_id}/messages").json()["items"]
+    assert [(item["nickname"], item["profileImageUrl"]) for item in listed] == [("알 수 없음", None), ("토론회원3", None)]
 
 
 
