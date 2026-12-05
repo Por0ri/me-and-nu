@@ -27,9 +27,10 @@ from app.db.migration_policy import SERVICE_SCHEMA_REVISION
 
 
 BASE_REVISION = "b7d4e2a9c601"
-EXPECTED_TARGET = "c3f7a9e1d264"
+EXPECTED_TARGET = "81b3b359a9c6"
 Q3_RANKING_REVISION = "4dba45de1ad1"
 DESCRIPTION_REVISION = "7f843b19debf"
+SIDES_REVISION = "c3f7a9e1d264"
 BACKEND = Path(__file__).resolve().parents[1]
 DEBATE_TABLES = {
     "debate", "debate_work", "debate_vote", "debate_vote_ticket", "debate_side",
@@ -38,8 +39,10 @@ DEBATE_TABLES = {
 # 4dba45de1ad1 (onboarding Q3 ranking) adds one more, empty table after the debate tables.
 # 7f843b19debf (debate description 100) adds no table; it only narrows debate.description.
 # c3f7a9e1d264 (debate choices 2~4) adds no table; it adds the third and fourth choice columns to debate.
+# 81b3b359a9c6 (profile photos, 2026-12-05) adds one more, empty table; user_account itself is untouched.
 Q3_RANKING_TABLES = {"tap_consumption_type"}
-NEW_TABLES = DEBATE_TABLES | Q3_RANKING_TABLES
+PROFILE_IMAGE_TABLES = {"user_profile_image"}
+NEW_TABLES = DEBATE_TABLES | Q3_RANKING_TABLES | PROFILE_IMAGE_TABLES
 SEEDED_TABLES = {
     "user_account", "auth_session", "admin_account", "admin_action_log", "topic",
     "content", "content_slide", "tap", "recommendation_round", "recommendation_item",
@@ -373,6 +376,65 @@ def test_debate_four_sides_upgrade_keeps_two_side_topics_and_downgrade_refuses_e
         refused(text("INSERT INTO debate_side(debate_id,user_id,side) VALUES (3001,702,'c')"), {}, "ck_debate_side_side")
         command.upgrade(pg.config, SERVICE_SCHEMA_REVISION)
         assert db.execute(old_row).one() == before, "Running the upgrade again changes nothing"
+
+
+def test_profile_image_table_follows_the_account_and_downgrade_refuses_uploaded_photos(migration_pg):
+    """2026-12-05: one photo per member in a new table. The DB keeps the size and hash rules, the photo goes away
+    with its account (the withdrawal purge deletes user_account rows), and the downgrade refuses while any member
+    still has a photo, then goes back cleanly once none is left."""
+    pg = migration_pg
+    photo = b"RIFF\x00\x00\x00\x00WEBPVP8 " + bytes(range(256)) * 40   # bytea keeps NUL and non-UTF8 values
+    insert_photo = text("INSERT INTO user_profile_image(user_id,image_data,image_sha256) VALUES (:user_id,:data,:digest)")
+    account_before = text("SELECT to_jsonb(u)::text FROM user_account u WHERE user_id=701")
+
+    def refused(params, constraint):
+        with pytest.raises(IntegrityError) as rejection:
+            with db.begin_nested():
+                db.execute(insert_photo, params)
+        assert rejection.value.orig.diag.constraint_name == constraint
+
+    with pg.engine.begin() as db:
+        pg.config.attributes["connection"] = db
+        command.upgrade(pg.config, SIDES_REVISION)
+        before = db.scalar(account_before)
+        command.upgrade(pg.config, SERVICE_SCHEMA_REVISION)
+        assert db.scalar(text("SELECT version_num FROM alembic_version")) == SERVICE_SCHEMA_REVISION
+        assert db.scalar(account_before) == before, "The account row is untouched by the new table"
+        assert db.scalar(text("SELECT count(*) FROM user_profile_image")) == 0
+
+        digest = hashlib.sha256(photo).hexdigest()
+        db.execute(insert_photo, {"user_id": 701, "data": photo, "digest": digest})
+        stored, stored_digest, stamped = db.execute(text(
+            "SELECT image_data,image_sha256,updated_at IS NOT NULL FROM user_profile_image WHERE user_id=701"
+        )).one()
+        assert (bytes(stored), stored_digest, stamped) == (photo, digest, True)
+        refused({"user_id": 701, "data": photo, "digest": digest}, "pk_user_profile_image")
+        refused({"user_id": 799, "data": photo, "digest": digest}, "fk_user_profile_image_user_id")
+        db.execute(text("""
+            INSERT INTO user_account(user_id,nickname,auth_provider,provider_user_id,account_status)
+            VALUES (703,'합성 사진 회원','kakao','migration-photo','active')
+        """))
+        refused({"user_id": 703, "data": b"", "digest": digest}, "ck_user_profile_image_size")
+        refused({"user_id": 703, "data": b"x" * (256 * 1024 + 1), "digest": digest}, "ck_user_profile_image_size")
+        refused({"user_id": 703, "data": photo, "digest": digest[:63]}, "ck_user_profile_image_hash_length")
+        db.execute(insert_photo, {"user_id": 703, "data": b"x" * (256 * 1024), "digest": digest})
+        # The purge deletes the account row; the photo goes with it instead of blocking the purge.
+        db.execute(text("DELETE FROM user_account WHERE user_id=703"))
+        assert db.scalar(text("SELECT count(*) FROM user_profile_image WHERE user_id=703")) == 0
+
+        with pytest.raises(Exception, match="Refusing to discard uploaded profile images"):
+            with db.begin_nested():
+                command.downgrade(pg.config, SIDES_REVISION)
+        assert db.scalar(text("SELECT version_num FROM alembic_version")) == SERVICE_SCHEMA_REVISION
+        assert db.scalar(text("SELECT count(*) FROM user_profile_image")) == 1
+
+        db.execute(text("DELETE FROM user_profile_image"))
+        command.downgrade(pg.config, SIDES_REVISION)
+        assert db.scalar(text("SELECT version_num FROM alembic_version")) == SIDES_REVISION
+        assert "user_profile_image" not in table_names(db, pg.schema)
+        assert db.scalar(account_before) == before
+        command.upgrade(pg.config, SERVICE_SCHEMA_REVISION)
+        assert db.scalar(text("SELECT count(*) FROM user_profile_image")) == 0
 
 
 @pytest.mark.parametrize("value", [

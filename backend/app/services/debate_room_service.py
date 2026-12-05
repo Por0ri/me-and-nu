@@ -88,17 +88,21 @@ def _no_such_side() -> ApiError:
     return ApiError(422, "VALIDATION_ERROR", message, [{"field": "side", "code": "invalid", "message": message}])
 
 
-def _view(message: DebateMessage, nickname: str | None, user_id: int) -> DebateMessageView:
+def _view(message: DebateMessage, nickname: str | None, user_id: int, photo: str | None = None) -> DebateMessageView:
     return DebateMessageView(
-        message_id=message.message_id, side=message.side, nickname=nickname or core.UNKNOWN_NICKNAME, body=message.body,
+        message_id=message.message_id, side=message.side, nickname=nickname or core.UNKNOWN_NICKNAME,
+        # 닉네임을 숨긴 회원은 사진도 보여 주지 않는다 (2026-12-05 프로필 사진).
+        profile_image_url=photo if nickname else None, body=message.body,
         created_at=core._aware(message.created_at), is_mine=message.user_id == user_id,
     )
 
 
-def _messages_with_nickname():
-    # 탈퇴한(유예 중 포함) 회원의 채팅은 남기되 닉네임은 '알 수 없음'으로 보여 준다.
-    nickname = case((UserAccount.account_status.in_(core.ACTIVE_STATUSES), UserAccount.nickname), else_=None)
-    return select(DebateMessage, nickname).join(UserAccount, UserAccount.user_id == DebateMessage.user_id)
+def _messages_with_sender():
+    # 탈퇴한(유예 중 포함) 회원의 채팅은 남기되 닉네임은 '알 수 없음'으로, 프로필 사진은 빼고 보여 준다.
+    visible = UserAccount.account_status.in_(core.ACTIVE_STATUSES)
+    nickname = case((visible, UserAccount.nickname), else_=None)
+    photo = case((visible, UserAccount.profile_image_url), else_=None)
+    return select(DebateMessage, nickname, photo).join(UserAccount, UserAccount.user_id == DebateMessage.user_id)
 
 
 # ───────────── 진영 (D-09) ─────────────
@@ -195,7 +199,7 @@ async def list_messages(db: AsyncSession, user_id: int, debate_id: int, *, curso
     await _open_debate(db, debate_id, lock=False)
     member = await _member(db, debate_id, user_id)
     context = {"v": 1, "resource": "debate-messages", "debateId": debate_id}
-    statement = _messages_with_nickname().where(
+    statement = _messages_with_sender().where(
         DebateMessage.debate_id == debate_id, DebateMessage.message_id > member.history_after_message_id,
     )
     if cursor is not None:
@@ -206,7 +210,9 @@ async def list_messages(db: AsyncSession, user_id: int, debate_id: int, *, curso
     rows = (await db.execute(statement.order_by(DebateMessage.message_id.desc()).limit(limit + 1))).all()
     page = rows[:limit]
     next_cursor = encode_cursor({**context, "before": page[-1][0].message_id}) if len(rows) > limit and page else None
-    return DebateMessagesResponse(items=[_view(message, nickname, user_id) for message, nickname in reversed(page)], next_cursor=next_cursor)
+    return DebateMessagesResponse(
+        items=[_view(message, nickname, user_id, photo) for message, nickname, photo in reversed(page)], next_cursor=next_cursor,
+    )
 
 
 async def send_message(db: AsyncSession, user_id: int, debate_id: int, body: str) -> DebateMessageView:
@@ -224,7 +230,10 @@ async def send_message(db: AsyncSession, user_id: int, debate_id: int, body: str
         raise ApiError(429, "DEBATE_MESSAGE_RATE_LIMITED", f"메시지를 너무 빨리 보내고 있어요. {retry}초 뒤에 다시 보내 주세요.")
     # 보낸 순간의 진영 (고르지 않았으면 비어 있다)
     side = await db.scalar(select(DebateSide.side).where(DebateSide.debate_id == debate_id, DebateSide.user_id == user_id))
-    nickname = await db.scalar(select(UserAccount.nickname).where(UserAccount.user_id == user_id))
+    sender = (await db.execute(
+        select(UserAccount.nickname, UserAccount.profile_image_url).where(UserAccount.user_id == user_id)
+    )).first()
+    nickname, photo = sender if sender is not None else (None, None)
     # 욕설 · 선정적인 말은 그 부분만 같은 길이의 '*' 로 가려서 저장한다 (2026-11-25 사용자 결정, app/core/profanity).
     # 저장한 글을 그대로 보내니, 보낸 사람 · 받는 사람 · 나중에 다시 불러오는 사람 모두 가린 글을 본다. 길이가 같아 300자 한도도 그대로다.
     body = mask_banned(body)
@@ -234,7 +243,7 @@ async def send_message(db: AsyncSession, user_id: int, debate_id: int, body: str
     message_count = debate.message_count
     await db.flush()
     await db.commit()
-    view = _view(message, nickname, user_id)
+    view = _view(message, nickname, user_id, photo)
     # 방의 채팅 수도 함께 보낸다 (토론 줄을 잠그고 센 값이라 정확하다). isMine은 받는 사람마다 스트림이 붙인다.
     data = {**view.model_dump(by_alias=True, mode="json", exclude={"is_mine"}), "messageCount": message_count}
     hub.publish(debate_id, HubEvent(kind="chat", data=data, event_id=message.message_id, sender_user_id=user_id))
@@ -275,14 +284,14 @@ async def prepare_stream(
         resync = False
         if resume_after is not None:
             rows = (await db.execute(
-                _messages_with_nickname()
+                _messages_with_sender()
                 .where(DebateMessage.debate_id == debate_id, DebateMessage.message_id > resume_after)
                 .order_by(DebateMessage.message_id).limit(REPLAY_LIMIT + 1)
             )).all()
             if len(rows) > REPLAY_LIMIT:
                 resync = True
             else:
-                replay = [_view(message, nickname, user_id) for message, nickname in rows]
+                replay = [_view(message, nickname, user_id, photo) for message, nickname, photo in rows]
         closes_at = core._aware(debate.closes_at)
         # 이전 읽기 트랜잭션을 끝내고 세션을 새로 검사한다. 최종 검사 뒤에도
         # 연결을 돌려줘야 열린 스트림이 다른 요청을 막지 않는다. 롤백은 ORM

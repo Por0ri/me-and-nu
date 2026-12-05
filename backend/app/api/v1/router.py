@@ -27,6 +27,7 @@ from app.api.v1.users.me.my_activity import router as my_activity_router
 from app.api.v1.users.me.notifications import router as notifications_router
 from app.api.v1.users.me.notification_settings import router as notification_settings_router
 from app.api.v1.users.me.router import router as profile_router
+from app.api.v1.users.profile_image import router as profile_image_router
 
 router = APIRouter()
 router.include_router(auth_router)
@@ -46,6 +47,8 @@ router.include_router(chat_router)
 router.include_router(notifications_router)
 router.include_router(notification_settings_router)
 router.include_router(my_activity_router)
+# /users/me/... 경로들 뒤에 둔다 ({userId} 자리가 me 를 먼저 가로채지 않게).
+router.include_router(profile_image_router)
 router.include_router(reports_router)
 router.include_router(inquiries_router)
 router.include_router(admin_contents_router)

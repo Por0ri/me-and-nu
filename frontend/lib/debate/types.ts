@@ -48,6 +48,8 @@ export type DebateSummary = {
   isMine: boolean;
   /** 주제를 올린 사람. 탈퇴했거나 지워진 회원이면 "알 수 없음" */
   authorNickname: string;
+  /** 올린 사람의 프로필 사진 주소 (2026-12-05). 사진이 없거나 닉네임을 숨긴 회원이면 null, 시연 데이터 · 옛 서버는 없음 */
+  authorProfileImageUrl?: string | null;
   createdAt: string;
 };
 
@@ -58,6 +60,8 @@ export type DebateMessage = {
   /** 보낸 순간의 진영. 진영 선택은 채팅과 별개라 고르지 않았으면 null */
   side: DebateSideKey | null;
   nickname: string;
+  /** 보낸 사람의 프로필 사진 주소 (2026-12-05). 사진이 없거나 닉네임을 숨긴 회원이면 null */
+  profileImageUrl?: string | null;
   body: string;
   createdAt: string;
   isMine: boolean;

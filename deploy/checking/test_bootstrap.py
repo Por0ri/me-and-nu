@@ -111,7 +111,7 @@ class RuntimeGuardTests(unittest.TestCase):
         self.connection = MagicMock()
         self.connection.__enter__.return_value = self.connection
         self.connection.scalar.side_effect = [seed.DATABASE, seed.DATABASE]
-        self.connection.execute.return_value.scalars.return_value.all.return_value = ["c3f7a9e1d264"]
+        self.connection.execute.return_value.scalars.return_value.all.return_value = ["81b3b359a9c6"]
         self.engine = MagicMock()
         self.engine.connect.return_value = self.connection
         self.target = {"database_url": "postgresql+psycopg://me_nu_checking:test-only@postgres:5432/me_nu_checking",
@@ -142,12 +142,12 @@ class RuntimeGuardTests(unittest.TestCase):
 
     def test_wrong_migration_prevents_seeding(self):
         for revisions in (["47c1a8d6b302"], ["d7b3e9a1c452"], ["b7d4e2a9c601"], ["d2f6a9c4e731"], ["4dba45de1ad1"], ["7f843b19debf"],
-                          ["c3f7a9e1d264", "d2f6a9c4e731"]):
+                          ["c3f7a9e1d264"], ["81b3b359a9c6", "d2f6a9c4e731"]):
             with self.subTest(revisions=revisions):
                 self.connection.scalar.side_effect = [seed.DATABASE, seed.DATABASE]
                 self.connection.execute.return_value.scalars.return_value.all.return_value = revisions
                 with patch.object(seed, "create_engine", return_value=self.engine), patch.object(seed, "build_plan") as plan:
-                    with self.assertRaisesRegex(seed.BootstrapError, "requires migration c3f7a9e1d264 exactly"):
+                    with self.assertRaisesRegex(seed.BootstrapError, "requires migration 81b3b359a9c6 exactly"):
                         seed.run(**self.target)
                     plan.assert_not_called()
 

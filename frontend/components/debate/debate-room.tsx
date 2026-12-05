@@ -11,7 +11,8 @@ import type { DebateConnection, DebateMessage, DebateSideKey, DebateSummary } fr
 import { SideResult } from "./debate-cards";
 import { DebateHomeHeader, DebateScreen, DebateState, errorText, useToast, type ShowToast } from "./debate-chrome";
 import { ChatIcon, ClockIcon, SendIcon, TrophyIcon, UsersIcon } from "./debate-icons";
-import { AuthorLine, Badge, DebateGuide, InfoNote, WorkChips, nicknameInitial, useNow } from "./debate-parts";
+import { AuthorLine, Badge, DebateGuide, InfoNote, WorkChips, useNow } from "./debate-parts";
+import { ProfileFace } from "@/components/pivot/profile-face";
 import styles from "./debate.module.css";
 
 type Update = (change: (current: DebateSummary) => DebateSummary) => void;
@@ -444,13 +445,13 @@ function OpenRoom({ debate, onChange, update, showToast, toast }: {
         {loadingOlder ? "불러오는 중이에요" : "이전 채팅 더 보기"}
       </button> : null}
       <ol className={styles.messages} aria-label="채팅" aria-live="polite">
-        {/* 시안: 다른 사람은 왼쪽 흰 말풍선, 내 메시지는 오른쪽 연보라 말풍선. 얼굴 자리는 연보라 동그라미에 닉네임 첫 글자.
+        {/* 시안: 다른 사람은 왼쪽 흰 말풍선, 내 메시지는 오른쪽 연보라 말풍선. 얼굴 자리는 프로필 사진, 없으면 연보라 동그라미에 닉네임 첫 글자.
             진영 표시는 닉네임 옆에 두지 않는다 (2026-11-25 디자이너 요청).
             같은 사람이 같은 분 안에 연달아 보내면 이름·얼굴·시간 없이 말풍선만 바로 아래에 붙인다 (2026-11-24, 카카오톡처럼). */}
         {(messages ?? []).map((item, index, list) => {
           const continued = index > 0 && sameRun(list[index - 1], item);
           return <li key={item.messageId} className={styles.message} data-mine={item.isMine || undefined} data-continued={continued || undefined}>
-            <span className={styles.avatar} aria-hidden="true">{nicknameInitial(item.nickname)}</span>
+            <ProfileFace className={styles.avatar} nickname={item.nickname} photoUrl={item.profileImageUrl} />
             <div className={styles.messageBody}>
               {continued
                 // 화면 읽기 프로그램은 말풍선마다 누가 보냈는지 읽어 준다.

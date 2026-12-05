@@ -38,6 +38,7 @@ from app.models.recommendation import (
 )
 from app.models.report import ContentReport, Inquiry, InquiryAnswer
 from app.models.user import UserAccount
+from app.models.user_profile_image import UserProfileImage
 from app.models.v1 import (
     AuthSession,
     ConsentHistory,
@@ -110,4 +111,5 @@ __all__ = [
     "TapTopic",
     "UserAccount",
     "UserOperation",
+    "UserProfileImage",
 ]

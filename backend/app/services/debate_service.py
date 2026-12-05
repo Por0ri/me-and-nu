@@ -189,15 +189,17 @@ async def _summaries(db: AsyncSession, user_id: int, debates: list[Debate], now:
         select(DebateMember.debate_id, DebateMember.joined_at).where(DebateMember.user_id == user_id, DebateMember.debate_id.in_(ids))
     )).all())
     author_ids = {debate.author_user_id for debate in debates if debate.author_user_id is not None}
-    authors = dict((await db.execute(
-        select(UserAccount.user_id, UserAccount.nickname)
+    # 작성자 번호 → (닉네임, 프로필 사진 주소). 사진도 닉네임과 같은 회원만 보여 준다.
+    authors = {author_id: (nickname, photo) for author_id, nickname, photo in (await db.execute(
+        select(UserAccount.user_id, UserAccount.nickname, UserAccount.profile_image_url)
         .where(UserAccount.user_id.in_(author_ids), UserAccount.account_status.in_(ACTIVE_STATUSES))
-    )).all()) if author_ids else {}
+    )).all()} if author_ids else {}
     threshold = settings.debate_vote_threshold
     result = []
     for debate in debates:
         status = effective_status(debate, now)
         views = side_views(debate)
+        author_nickname, author_photo = authors.get(debate.author_user_id, (None, None))
         result.append(DebateSummary(
             debate_id=debate.debate_id,
             topic_id=debate.topic_id,
@@ -223,8 +225,9 @@ async def _summaries(db: AsyncSession, user_id: int, debates: list[Debate], now:
             my_vote=debate.debate_id in voted,
             my_side=sides.get(debate.debate_id),
             is_mine=debate.author_user_id == user_id,
-            # 탈퇴했거나(유예 중 포함) 지워진 작성자는 닉네임을 보여 주지 않는다.
-            author_nickname=authors.get(debate.author_user_id) or UNKNOWN_NICKNAME,
+            # 탈퇴했거나(유예 중 포함) 지워진 작성자는 닉네임 · 사진을 보여 주지 않는다.
+            author_nickname=author_nickname or UNKNOWN_NICKNAME,
+            author_profile_image_url=author_photo if author_nickname else None,
             created_at=_aware(debate.created_at),
         ))
     return result

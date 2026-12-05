@@ -106,6 +106,7 @@ class DebateSummary(CamelModel):
     my_side: DebateSideKey | None
     is_mine: bool
     author_nickname: str = Field(description="주제를 올린 사람. 탈퇴했거나 지워진 회원이면 '알 수 없음'")
+    author_profile_image_url: str | None = Field(None, description="올린 사람의 프로필 사진 주소 (GET /users/{userId}/profile-image?v=…). 사진이 없거나 닉네임을 숨긴 회원이면 null")
     created_at: datetime
 
 
@@ -147,6 +148,7 @@ class DebateMessageView(CamelModel):
     message_id: int
     side: DebateSideKey | None = Field(description="보낸 순간의 진영. 진영을 고르지 않고 보냈으면 null")
     nickname: str
+    profile_image_url: str | None = Field(None, description="보낸 사람의 프로필 사진 주소. 사진이 없거나 닉네임을 숨긴 회원이면 null")
     body: str
     created_at: datetime
     is_mine: bool

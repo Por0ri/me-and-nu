@@ -25,7 +25,10 @@ def test_alembic_revision_chain_has_single_service_head_without_birth_date_remov
     config = Config("alembic.ini")
     script = ScriptDirectory.from_config(config)
 
-    assert script.get_heads() == ["c3f7a9e1d264"]
+    assert script.get_heads() == ["81b3b359a9c6"]
+    profile_image = script.get_revision("81b3b359a9c6")
+    assert profile_image.down_revision == "c3f7a9e1d264"
+    assert profile_image.dependencies is None
     debate_sides = script.get_revision("c3f7a9e1d264")
     assert debate_sides.down_revision == "7f843b19debf"
     assert debate_sides.dependencies is None
@@ -197,6 +200,39 @@ def test_restoration_session_migration_only_widens_the_session_state_rule(monkey
     # The old rule rejects these sessions, so they go before it comes back.
     assert downgrade_sql.index("DELETE FROM auth_session") < downgrade_sql.index("ADD CONSTRAINT ck_auth_session_state")
     assert "CHECK (session_state IN ('anonymous', 'onboarding_pending', 'active'))" in downgrade_sql
+
+
+def test_profile_image_migration_is_additive_and_guards_downgrade(monkeypatch):
+    """2026-12-05: 프로필 사진 표 하나만 새로 만든다. 회원 줄이 지워지면 사진도 같이 지워지고,
+    올린 사진이 있으면 되돌리기를 거부한다."""
+    revision = ScriptDirectory.from_config(Config("alembic.ini")).get_revision("81b3b359a9c6").module
+    buffer = StringIO()
+    context = MigrationContext.configure(
+        dialect_name="postgresql", opts={"as_sql": True, "output_buffer": buffer},
+    )
+    monkeypatch.setattr(revision, "op", Operations(context))
+    revision.upgrade()
+    upgrade_sql = buffer.getvalue()
+    assert upgrade_sql.index("SET LOCAL lock_timeout = '5s'") < upgrade_sql.index("CREATE TABLE user_profile_image")
+    assert "image_data BYTEA NOT NULL" in upgrade_sql
+    assert "image_sha256 VARCHAR(64) NOT NULL" in upgrade_sql
+    assert "CONSTRAINT pk_user_profile_image PRIMARY KEY (user_id)" in upgrade_sql
+    assert ("CONSTRAINT fk_user_profile_image_user_id FOREIGN KEY(user_id) "
+            "REFERENCES user_account (user_id) ON DELETE CASCADE") in upgrade_sql
+    assert "CHECK (length(image_data) BETWEEN 1 AND 262144)" in upgrade_sql
+    assert "CHECK (length(image_sha256) = 64)" in upgrade_sql
+    # 기존 표 (회원 줄의 profile_image_url 칸 포함) 는 건드리지 않는다.
+    assert "ALTER TABLE" not in upgrade_sql and "birth_date" not in upgrade_sql
+
+    buffer.seek(0)
+    buffer.truncate()
+    revision.downgrade()
+    sql = buffer.getvalue()
+    lock = sql.index("LOCK TABLE user_profile_image IN ACCESS EXCLUSIVE MODE")
+    guard = sql.index("RAISE EXCEPTION 'Refusing to discard uploaded profile images'")
+    deletion = sql.index("DROP TABLE user_profile_image")
+    assert lock < guard < deletion
+    assert "user_account" not in sql
 
 
 def test_search_log_migration_is_additive_and_guards_downgrade(monkeypatch):

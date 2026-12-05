@@ -355,6 +355,10 @@ export function getProfile(options: { signal?: AbortSignal } = {}): Promise<Prof
 export function updateProfile(input: { nickname: string; profileImageId?: null } | { nickname?: string; profileImageId: null }): Promise<Profile> {
   return apiRequest("/api/v1/users/me", { method: "PATCH", body: JSON.stringify(input) });
 }
+/** 프로필 사진 올리기 (2026-12-05): 본문은 JSON 이 아니라 사진 파일 그대로. 서버가 256px 정사각형으로 다시 만든다. */
+export function uploadProfileImage(photo: Blob): Promise<Profile> {
+  return apiRequest("/api/v1/users/me/profile-image", { method: "PUT", body: photo, headers: { "Content-Type": photo.type } });
+}
 export function getMyTopics(options: { includeDeleted?: boolean } = {}, init: Pick<RequestInit, "signal"> = {}): Promise<MyTopicsResponse> {
   return apiRequest(`/api/v1/me/topics${query(options)}`, init);
 }

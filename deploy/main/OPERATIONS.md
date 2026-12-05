@@ -7,10 +7,15 @@ The Checking branch and its data infrastructure remain in place.
 
 Schema target: run `python -m alembic upgrade <revision>` with the
 `SERVICE_SCHEMA_REVISION` of the candidate image (`backend/app/db/migration_policy.py`,
-now `c3f7a9e1d264`), not a revision copied from an older note such as `94d2da693c10`.
+now `81b3b359a9c6`), not a revision copied from an older note such as `94d2da693c10`.
 Upgrading to an ancestor succeeds without changing anything, and the Main timers
 then stop with `main_service_schema_not_ready`. Before `up -d api`, confirm that
 `SELECT version_num FROM alembic_version` returns that value.
+Rolling back past `81b3b359a9c6` (profile photos, 2026-12-05): first run
+`python -m alembic downgrade c3f7a9e1d264` in a one-off container of the new image,
+then start the older API. The downgrade refuses while any member still has a profile
+photo, because dropping the table would erase photos members uploaded. Older images
+do not know this revision and cannot downgrade it.
 Rolling back past `c3f7a9e1d264` (debate topics with up to four choices): first run
 `python -m alembic downgrade 7f843b19debf` in a one-off container of the new image,
 then start the older API. The downgrade refuses while any topic still has a third or

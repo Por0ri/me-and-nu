@@ -1,5 +1,5 @@
 "use client";
-// My Page 프로필 수정 (2026-11 design): load the profile, save the nickname, go back to My Page.
+// My Page 프로필 수정 (2026-11 design): load the profile, save the nickname and photo, go back to My Page.
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -7,7 +7,10 @@ import { useRouter } from "next/navigation";
 import { inboxShown, myPageShown, slideBack, slideForward } from "@/lib/pivot/page-slide";
 import { ApiError } from "@/lib/api";
 import { isBannedNicknameError, NICKNAME_BANNED_MESSAGE, NICKNAME_RULE, NICKNAME_TAKEN_MESSAGE } from "@/lib/pivot/onboarding-service";
-import { checkMyNickname, loadEditableProfile, saveMyNickname, type EditableProfile } from "@/lib/pivot/profile-edit";
+import {
+  checkMyNickname, loadEditableProfile, saveMyNickname, saveMyPhoto, type EditableProfile, type ProfileChanges,
+} from "@/lib/pivot/profile-edit";
+import { profilePhotoErrorText } from "@/lib/pivot/profile-photo";
 import { isActiveSession } from "@/lib/pivot/services";
 import { usePivotSession } from "./pivot-session";
 import { PivotBrand, PivotFrame } from "./pivot-ui";
@@ -26,6 +29,7 @@ export function ProfileEditRoute() {
   const [failed, setFailed] = useState(false);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
+  const [photoMessage, setPhotoMessage] = useState<{ text: string } | null>(null);
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   useEffect(() => {
@@ -38,15 +42,23 @@ export function ProfileEditRoute() {
     });
     return () => abort.abort();
   }, [active, refresh, router]);
-  async function save(nickname: string) {
+  /** 닉네임 먼저, 사진은 그다음. 사진만 실패하면 저장된 닉네임은 화면에 반영하고 사진은 그대로 두어 다시 저장할 수 있다. */
+  async function save(changes: ProfileChanges) {
     if (saving) return;
     setSaving(true); setMessage("");
+    let step: "nickname" | "photo" = "nickname";
     try {
-      await saveMyNickname(nickname);
+      if (changes.nickname !== undefined) {
+        const saved = await saveMyNickname(changes.nickname);
+        if (mounted.current) setProfile(current => current && { ...current, nickname: saved });
+      }
+      step = "photo";
+      if (changes.photo) await saveMyPhoto(changes.photo);
       if (mounted.current) router.replace(MY_PAGE);
     } catch (reason) {
       if (!mounted.current) return;
       if (reason instanceof ApiError && reason.status === 401) { refresh(); router.replace("/pivot/login"); return; }
+      if (step === "photo") { setPhotoMessage({ text: profilePhotoErrorText(reason) }); return; }
       // Someone took the name after the check, or the server's rule failed: the same red line as onboarding.
       setMessage(reason instanceof ApiError && reason.code === "NICKNAME_TAKEN" ? NICKNAME_TAKEN_MESSAGE
         : isBannedNicknameError(reason) ? NICKNAME_BANNED_MESSAGE
@@ -55,8 +67,8 @@ export function ProfileEditRoute() {
       if (mounted.current) setSaving(false);
     }
   }
-  if (active && profile) return <ProfileEditScreen profile={profile} onBack={() => slideBack(() => router.replace(MY_PAGE), myPageShown)} onNotifications={() => slideForward(() => router.push(INBOX), inboxShown)} onSave={(nickname) => void save(nickname)}
-    onType={() => setMessage("")} saving={saving} message={message} check={checkMyNickname} />;
+  if (active && profile) return <ProfileEditScreen profile={profile} onBack={() => slideBack(() => router.replace(MY_PAGE), myPageShown)} onNotifications={() => slideForward(() => router.push(INBOX), inboxShown)} onSave={(changes) => void save(changes)}
+    onType={() => setMessage("")} saving={saving} message={message} photoMessage={photoMessage} check={checkMyNickname} />;
   if (session.status === "loading" || (active && !failed)) return <PivotFrame decorated={false}>{null}</PivotFrame>;
   return <PivotFrame>
     <PivotBrand screen="consent" className={pivotStyles.consentBrand} />

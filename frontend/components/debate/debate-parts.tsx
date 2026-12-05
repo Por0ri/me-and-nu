@@ -8,13 +8,9 @@ import { refillIn } from "@/lib/debate/format";
 import { DEBATE_RULES as RULES } from "@/lib/debate/rules";
 import type { DebateStatus, DebateSummary, DebateWork, VoteTickets } from "@/lib/debate/types";
 import { ClockIcon, CloseIcon, InfoIcon } from "./debate-icons";
+import { ProfileFace } from "@/components/pivot/profile-face";
 import { SlideLink } from "@/components/pivot/slide-link";
 import styles from "./debate.module.css";
-
-/** 프로필 사진 기능이 생기기 전까지 얼굴 자리에 닉네임 첫 글자를 보여 준다 (2026-11-25 사용자 결정, 채팅 · 카드 공통). */
-export function nicknameInitial(nickname: string): string {
-  return Array.from(nickname.trim())[0] ?? "";
-}
 
 /** 칩 줄을 한 줄로 두고, 넘치는 부분은 줄을 옆으로 밀어서 본다 (2026-11-25 사용자 요청). 줄 요소에 그대로 펼쳐 붙인다.
  *  폰은 손가락으로 밀면 되고(브라우저 기본 스크롤), 컴퓨터는 마우스로 끌어서 민다. 끌어서 민 뒤에는 그 안의 버튼이나
@@ -69,12 +65,12 @@ export function WorkChips({ works }: { works: DebateWork[] }) {
 /** 카드에 보이는 닉네임 글자 수. 넘으면 앞 10자 뒤에 '…' (2026-11-25 디자인 요청) */
 const NICKNAME_SHOWN = 10;
 
-/** 카드의 작성자 줄: 얼굴(닉네임 첫 글자)과 닉네임. 화면 읽기 프로그램에는 닉네임 전체를 읽어 준다. */
-export function AuthorLine({ debate }: { debate: Pick<DebateSummary, "authorNickname"> }) {
+/** 카드의 작성자 줄: 얼굴(프로필 사진, 없으면 닉네임 첫 글자)과 닉네임. 화면 읽기 프로그램에는 닉네임 전체를 읽어 준다. */
+export function AuthorLine({ debate }: { debate: Pick<DebateSummary, "authorNickname" | "authorProfileImageUrl"> }) {
   const letters = Array.from(debate.authorNickname);
   const shown = letters.length > NICKNAME_SHOWN ? `${letters.slice(0, NICKNAME_SHOWN).join("")}…` : debate.authorNickname;
   return <span className={styles.author}>
-    <span className={styles.authorFace} aria-hidden="true">{nicknameInitial(debate.authorNickname)}</span>
+    <ProfileFace className={styles.authorFace} nickname={debate.authorNickname} photoUrl={debate.authorProfileImageUrl} />
     <b title={shown === debate.authorNickname ? undefined : debate.authorNickname}>
       <span className={styles.srOnly}>올린 사람 {debate.authorNickname}</span><span aria-hidden="true">{shown}</span>
     </b>

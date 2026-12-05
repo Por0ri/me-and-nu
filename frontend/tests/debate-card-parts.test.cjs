@@ -111,9 +111,23 @@ test('Work chips sit in one sideways-scrolling row even with long names, on card
   assert.ok(fs.readFileSync(path.join(__dirname, '..', 'components/pivot/onboarding-catalog-screens.tsx'), 'utf8').includes(cross), 'onboarding X');
 });
 
-test('Chat faces show the first letter of the nickname until profile photos exist', () => {
-  const { nicknameInitial } = tsxLoader(stubs)('components/debate/debate-parts.tsx');
+test('Chat faces show the first letter of the nickname when there is no profile photo', () => {
+  const { nicknameInitial } = tsxLoader(stubs)('lib/pivot/profile-photo.ts');
   assert.deepEqual(['넨연구가', '  Zed', '😀웃음', '알 수 없음', ''].map(nicknameInitial), ['넨', 'Z', '😀', '알', '']);
+});
+
+test('Cards show the author photo in the face when the server gives one (2026-12-05)', () => {
+  const { AuthorLine } = tsxLoader(stubs)('components/debate/debate-parts.tsx');
+  const html = renderToStaticMarkup(React.createElement(AuthorLine, { debate: {
+    authorNickname: '넨연구가', authorProfileImageUrl: '/api/v1/users/5/profile-image?v=0123456789abcdef',
+  } }));
+  assert.match(html, /<span class="authorFace" aria-hidden="true"><img class="photo" src="http:\/\/localhost:8000\/api\/v1\/users\/5\/profile-image\?v=0123456789abcdef" alt="" decoding="async"\/><\/span>/);
+  assert.match(html, /<span class="srOnly">올린 사람 넨연구가<\/span>/);
+  // 숨긴 회원 (서버가 null) 이나 다른 곳 주소는 첫 글자
+  for (const authorProfileImageUrl of [null, 'https://elsewhere.example/a.png']) {
+    const plain = renderToStaticMarkup(React.createElement(AuthorLine, { debate: { authorNickname: '알 수 없음', authorProfileImageUrl } }));
+    assert.match(plain, /<span class="authorFace" aria-hidden="true">알<\/span>/);
+  }
 });
 
 test('Card and room descriptions keep their line breaks but show at most 3 lines, then … (2026-11-25)', () => {

@@ -34,7 +34,7 @@ function loader(overrides = {}) {
 test('the screen shows the member, keeps 저장하기 off for an unchanged nickname and uses the onboarding box', () => {
   const { ProfileEditScreen } = loader()('components/pivot/profile-edit-screen.tsx');
   const html = renderToStaticMarkup(React.createElement(ProfileEditScreen, {
-    profile: { nickname: '미뉴', maskedEmail: 'minu***@gmail.com' }, onBack() {}, onSave() {},
+    profile: { nickname: '미뉴', maskedEmail: 'minu***@gmail.com', photoUrl: null }, onBack() {}, onSave() {},
   }));
   assert.match(html, /프로필에 표시되는 닉네임을 변경할 수 있어요/);
   assert.match(html, />미뉴<\/p><p class="email">minu\*\*\*@gmail\.com</);
@@ -43,7 +43,9 @@ test('the screen shows the member, keeps 저장하기 off for an unchanged nickn
   assert.match(html, /<h1 class="headerTitle" tabindex="-1">프로필 수정<\/h1>/);
   assert.doesNotMatch(html, /alt="me;nu"|Little discoveries/);
   assert.match(html, /<span class="avatar" aria-hidden="true">미<\/span>/);
-  assert.match(html, /<button type="button" class="photo"><span><img src="\/pivot\/my\/camera\.svg" alt="" width="16" height="16"\/>프로필 사진 변경<\/span><\/button>/);
+  // 2026-12-05 프로필 사진: the button opens the phone's photo picker (JPEG · PNG · WEBP; iPhones turn HEIC into JPEG).
+  assert.match(html, /<input type="file" accept="image\/jpeg,image\/png,image\/webp" hidden=""\/><button type="button" class="photo"><span><img src="\/pivot\/my\/camera\.svg" alt="" width="16" height="16"\/>프로필 사진 변경<\/span><\/button>/);
+  assert.doesNotMatch(html, /준비 중/);
   assert.match(html, /<input id="profile-nickname"[^>]*value="미뉴"/);
   assert.match(html, />2\/20</);
   assert.match(html, />2~20자<\/span>, <span>공백·특수문자 제외</);
@@ -72,7 +74,41 @@ test('the member check and save go to /users/me with the onboarding rule; the em
   assert.equal(await saveMyNickname('미뉴덕후'), '미뉴덕후');
   // Objects made inside the vm have another realm's prototype, so compare their contents.
   assert.equal(JSON.stringify(calls[1]), JSON.stringify(['PATCH /api/v1/users/me', { nickname: '미뉴덕후' }]));
-  assert.equal(JSON.stringify(await loadEditableProfile(signal)), JSON.stringify({ nickname: '미뉴', maskedEmail: '이메일 정보를 확인할 수 없어요' }));
+  assert.equal(JSON.stringify(await loadEditableProfile(signal)), JSON.stringify({ nickname: '미뉴', maskedEmail: '이메일 정보를 확인할 수 없어요', photoUrl: null }));
   api.getProfile = async () => ({ nickname: ' ', email: 'minu.kim@gmail.com' });
   await assert.rejects(loadEditableProfile(signal));
+});
+
+test('a saved photo fills the 80px circle, and having one does not turn 저장하기 on by itself (2026-12-05)', () => {
+  const { ProfileEditScreen } = loader()('components/pivot/profile-edit-screen.tsx');
+  const html = renderToStaticMarkup(React.createElement(ProfileEditScreen, {
+    profile: { nickname: '미뉴', maskedEmail: 'minu***@gmail.com', photoUrl: '/api/v1/users/23/profile-image?v=0123456789abcdef' },
+    onBack() {}, onSave() {},
+  }));
+  assert.match(html, /<span class="avatar" aria-hidden="true"><img class="photo" src="http:\/\/localhost:8000\/api\/v1\/users\/23\/profile-image\?v=0123456789abcdef" alt="" decoding="async"\/><\/span>/);
+  assert.match(html, /<button[^>]*disabled=""[^>]*>저장하기<\/button>/);
+  // While saving, the photo button waits too.
+  const saving = renderToStaticMarkup(React.createElement(ProfileEditScreen, {
+    profile: { nickname: '미뉴', maskedEmail: 'minu***@gmail.com', photoUrl: null }, onBack() {}, onSave() {}, saving: true,
+  }));
+  assert.match(saving, /<button type="button" class="photo" disabled="">/);
+  assert.match(saving, />저장하고 있어요…</);
+});
+
+test('the photo goes to PUT /users/me/profile-image as it is, and the saved profile keeps its photo address', async () => {
+  const sent = [];
+  const photoUrl = '/api/v1/users/23/profile-image?v=0123456789abcdef';
+  const api = {
+    async getProfile() { return { nickname: '미뉴', email: null, profileImageUrl: photoUrl }; },
+    async uploadProfileImage(photo) { sent.push(photo); return { nickname: '미뉴', profileImageUrl: photoUrl }; },
+  };
+  const load = loader({ '@/lib/api': api, './services': { requirePivotApi() {} } });
+  const { saveMyPhoto, loadEditableProfile } = load('lib/pivot/profile-edit.ts');
+  const photo = new Blob(['jpeg bytes'], { type: 'image/jpeg' });
+  assert.equal(await saveMyPhoto(photo), photoUrl);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0], photo);
+  assert.equal((await loadEditableProfile()).photoUrl, photoUrl);
+  api.getProfile = async () => ({ nickname: '미뉴', email: null, profileImageUrl: 42 });
+  assert.equal((await loadEditableProfile()).photoUrl, null);
 });
