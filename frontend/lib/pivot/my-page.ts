@@ -2,7 +2,8 @@ import type { NotificationSettingsSource } from "./notification-settings";
 import { RequestTimeoutError, withRequestDeadline } from "../request-deadline";
 
 // FE display model only. This is not an agreed server DTO or API contract.
-export type MyPageProfile = { origin: "demo" | "service"; nickname: string; maskedEmail: string };
+// photoUrl: 서버가 준 프로필 사진 주소 (2026-12-05). 없으면 얼굴 자리는 닉네임 첫 글자.
+export type MyPageProfile = { origin: "demo" | "service"; nickname: string; maskedEmail: string; photoUrl?: string | null };
 export type MyPageResult =
   | { status: "ready"; profile: MyPageProfile }
   | { status: "unconfigured"; message: string };

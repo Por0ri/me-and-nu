@@ -21,6 +21,9 @@
 .photo img { flex: none; display: block; max-width: none; }
 .photo:focus-visible { outline: none; }
 .photo:focus-visible > span { outline: 2px solid #7043b4; outline-offset: 2px; }
+/* 고른 사진을 읽거나 저장하는 동안 (2026-12-05 프로필 사진) */
+.photo:disabled { cursor: default; }
+.photo:disabled > span { opacity: 0.5; }
 /* Nickname box 279px wide (12px in from the row), 28px under the line. */
 .nickname { margin-top: 28px; padding-inline: 12px; }
 /* Mock box: 16/600/24 text 8px inside the line, the n/20 count 11/500/16 8px from the right. */

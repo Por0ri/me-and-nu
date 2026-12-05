@@ -410,6 +410,21 @@ test('Missing, null and malformed email retain the actual nickname with safe gui
   }
 });
 
+test('My Page shows the member photo only for our own photo address; otherwise the first letter stays (2026-12-05)', async () => {
+  const photo = '/api/v1/users/7/profile-image?v=0123456789abcdef';
+  const result = await serviceFixture(profileFixture({ profileImageUrl: photo })).source.load(options());
+  assert.equal(result.profile.photoUrl, photo);
+  assert.match(render(result, false), /<span class="avatar" aria-hidden="true"><img class="photo" src="http:\/\/localhost:8000\/api\/v1\/users\/7\/profile-image\?v=0123456789abcdef" alt="" decoding="async"\/><\/span>/);
+  for (const profileImageUrl of [null, undefined, 42, 'https://elsewhere.example/a.png', 'javascript:alert(1)',
+    '/api/v1/users/7/profile-image', '/api/v1/users/7/profile-image?v=0123456789ABCDEF']) {
+    const plain = await serviceFixture(profileFixture({ profileImageUrl })).source.load(options());
+    assert.equal(plain.profile.photoUrl, null, String(profileImageUrl));
+    assert.match(render(plain, false), /<span class="avatar" aria-hidden="true">연<\/span>/);
+  }
+  // 시연 화면은 가상 회원이라 사진이 없다.
+  assert.match(render(await mockMyPageSource.load(options())), /<span class="avatar" aria-hidden="true">미<\/span>/);
+});
+
 test('Invalid identities and profile payloads fail closed without leaking response data', async () => {
   for (const response of [null, [], 'payload', {}, profileFixture({ userId: 8 }), profileFixture({ userId: '7' }),
     profileFixture({ userId: 0 }), profileFixture({ accountType: 'admin' }), profileFixture({ accountType: null }),

@@ -8,6 +8,7 @@ import { MyPagePolicyDialog } from "./my-page-policy-dialog";
 import { MyNotificationSettings } from "./my-notification-settings";
 import { WithdrawalDialog } from "./withdrawal-dialog";
 import { HomeHeader, HomeNavigation } from "./home-screen";
+import { ProfileFace } from "./profile-face";
 import homeStyles from "./home.module.css";
 import styles from "./my-page.module.css";
 
@@ -143,8 +144,8 @@ export function PivotMyPageScreen({ state, demo, notificationScope, notification
     <div className={styles.content}>
       {profile ? <>
         <section className={`${styles.card} ${styles.profile}`} aria-label={demo ? "시연용 가상 프로필" : "프로필"}>
-          {/* No profile photo yet (the mock's photo editor comes later): the nickname's first letter fills the circle. */}
-          <span className={styles.avatar} aria-hidden="true">{Array.from(profile.nickname)[0] ?? ""}</span>
+          {/* 프로필 사진 (2026-12-05): 사진이 있으면 사진, 없으면 닉네임 첫 글자가 동그라미를 채운다. */}
+          <ProfileFace className={styles.avatar} nickname={profile.nickname} photoUrl={profile.photoUrl} />
           <div><p className={styles.nickname}>{profile.nickname}님</p><p className={styles.email}>{profile.maskedEmail}</p></div>
           <button type="button" className={styles.edit} onClick={() => !demo ? onNavigate("/pivot/profile") : pending("프로필 수정")}><span>프로필 수정<Chevron /></span></button>
         </section>

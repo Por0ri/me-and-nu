@@ -11,6 +11,10 @@ const loopback = url => ['localhost', '127.0.0.1'].includes(url.hostname) && url
 assert.ok(loopback(new URL(base)), 'Only local mock checks are allowed');
 const results = [];
 const email = ['profile.fixture', 'example.com'].join('@');
+// 2026-12-05 프로필 사진: the server always returns a square photo (a 1x1 PNG here); the chosen one is a 300x400 portrait
+// drawn in the page, because a portrait preview once grew out of the 80px grid circle.
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+const PHOTO = '/api/v1/users/7/profile-image?v=0123456789abcdef';
 const until = async predicate => {
   const deadline = Date.now() + 15000;
   while (!predicate()) {
@@ -24,7 +28,8 @@ async function verify(browser, viewport) {
   const page = await context.newPage(); page.setDefaultTimeout(15000);
   page.setDefaultNavigationTimeout(60000);
   let step = 'initial loading', userId = 7, mode = 'valid', hold = true, pending = [];
-  let logoutFails = false, logoutCalls = 0, tasteWrites = 0, pageErrors = 0, leakedConsole = false;
+  let logoutFails = false, logoutCalls = 0, tasteWrites = 0, pageErrors = 0, leakedConsole = false, photoUrl = null, photoWrites = 0;
+  let chosenPhoto = null;
   const checks = [], blocked = [], calls = [];
   const work = { entityId: 11, name: '검증 작품', aliases: [], imageUrl: null, releaseYear: 2024, mediaFormat: 'TV', selectable: true, unavailableReason: null };
   let taste = { topicId: 83, works: [work], preferenceTagIds: [101, 103], consumptionType: 'world', consumptionTypes: ['world'] };
@@ -42,7 +47,8 @@ async function verify(browser, viewport) {
         body: status === 204 ? undefined : JSON.stringify(body) });
       if (method === 'GET' && url.pathname === '/api/v1/auth/session') return reply(session());
       if (method === 'GET' && url.pathname === '/api/v1/users/me') {
-        let value = { userId, nickname: userId === 7 ? '연결 확인' : '새 사용자', accountType: 'user', email }, status = 200;
+        let value = { userId, nickname: userId === 7 ? '연결 확인' : '새 사용자', accountType: 'user', email,
+          profileImageUrl: userId === 7 ? photoUrl : null }, status = 200;
         if (mode === 'null-email') value.email = null;
         if (mode === 'invalid-email') value.email = 'invalid';
         if (mode === 'mismatch') value.userId = 999;
@@ -75,6 +81,14 @@ async function verify(browser, viewport) {
         assert.deepEqual(input, { topicId: 83, answers: { version: 2, favoriteEntityIds: [11], preferenceTagIds: [101, 103], consumptionTypes: ['news', 'world'], consumptionType: 'news' } });
         tasteWrites++; taste = { ...taste, consumptionType: input.answers.consumptionType, consumptionTypes: input.answers.consumptionTypes }; return reply(taste);
       }
+      if (method === 'PUT' && url.pathname === '/api/v1/users/me/profile-image') {
+        assert.equal(request.headers()['x-csrf-token'], 'mock-csrf');
+        assert.equal(request.headers()['content-type'], 'image/png');
+        assert.ok(chosenPhoto && request.postDataBuffer().equals(chosenPhoto)); // a small PNG goes as it is
+        photoWrites++; photoUrl = PHOTO;
+        return reply({ userId, nickname: '연결 확인', accountType: 'user', email, profileImageUrl: photoUrl });
+      }
+      if (method === 'GET' && url.pathname === '/api/v1/users/7/profile-image') return route.fulfill({ status: 200, contentType: 'image/png', body: PNG });
       if (method === 'POST' && url.pathname === '/api/v1/auth/logout') {
         logoutCalls++; assert.equal(request.headers()['x-csrf-token'], 'mock-csrf');
         if (logoutFails) return reply({ code: 'UNAVAILABLE' }, 503);
@@ -118,17 +132,50 @@ async function verify(browser, viewport) {
     await my.getByRole('button', { name: '프로필 수정', exact: true }).click(); await page.waitForURL('**/pivot/profile');
     await page.getByText('프로필에 표시되는 닉네임을 변경할 수 있어요').waitFor();
     assert.equal(await page.getByRole('button', { name: '저장하기', exact: true }).isDisabled(), true);
-    // 2026-12 '추가 수정사항' 3297:24123: the screen name replaces the logo, the 80px circle holds the first letter and
-    // the photo button only says it is coming (no upload API yet).
+    // 2026-12 '추가 수정사항' 3297:24123: the screen name replaces the logo and the 80px circle holds the first letter.
     const profileHeader = page.locator('[data-home-header]');
     assert.equal(await profileHeader.getByRole('heading', { level: 1, name: '프로필 수정', exact: true }).isVisible(), true);
     assert.equal(await profileHeader.locator('img[alt="me;nu"]').count(), 0);
     const avatar = await page.locator('[data-profile-edit] [class*="avatar"]').evaluate(el => [el.getBoundingClientRect().width, el.getBoundingClientRect().height, [...el.textContent].length]);
     assert.deepEqual(avatar, [80, 80, 1]);
-    await page.getByRole('button', { name: '프로필 사진 변경', exact: true }).click();
-    await page.getByText('프로필 사진 변경 기능은 준비 중이에요.', { exact: true }).waitFor();
+    // 2026-12-05 프로필 사진: the button opens the photo picker, the chosen photo fills the circle before saving,
+    // 저장하기 sends it as it is, and My Page and the profile page then show the saved photo.
+    const pick = async file => {
+      const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: '프로필 사진 변경', exact: true }).click()]);
+      assert.equal(chooser.isMultiple(), false);
+      await chooser.setFiles(file);
+    };
+    // A file the browser cannot read only shows a guide (it stays until the next choice), then a good photo clears it.
+    const unreadable = page.getByText('사진을 읽지 못했어요. JPG · PNG · WEBP 사진을 골라 주세요.', { exact: true });
+    await pick({ name: 'broken.png', mimeType: 'image/png', buffer: Buffer.from('not a photo') });
+    await unreadable.waitFor();
+    assert.equal(await page.getByRole('button', { name: '저장하기', exact: true }).isDisabled(), true);
+    chosenPhoto = Buffer.from((await page.evaluate(() => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 300; canvas.height = 400;
+      const context = canvas.getContext('2d');
+      context.fillStyle = '#c83232'; context.fillRect(0, 0, 300, 400);
+      return canvas.toDataURL('image/png');
+    })).split(',')[1], 'base64');
+    await pick({ name: 'face.png', mimeType: 'image/png', buffer: chosenPhoto });
+    await unreadable.waitFor({ state: 'detached' });
+    const preview = page.locator('[data-profile-edit] [class*="avatar"] img');
+    await preview.waitFor();
+    assert.match(await preview.getAttribute('src'), /^blob:/);
+    assert.deepEqual(await preview.evaluate(img => [img.getBoundingClientRect().width, img.getBoundingClientRect().height]), [80, 80]);
+    assert.equal(photoWrites, 0);
+    await page.getByRole('button', { name: '저장하기', exact: true }).click();
+    await page.waitForURL('**/pivot/home?view=my'); await ready();
+    assert.equal(photoWrites, 1);
+    const savedPhoto = my.locator('[class*="avatar"] img');
+    await savedPhoto.waitFor();
+    assert.ok((await savedPhoto.getAttribute('src')).endsWith(PHOTO));
+    await page.waitForFunction(img => img.complete && img.naturalWidth > 0, await savedPhoto.elementHandle());
+    await capture('service-profile-photo');
+    await my.getByRole('button', { name: '프로필 수정', exact: true }).click(); await page.waitForURL('**/pivot/profile');
+    assert.ok((await page.locator('[data-profile-edit] [class*="avatar"] img').getAttribute('src')).endsWith(PHOTO));
     await page.getByRole('button', { name: '뒤로가기', exact: true }).click(); await page.waitForURL('**/pivot/home?view=my'); await ready();
-    checks.push('loading, nickname, masked email, layout, pending controls, profile edit and back');
+    checks.push('loading, nickname, masked email, layout, pending controls, profile edit, photo upload and back');
     step = 'email validation and retry';
     for (const variant of ['null-email', 'invalid-email']) {
       mode = variant; await visit(); await ready();

@@ -1,5 +1,6 @@
 import { getProfile, type Session } from "@/lib/api";
 import { maskProfileEmail, type MyPageDataSource } from "./my-page";
+import { profilePhotoSrc } from "./profile-photo";
 import { isActiveSession, requirePivotApi } from "./services";
 import { createServiceNotificationSettingsSource } from "./notification-settings-service";
 
@@ -34,9 +35,10 @@ export function createServiceMyPageSource(
         || /[\u0000-\u001f\u007f]/.test(profile.nickname)) {
         throw new Error("Invalid profile response");
       }
-      // Keep the raw response/email out of React state, storage and diagnostics.
+      // Keep the raw response/email out of React state, storage and diagnostics. The photo keeps only our own path.
       return { status: "ready", profile: {
         origin: "service", nickname: profile.nickname.trim(), maskedEmail: maskProfileEmail(profile.email),
+        photoUrl: profilePhotoSrc(profile.profileImageUrl) ? profile.profileImageUrl as string : null,
       } };
     },
   };
