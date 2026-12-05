@@ -102,6 +102,36 @@ class CandidateAssessmentReuseTests(unittest.IsolatedAsyncioTestCase):
         ))
         self.assertTrue(await self.search.run_once())
 
+    async def test_mal_cast_passes_the_source_language_to_generation_after_a_short_quote(self):
+        from ani_rag.content import web_claims_for_generation
+
+        self.url = "https://myanimelist.net/anime/40748/Jujutsu_Kaisen/characters"
+        self.hit = WebCandidateHit("Jujutsu Kaisen (TV 2020) - Characters & Staff - MyAnimeList.net", self.url)
+        self.adapter.search_web.return_value = (self.hit,)
+        self.assess.work_catalog.resolve.return_value = SimpleNamespace(status=WorkLinkStatus.MATCHED, menu_work_ids=(3,))
+        pair = "Uchida, Yuuma as Fushiguro, Megumi"
+        self.body = "\n".join(("# **Jujutsu Kaisen**", "## Characters & Voice Actors",
+                              "| [**Fushiguro, Megumi**](/character/1/Megumi_Fushiguro) |",
+                              "| [Uchida, Yuuma](/people/1/Yuuma_Uchida)<br>Japanese |"))
+        chunk = self.assess.retriever.retrieve.return_value.chunks[0]
+        chunk.title = "Jujutsu Kaisen (TV) - Anime News Network"
+        chunk.text = "Yūma Uchida\nas\nMegumi Fushiguro"
+        claim = {"claim": pair, "evidence_refs": ["R1"], "status": "supported", "role": "standalone_core"}
+        self.verifier.generate_json.return_value = {"claims": [claim, {**claim, "claim": "English voice actor: " + pair}]}
+        await enqueue_web_discovery(self.store, WebDiscoveryRequest(
+            query="Jujutsu Kaisen characters", menu_work_id=3, content_type=RagContentType.PEOPLE,
+        ))
+        self.assertTrue(await self.search.run_once())
+        self.assertTrue(await self.assess.run_once())
+        queued = await self.store.claim(QueueName.GENERATION, now=self.now)
+        self.assertIsNotNone(queued)
+        source = queued.payload["web_candidate"]
+        claims = web_claims_for_generation(source, {"chunk": "C1"})
+        self.assertEqual(len(claims), 1)
+        self.assertEqual(claims[0]["claim"], "Japanese voice actor: " + pair)
+        self.assertIn(claims[0]["claim"], source["original_text"])
+        self.assertEqual(claims[0]["people_credit"], {"name": "Uchida, Yuuma", "relation": "Japanese voice actor"})
+
     async def test_same_inputs_only_run_verifier_once_even_after_page_refresh(self):
         await self.search_once()
         self.assertTrue(await self.assess.run_once())
@@ -121,6 +151,54 @@ class CandidateAssessmentReuseTests(unittest.IsolatedAsyncioTestCase):
         ).fetchall()
         self.assertTrue(outcomes[0][0].startswith("candidate_insufficient_rag_supported_claims"))
         self.assertEqual(outcomes[1][0], "candidate_assessment_unchanged")
+
+    async def test_provider_failure_spends_one_retry_but_its_cache_backoff_spends_none(self):
+        self.adapter.read_web_candidate.side_effect = RuntimeError("HTTP 503")
+        await self.search_once()
+        with self.connection:
+            self.connection.execute("UPDATE rag_queue_job SET max_retries=1 WHERE handler_kind='web_candidate_assessment'")
+        job_id, = self.connection.execute("SELECT job_id FROM rag_queue_job WHERE handler_kind='web_candidate_assessment'").fetchone()
+        self.assertTrue(await self.assess.run_once())
+        first = await self.store.get(job_id)
+        self.assertEqual((first.status, first.retry_count), (QueueStatus.RETRY_WAIT, 1))
+        self.assertTrue(await self.assess.run_once())
+        wait = await self.store.get(job_id)
+        self.assertEqual((wait.status, wait.retry_count, wait.last_error),
+                         (QueueStatus.RETRY_WAIT, 1, "candidate_page_cache_backoff"))
+        self.assertGreater(wait.updated_at, self.now)
+        self.assertFalse(await self.assess.run_once())
+        self.adapter.read_web_candidate.assert_awaited_once()
+        self.now = wait.updated_at
+        self.assertTrue(await self.assess.run_once())
+        last = await self.store.get(job_id)
+        self.assertEqual((last.status, last.retry_count), (QueueStatus.FAILED, 1))
+        self.assertEqual(self.adapter.read_web_candidate.await_count, 2)
+        self.verifier.generate_json.assert_not_awaited()
+
+    async def test_active_reader_lease_preserves_even_zero_retry_budget(self):
+        from ani_rag.web_discovery import _candidate_page_to_cache
+
+        await self.search_once()
+        with self.connection:
+            self.connection.execute("UPDATE rag_queue_job SET max_retries=0 WHERE handler_kind='web_candidate_assessment'")
+        job_id, = self.connection.execute("SELECT job_id FROM rag_queue_job WHERE handler_kind='web_candidate_assessment'").fetchone()
+        owner = await self.store.claim_web_candidate_page(self.url, now=self.now, lease_seconds=30)
+        self.assertEqual(owner["status"], "acquired")
+        self.assertTrue(await self.assess.run_once())
+        wait = await self.store.get(job_id)
+        self.assertEqual((wait.status, wait.retry_count, wait.last_error),
+                         (QueueStatus.RETRY_WAIT, 0, "candidate_page_read_in_progress"))
+        self.assertEqual(wait.updated_at, self.now + timedelta(seconds=30))
+        self.assertFalse(await self.assess.run_once())
+        await self.store.complete_web_candidate_page(
+            owner["claim_id"], source_url=self.url, final_url=self.url,
+            page=_candidate_page_to_cache(self.read_page(self.hit)), fetched_at=self.now,
+        )
+        self.now = wait.updated_at
+        self.assertTrue(await self.assess.run_once())
+        self.assertEqual((await self.store.get(job_id)).retry_count, 0)
+        self.adapter.read_web_candidate.assert_not_awaited()
+        self.verifier.generate_json.assert_awaited_once()
 
     async def test_changed_evidence_reuses_cached_page_and_changed_page_rechecks_evidence(self):
         await self.search_once()
@@ -447,6 +525,59 @@ class CandidateAssessmentReuseTests(unittest.IsolatedAsyncioTestCase):
                 ])
                 self.assertEqual(article["corroborating_chunk_ids"], ["chunk"])
 
+    async def test_credited_translation_binds_only_the_named_turn_through_generation(self):
+        from ani_rag.content import web_claims_for_generation
+        from ani_rag.retrieval import RetrievedEvidence
+        from ani_rag.source_evidence import attach_web_quotes
+
+        self.url = "https://blog.sakugabooru.com/2018/01/13/violet-evergarden-director-interview/"
+        self.hit = WebCandidateHit("Violet Evergarden Interview - Director Taichi Ishidate, Issue 2 - Sakuga Blog", self.url)
+        self.adapter.search_web.return_value = (self.hit,)
+        answer = "I studied the gestures to animate the scene."
+        later = "I recorded a voice for the other scene."
+        self.body = ("This is the translation of an interview with its director Taichi Ishidate, originally published in Issue 2.\n\n"
+                     "_Translated by [Guest](https://example.org/byline), originally published in [Issue 2](https://example.org/book)._\n\n"
+                     f"* * *\n\n**─ What did you study, director Ishidate?**\n\n{answer}\n\n"
+                     f"**─ How about the other scene?**\n\n{later}")
+        ref = self.assess.retriever.retrieve.return_value.chunks[0]
+        ref.title, ref.text = "Violet Evergarden", "Director\n:\nTaichi Ishidate\nMusic\n:\nAnother Person"
+        self.verifier.generate_json.return_value = {"claims": [
+            {"claim": answer, "speaker": "Taichi Ishidate", "status": "insufficient", "evidence_refs": ["R1"]},
+        ]}
+        await self.search_once()
+        await self.assess.run_once()
+        self.assertIsNone(await self.store.claim(QueueName.GENERATION, now=self.now))
+        candidate = self.verifier.generate_json.await_args.kwargs["user_payload"]["candidate"]
+        hint = candidate["named_answer_hint"]
+        self.assertFalse(candidate["firsthand_interview_publisher"])
+        self.assertEqual(hint["printed_answer"], answer)
+
+        self.reference_version = "updated evidence"
+        self.verifier.generate_json.return_value = {"claims": [
+            {"claim": line, "speaker": "Taichi Ishidate", "status": "attributed_quote", "interview_answer": None,
+             "attribution_excerpt": hint["attribution_excerpt"], "evidence_refs": ["R1"]} for line in (answer, later)
+        ]}
+        await self.search_once()
+        await self.assess.run_once()
+        job = await self.store.claim(QueueName.GENERATION, now=self.now)
+        self.assertIsNotNone(job)
+        source = job.payload["web_candidate"]
+        quotes = [row for row in source["verified_claims"] if row.get("kind") == "attributed_quote"]
+        self.assertEqual([q["claim"] for q in quotes], [answer])
+        self.assertEqual(quotes[0]["translation_credit"]["original_publication"], "Issue 2")
+        empty = RetrievedEvidence("test", (), (), "director", RagContentType.PEOPLE, (7,), (), self.now)
+        restored = attach_web_quotes(empty, source)
+        self.assertEqual(restored.chunks[0].text, answer)
+        self.assertEqual(self.body[restored.chunks[0].start_offset:restored.chunks[0].end_offset], answer)
+        [draft_quote] = web_claims_for_generation(source, {restored.chunks[0].chunk_id: "C1"})
+        self.assertEqual(draft_quote["translation_credit"], hint["translation_credit"])
+        forged = {**quotes[0], "translation_credit": {**hint["translation_credit"], "translator": "Another Person"}}
+        with self.assertRaisesRegex(ValueError, "Translation credit"):
+            attach_web_quotes(empty, {**source, "verified_claims": [forged]})
+        missing_credit = {key: value for key, value in quotes[0].items() if key != "translation_credit"}
+        with self.assertRaisesRegex(ValueError, "Interview attribution"):
+            attach_web_quotes(empty, {**source, "verified_claims": [missing_credit]})
+
     async def test_background_details_cannot_replace_the_topic_or_cancel_a_contradiction(self):
         passages = ("The film has a director.", "The film has a writer.", "The film has a cast.")
         self.body = " ".join(passages)
@@ -696,6 +827,20 @@ class CandidateAssessmentReuseTests(unittest.IsolatedAsyncioTestCase):
         url = "https://www.imdb.com/title/tt2560140/episodes/"
         self.assertEqual(_reference_version("evidence", {"candidate": {"url": url}}), previous)
 
+    def test_only_affected_formats_refresh_for_narrated_quotes_and_theme_tables(self):
+        def version(lane, url):
+            return _reference_version("refs", {"content_type": lane, "candidate": {"url": url}})
+
+        interview = "https://www.animenewsnetwork.com/interview/2026-07-24/staff/.238640"
+        self.assertIn(":narrative-quote-v1", version("people", interview))
+        self.assertNotIn(":narrative-quote-v1", version("character", interview))
+        self.assertNotIn(":narrative-quote-v1", version("people", "https://example.org/cast"))
+        wiki = "https://en.wikipedia.org/wiki/List_of_Bleach_soundtracks"
+        for url in (wiki, "https://bleach.fandom.com/wiki/Music"):
+            self.assertIn(":wiki-theme-table-v1", version("music", url))
+            self.assertNotIn(":wiki-theme-table-v1", version("guide", url))
+        self.assertNotIn(":wiki-theme-table-v1", version("music", "https://example.org/wiki/Music"))
+
     def test_only_fandom_music_and_episode_guides_refresh_their_cached_evaluation(self):
         ordinary = _reference_version("refs", {})
         def version(content_type, url, title):
@@ -709,6 +854,21 @@ class CandidateAssessmentReuseTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(version("character", song, "Seishun Satsubatsuron"), ordinary)
         self.assertEqual(version("music", "https://example.org/wiki/song", "song"), ordinary)
         self.assertEqual(version("guide", guide, "암살교실 성우 소개"), ordinary)
+
+    def test_recheck_subject_only_on_the_affected_wiki_indexes(self):
+        from urllib.parse import quote
+
+        for kind, url, refresh in (
+            ("character", "https://overlordmaruyama.fandom.com/wiki/Characters", True),
+            ("music", "https://86-eighty-six.fandom.com/wiki/Original_Soundtrack", True),
+            ("guide", "https://namu.wiki/w/" + quote("신의 탑/애니메이션/에피소드 가이드"), True),
+            ("character", "https://overlordmaruyama.fandom.com/wiki/Monsters", False),
+            ("guide", "https://namu.wiki/w/" + quote("신의 탑/등장인물"), False),
+            ("character", "https://example.org/wiki/Characters", False),
+        ):
+            with self.subTest(url=url):
+                version = _reference_version("refs", {"content_type": kind, "candidate": {"url": url}})
+                self.assertEqual(":wiki-index-subject-v1" in version, refresh)
 
     async def test_missing_episode_evidence_waits_for_new_reference_before_reusing_cached_page(self):
         await self.search_once()

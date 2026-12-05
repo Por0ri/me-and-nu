@@ -108,6 +108,37 @@ class CompositeCoverStorageTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             await self.drafts.revision_copy("before", (2,))
 
+    async def test_legacy_web_revision_uses_recorded_subject_for_copy_and_cover(self):
+        url = "https://example.org/interview"
+        source = {"url": url, "title": "Director on Title 1", "original_text": "Interview text",
+                  "fetched_at": self.now.isoformat()}
+        await self.save("old", "a", web_source=source)
+        with self.conn:
+            self.conn.execute(
+                """UPDATE rag_content_draft SET menu_work_ids_json='[1,2]',status='revision_requested',
+                   ai_judgment_basis_json=json_object('web_discovery_candidate',json_object('url',?))
+                   WHERE draft_id='old'""", (url,),
+            )
+        self.assertEqual((await self.drafts.revision_copy("old", (1,)))["title"], "old")
+        for wrong_scope in ((2,), (1, 2)):
+            with self.assertRaises(ValueError):
+                await self.drafts.revision_copy("old", wrong_scope)
+        mixed_reference = replace(self.retrieval.documents[0], menu_work_ids=(1, 2))
+        other_img = replace((await self.images.get_many(("a",)))["a"], asset_id="other", menu_work_ids=(2,),
+                            source_url="https://example.org/image/other", source_native_id="other")
+        await self.images.register_asset(other_img)
+        pool = {img.asset_id: img for img in await self.images.candidates_for(
+            (mixed_reference,), revision_of="old", menu_work_ids=(1,),
+        )}
+        self.assertNotIn("other", pool)
+        self.assertFalse(pool["a"].used_as_cover_before)
+        await self.save("corrected", "a", web_source=source, revision_of="old")
+        # A queue's subset alone does not prove a historical work link.
+        with self.conn:
+            self.conn.execute("UPDATE rag_content_source SET is_primary=0 WHERE draft_id='old'")
+        with self.assertRaises(ValueError):
+            await self.drafts.revision_copy("old", (1,))
+
     async def test_interview_claim_keeps_exact_source_and_speaker_through_review(self):
         title, url = "Meet the director", "https://example.org/interview"
         quote = "We rewrote the ending together."

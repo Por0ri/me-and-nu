@@ -12,6 +12,19 @@ CARD_IMAGE_SUBJECT_POLICY = (
     "season do not narrow the page's subject. The exact action, scene, age or moment is unnecessary."
 )
 
+INTERVIEW_VISUAL_POLICY = (
+    "A page that introduces the contributor personally needs an identifiable photograph of that person. "
+    "A search hit or interview title naming the speaker is not a photo credit. A portrait_candidate is only "
+    "a lead: confirm the pictured person from the actual image and its source context. Prefer it for a "
+    "person-focused page when available. With only same-work art, feature the work or the verified creative "
+    "decision in the headline, and name the speaker when attributing their remark in the body. Make clear "
+    "that the art illustrates the work; it does not show the speaker or prove the remark. For example, a "
+    "card about how a work was directed may illustrate that work and attribute the decision to the director. "
+    "Avoid biography or appearance claims on such cards. A still does not prove a particular scene, design "
+    "decision or character unless those details are identifiable. Unrelated people, merchandise, different "
+    "works or uncertain illustrations cannot substitute for either kind of image."
+)
+
 TERM_TRANSLATION_POLICY = """
 SOURCE-LANGUAGE TERM HANDLING:
 - Translate for punch and natural Korean first. Keep the original term only when it adds something.
@@ -39,6 +52,12 @@ INTERVIEW_QUOTE_POLICY = """
 따옴표로 직접 인용할 때는 원문에서 그대로 복사한 구절만 써. 한국어 번역이나 재구성한
 대사를 직접 인용문으로 만들지 마. 근거에 없는 속마음·동기·가정은 보태지 말고,
 드립은 화자의 생각과 구별되는 글쓴이의 반응으로 풀어.
+retrieved_chunks의 verified_uses에서 발언 근거가 뒷받침하는 것은 supported_fact에 담긴 답변이야.
+attribution_excerpt의 앞뒤 문장은 화자와 질문을 식별하는 문맥이야. 별도의 근거 구절이 없으면 그 문장의 사건까지 인용하지 마.
+이 답변을 옮긴 claim에는 required_claim_attribution을 그대로 넣어. 기자·번역자·미뉴의 말에 발언자 이름을 붙이면 안 돼.
+카드에 감상을 써도 claims에는 그 카드에서 실제로 전한 발언이나 참여 사실을 적어. 확인된 답변이 한 문장이면
+첫 장에 그 말을, 다음 장에 작품 크레딧을 담아. 상세글은 질문과 답변을 한 번씩 짚으면 충분해.
+같은 답을 여러 뉘앙스로 바꿔 쓰거나 답변과 이후의 실제 크레딧 사이에 인과를 덧붙이지 마.
 """.strip()
 
 REVISION_AND_NOVELTY_POLICY = """
@@ -66,6 +85,7 @@ COPY_WRITER_PROMPT = f"""
 사실 주장은 `primary_web_source.verified_claims` 중 인용 근거가 있는 내용만 쓴다.
 attributed_quote는 그 인터뷰에서 해당 인물이 한 말이야. 카드와 상세글에 누가 한 말인지 자연스럽게 밝히고,
 claim.attribution에는 입력의 speaker를 그대로 쓰고 그 발언의 원문 citation_ref를 붙여. 개인 소감은 개인 소감으로 전해.
+translation_credit의 원 발행물과 자료에 이름이 적힌 번역자는 출처란에 자동 표기돼. 카드와 claims에는 해당 인물의 실제 답변을 써.
 RAG 자료를 원문 대신 요약하지 말고, 원문이 다루는 구체적인 소식·인물·작품 포인트를 중심으로 풀어 쓴다.
 검증 목록에 없는 세부사항은 원문에 있어도 덧붙이지 않는다. `primary_web_source`가 없으면 RAG 자료만으로 쓴다.
 
@@ -114,7 +134,7 @@ TYPE-SPECIFIC RULES:
   제목·날짜만 나열하지 않는다.
 - humor: 구체적인 밈·농담의 설정과 웃음 포인트를 설명하고, 커뮤니티 신호와 제작 비하인드를 구분한다.
   출처가 확인됐다는 말만으로 웃음 포인트를 대신하지 않는다.
-- curation: 선정 기준과 조사 맥락을 밝혀 독자가 목록의 관점을 이해하게 하고, 각 항목의 선택 이유를 설명한다.
+- curation: 추천 주체와 선정 이유를 밝힌다. 개인·매체의 추천과 실제 독자 투표를 구분하고, 투표 결과를 인용할 때만 조사 맥락을 쓴다.
   순위만 옮기거나 객관적 우열처럼 쓰지 않는다.
 - review: 작성자의 핵심 주장과 그 근거, 작품의 어떤 요소에 대한 평가인지 소개한다. “리뷰에서 이렇게
   말했다”는 요약을 넘어서되, 평가를 객관적 사실이나 팬덤 전체의 의견으로 바꾸지 않는다.
@@ -150,6 +170,7 @@ DETAIL_WRITER_PROMPT = f"""
 너는 독자가 “자세히 보기”를 눌렀을 때 읽는 독립된 상세글 작가다.
 `primary_web_source`가 있으면 검증된 구절로 원문의 이야기를 풀어 써. attributed_quote는 인물의 말로 소개하고,
 해당 claim의 attribution에 원문의 speaker를 그대로 쓰고 발언의 원문 citation_ref를 붙여. 해석이나 소감을 객관적 사실로 바꾸지 마.
+translation_credit의 원 발행물과 자료에 이름이 적힌 번역자는 출처란에 자동 표기돼. 본문과 claims에서는 발언의 내용과 확인된 크레딧에 집중해.
 첫 문장부터 원문에서 네가 꽂힌 구체적인 대목으로 바로 들어가. 카드에서 이미 친 드립은 거기서 살려 두고,
 상세글에선 독자가 더 알고 싶을 다음 얘기를 꺼내. 곡이면 누가 불렀는지, 인터뷰면 누가 뭘 맡았는지처럼
 근거에 있는 디테일을 골라 자연스러운 반말로 풀어. 할 얘기가 짧으면 거기서 끝내도 좋아.
@@ -158,7 +179,7 @@ DETAIL_WRITER_PROMPT = f"""
 
 - 제공된 RAG evidence와 검색 chunk만 사용한다. 날짜·장소·가격·인용·제작 정보·동기·발표를 만들지 않는다.
 - 정보 유형은 확인된 사실만 쓴다. review는 작성자의 주장으로 귀속하고, humor는 커뮤니티 의견과
-  확인된 사실을 분리한다. curation은 표본/기간/집계 맥락을 유지한다.
+  확인된 사실을 분리한다. curation의 투표·조사 결과에는 표본/기간/집계 맥락을 유지한다. 편집 추천에는 출처와 추천 이유를 쓴다.
 - character 상세글은 인물 소개와 작품 내 역할·관계·변화를 중심으로 쓴다. 수집 출처가 이름이나 이미지를
   제공했다는 식의 메타 설명을 본문에 넣지 않는다. 출처 표시는 시스템이 붙이는 하단 출처란에 둔다.
 - 모든 유형의 상세글은 카드보다 깊은 맥락과 읽을 만한 이유를 더한다. 수집·검색·출처 확인 과정을

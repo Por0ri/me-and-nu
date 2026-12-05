@@ -33,11 +33,13 @@ from ani_rag.content import (
     web_claims_for_generation,
 )
 from ani_rag.models import EvidenceDocument, RagContentType
+from ani_rag.interview_images import interview_image_role, interview_image_speaker
+from ani_rag.image_quality import image_resolution_tier
 from ani_rag.people_subject import credit_roles, credit_span, people_subjects, supported_credit
 from ani_rag.cover_design import COVER_TYPES, plan_cover, select_cast_detail
 from ani_rag.profiles import get_content_profile
 from ani_rag.agents.content_generation.prompts import (
-    CARD_IMAGE_SUBJECT_POLICY, COPY_WRITER_PROMPT, DETAIL_WRITER_PROMPT, INTERVIEW_QUOTE_POLICY,
+    CARD_IMAGE_SUBJECT_POLICY, COPY_WRITER_PROMPT, DETAIL_WRITER_PROMPT, INTERVIEW_QUOTE_POLICY, INTERVIEW_VISUAL_POLICY,
 )
 from ani_rag.agents.content_generation.layout_director import direct_card_layouts
 from ani_rag.agents.reviewer.prompts import REVIEWER_PROMPT
@@ -287,7 +289,9 @@ def _exact_character_asset_for_claims(
     labels = {" ".join(sorted(_name_terms(asset.alt_text or ""))) for asset in matches}
     if len(labels) != 1:
         return None
-    return min(matches, key=lambda asset: (asset.recent_use_count, asset.last_used_at or "", asset.asset_id))
+    return min(matches, key=lambda asset: (
+        image_resolution_tier(asset.width, asset.height), asset.recent_use_count, asset.last_used_at or "", asset.asset_id,
+    ))
 
 
 def _string_tuple(value: object, field_name: str) -> tuple[str, ...]:
@@ -357,6 +361,8 @@ class EvidenceBoundGenerationService(GenerationService):
     ) -> ContentDraft:
         if not retrieval.documents or not retrieval.chunks:
             raise ValueError("Cannot generate without retrieved evidence documents and chunks")
+        if primary_web_source is not None and not retrieval.menu_work_ids:
+            raise ValueError("A web candidate needs a confirmed work before generation")
         max_cards = min(MAX_CARDS, distinct_image_count(image_candidates))
         if max_cards < MIN_CARDS:
             raise ValueError(f"Cannot generate a carousel without at least {MIN_CARDS} distinct matched source images")
@@ -371,6 +377,9 @@ class EvidenceBoundGenerationService(GenerationService):
         citation_ref_by_chunk = {chunk_id: ref for ref, (_evidence_id, chunk_id) in citation_refs.items()}
         lane_policy = get_content_profile(retrieval.content_type)
         source_context: dict[str, object] | None = None
+        interview_speaker = ""
+        citation_uses: dict[str, list[dict[str, object]]] = {}
+        translation_credits: set[str] = set()
         if primary_web_source is not None:
             source_context = {
                 key: primary_web_source[key]
@@ -384,15 +393,33 @@ class EvidenceBoundGenerationService(GenerationService):
             if not web_claims_can_generate(verified, retrieval.content_type, source=primary_web_source):
                 raise ValueError("The web article has insufficient currently cited material for its main story")
             source_context["verified_claims"] = verified
+            if any(item.get("kind") == "attributed_quote" for item in verified):
+                for item in verified:
+                    use = {"kind": item.get("kind"), "supported_fact": item["claim"]}
+                    if item.get("kind") == "attributed_quote":
+                        use["required_claim_attribution"] = item.get("speaker")
+                        credit = item.get("translation_credit")
+                        if isinstance(credit, Mapping) and credit.get("original_publication"):
+                            publication = str(credit["original_publication"])
+                            if credit.get("translator"):
+                                publication += f" · 번역 {credit['translator']}"
+                            translation_credits.add(publication)
+                    elif item.get("people_credit"):
+                        use["people_credit"] = item["people_credit"]
+                    for ref in item["evidence_refs"]:
+                        citation_uses.setdefault(ref, []).append(use)
             if any(item.get("interview_answer") for item in verified):
                 source_context["interview_copy_rule"] = (
                     "Tell the reader a verified participant's own answer in the cards and the detail article. "
-                    "Keep the interview_answer speaker, subject and detail together: who picked which character "
-                    "and why, or which specific decision the interviewee described and what they did. "
+                    "Keep the interview_answer speaker, subject and detail together. Explain a reason only if "
+                    "the verified answer gives one. A short reply can stand on its own. "
                     "Use credits to introduce the speaker. Distinguish a journalist's reported answer from "
                     "a direct quote. Other participants' reasons belong only to them."
                 )
             if retrieval.content_type is RagContentType.PEOPLE:
+                interview_speaker = interview_image_speaker(source_context)
+                if interview_speaker:
+                    source_context["interview_visual_policy"] = INTERVIEW_VISUAL_POLICY
                 source_context["people_subjects"] = people_subjects(verified)
                 source_context["people_copy_rule"] = (
                     "Center the copy on a named real contributor and their verified contribution, role, "
@@ -447,11 +474,14 @@ class EvidenceBoundGenerationService(GenerationService):
                 "citation_ref": f"C{index}",
                 "text": chunk.text, "locator": chunk.locator,
                 "source_url": chunk.source_url, "language": chunk.language,
+                **({"verified_uses": citation_uses[f"C{index}"]} if f"C{index}" in citation_uses else {}),
             } for index, chunk in enumerate(retrieval.chunks, start=1)],
             "image_candidates": [{
                 "asset_id": item.asset_id, "source_id": item.source_id,
                 "source_native_id": item.source_native_id,
                 "image_role": item.image_role, "alt_text": item.alt_text,
+                **({"interview_image_use": interview_image_role(item, interview_speaker, retrieval.menu_work_ids)}
+                   if interview_speaker else {}),
                 "width": item.width, "height": item.height,
                 "source_url": item.source_url, "work_link_status": item.work_link_status,
                 "menu_work_ids": list(item.menu_work_ids), "rights_basis": item.rights_basis,
@@ -538,6 +568,9 @@ class EvidenceBoundGenerationService(GenerationService):
                 image_id = _required_text(card.get("image_asset_id"), "image_asset_id")
                 if image_id not in image_by_id:
                     raise ValueError("Generation selected an image asset not provided by the image repository")
+                if (interview_speaker
+                        and interview_image_role(image_by_id[image_id], interview_speaker, retrieval.menu_work_ids) == "unrelated"):
+                    raise ValueError("The selected interview illustration is not linked to the subject's work")
                 if (index == 0 and image_by_id[image_id].used_as_cover_before
                         and COVER_TYPES.get(str(value.get("cover_mode"))) != retrieval.content_type):
                     raise ValueError("The cover image was already used as another content's cover")
@@ -602,7 +635,7 @@ class EvidenceBoundGenerationService(GenerationService):
             if proposed_image_id not in image_by_id:
                 raise ValueError("Generation selected an image asset not provided by the image repository")
             selected = None
-            if not planned_cover:
+            if not planned_cover and not interview_speaker:
                 selected = _exact_character_asset_for_claims(
                     card_claims, documents=document_by_id, image_candidates=image_candidates,
                     used_assets=used_images, reserved_asset_ids=set(proposed_ids[index:]), for_cover=index == 1,
@@ -629,7 +662,10 @@ class EvidenceBoundGenerationService(GenerationService):
                 used_images.update(source_keys)
             cards.append(card)
         cards[0] = plan_cover(cards, cover_mode, retrieval, image_by_id, source_context)
-        cards = list(await direct_card_layouts(self.model, cards, image_by_id))
+        interview_layout = {"interview_speaker": interview_speaker, "work_ids": retrieval.menu_work_ids} if interview_speaker else {}
+        cards = list(await direct_card_layouts(
+            self.model, cards, image_by_id, **interview_layout,
+        ))
         detail_result = await self.model.generate_json(
             system_prompt=DETAIL_WRITER_PROMPT,
             user_payload={
@@ -682,6 +718,8 @@ class EvidenceBoundGenerationService(GenerationService):
         ]
         if source_context is not None:
             source_title = str(source_context.get("title") or "\uc6d0\ubb38 \uae00").strip()
+            if translation_credits:
+                source_title += " (" + " / ".join(sorted(translation_credits)) + ")"
             source_url = str(source_context.get("url") or "").strip()
             source_host = str(source_context.get("host") or "\uc6d0\ubb38 \ucd9c\ucc98").strip()
             if source_url:
@@ -695,8 +733,12 @@ class EvidenceBoundGenerationService(GenerationService):
         keywords = generated.get("keywords")
         if not isinstance(keywords, list) or any(not isinstance(item, str) or not item.strip() for item in keywords):
             raise ValueError("Generation keywords must be a string array")
-        work_ids = tuple(sorted({work_id for evidence_id in attached_evidence
-                                 for work_id in document_by_id[evidence_id].menu_work_ids}))
+        cited_work_ids = {work_id for evidence_id in attached_evidence
+                          for work_id in document_by_id[evidence_id].menu_work_ids}
+        # Shared references can also index other works. Only the requested subjects belong to this draft.
+        work_ids = tuple(dict.fromkeys(retrieval.menu_work_ids)) or tuple(sorted(cited_work_ids))
+        if not cited_work_ids.issuperset(work_ids):
+            raise ValueError("Cited evidence does not cover every requested work")
         return ContentDraft(
             draft_id=f"draft_{uuid.uuid4().hex}", content_type=retrieval.content_type,
             title=_reader_copy(generated.get("title"), "title", opening=True), cards=tuple(cards),
@@ -871,6 +913,55 @@ def _resolve_people_focus_choice(focus: object, sources: dict, readers: dict) ->
     return {**focus, **sources[source_ref], **readers[reader_ref]}
 
 
+def _reselect_interview_credit(
+    focus: object, answer: Mapping, excerpts: list, basis: object, sources: dict, readers: dict,
+) -> dict | None:
+    """Recover literal credit spans for an already independently confirmed interview translation."""
+    if not (isinstance(focus, Mapping) and isinstance(answer, Mapping) and isinstance(basis, Mapping)
+            and focus.get("same_person") is True and focus.get("same_contribution") is True
+            and focus.get("source_ref") in sources and focus.get("reader_ref") in readers):
+        return None
+    name, speaker = focus.get("reader_name"), focus["source_name"]
+    source_relation = focus.get("source_relation")
+    if (not isinstance(name, str) or len(name.split()) < 2 or speaker != answer["speaker"]
+            or not isinstance(source_relation, str) or not source_relation.strip()
+            or source_relation not in focus["source_excerpt"]
+            or credit_span(focus["excerpt"], name, focus.get("relation"))):
+        return None
+    claims = basis.get("verified_claims", ())
+    quotes = [c for c in claims if isinstance(c, Mapping) and c.get("kind") == "attributed_quote"]
+    if len(quotes) != 1 or quotes[0].get("interview_answer") != answer or quotes[0].get("speaker") != speaker:
+        return None
+    for claim in claims:
+        if not isinstance(claim, Mapping) or claim.get("kind") not in {"rag_context", "rag_core"}:
+            continue
+        credit = claim.get("people_credit")
+        if not isinstance(credit, Mapping) or credit.get("name") != speaker:
+            continue
+        role = credit.get("relation")
+        reader_role = {"director": "감독", "producer": "프로듀서"}.get(role) if isinstance(role, str) else None
+        source_text = claim.get("claim")
+        if not reader_role or not isinstance(source_text, str) or not supported_credit(source_text, speaker, role):
+            continue
+        if focus["source_excerpt"] not in (source_text, quotes[0].get("claim")):
+            continue
+        if focus["source_excerpt"] == source_text and source_relation != role:
+            continue
+        source_ref = next((key for key, value in sources.items() if value == {
+            "source_name": speaker, "source_excerpt": source_text,
+        }), None)
+        if not source_ref:
+            continue
+        # Only the full name immediately followed by its corroborated job title, in
+        # the very sentence the independent reviewer already selected for this answer.
+        label = re.compile(r"(?<!\w)" + re.escape(name) + r"\s+" + reader_role + r"(?:은|는)\s")
+        for reader_ref, row in readers.items():
+            if row["excerpt"] in excerpts and label.search(row["excerpt"]):
+                return {**focus, **sources[source_ref], **row, "source_ref": source_ref, "reader_ref": reader_ref,
+                        "source_relation": role, "relation": reader_role}
+    return None
+
+
 def _grounded_people_focus(focus: object, review: ReviewInput, basis: object) -> bool:
     if not isinstance(focus, Mapping) or focus.get("same_person") is not True or focus.get("same_contribution") is not True:
         return False
@@ -894,9 +985,9 @@ def _grounded_people_focus(focus: object, review: ReviewInput, basis: object) ->
         return False
 
     reader_roles = credit_roles(role)
-    def matching_credit() -> bool:
-        return (supported_credit(passage, source, source_role)
-                and (not reader_roles or bool(credit_roles(source_role) & reader_roles)))
+    def matching_credit(role_span: str) -> bool:
+        return (supported_credit(passage, source, role_span)
+                and (not reader_roles or bool(credit_roles(role_span) & reader_roles)))
 
     if isinstance(basis, Mapping):
         for claim in basis.get("verified_claims", ()):
@@ -910,11 +1001,18 @@ def _grounded_people_focus(focus: object, review: ReviewInput, basis: object) ->
                     attribution = str(claim.get("attribution_excerpt") or "")
                     if (passage in verified_text or passage in attribution) and source_role in passage and source_role in verified_text:
                         return True
-                elif passage in verified_text and matching_credit():
-                    return True
+                elif passage in verified_text:
+                    credit = claim.get("people_credit")
+                    role_span = source_role
+                    if isinstance(credit, Mapping) and credit.get("name") == source:
+                        stored_role = credit.get("relation")
+                        if isinstance(stored_role, str) and stored_role.casefold() == source_role.casefold():
+                            role_span = stored_role
+                    if matching_credit(role_span):
+                        return True
         return False
 
-    if not matching_credit():
+    if not matching_credit(source_role):
         return False
     return any(
         passage in review.retrieved_chunks[chunk_id].text
@@ -995,7 +1093,10 @@ class EvidenceBoundIndependentReviewer(IndependentReviewer):
             ):
                 payload["web_review_rule"] += (
                     "\n" + INTERVIEW_QUOTE_POLICY + "\nCheck the actor, action and object, intent, negation and quantity "
-                    "against the excerpt. Route a changed meaning, invented thought or reconstructed direct speech "
+                    "against the specific cited chunk for each assertion. attribution_excerpt and original_text "
+                    "can identify the speaker or question; surrounding sentences are not support for extra events "
+                    "unless independently present in that claim's cited chunks. Route unsupported additions, "
+                    "a changed meaning, invented thought or reconstructed direct speech "
                     "to WEB_REWRITE_FROM_EXISTING_SOURCES; identify the affected card or detail and its source passage."
                 )
         preview_pages: list[int] = []
@@ -1060,7 +1161,8 @@ class EvidenceBoundIndependentReviewer(IndependentReviewer):
                         "Prefer a verified job credit and a sentence explicitly giving that person's corresponding "
                         "job in this production, or choose their verified answer and its attributed translation. "
                         "Select source_ref and reader_ref for that pair. They supply the exact passages, location "
-                        "and source speaker. Copy source_relation literally from the selected source, and reader_name "
+                        "and source speaker. For a credit, copy only the job into source_relation (e.g. director "
+                        "from 'director Jane Doe'); for an answer, select its exact wording. Copy reader_name "
                         "and relation literally from the selected reader sentence. Judge same_person and "
                         "same_contribution independently; an option is not approval. Use the full free-text form "
                         "if a relevant sentence is not listed. Mark ambiguous or conflicting identities or roles false."
@@ -1088,9 +1190,10 @@ class EvidenceBoundIndependentReviewer(IndependentReviewer):
             payload["interview_answers"] = interview_answers
             payload["interview_answer_review"] = (
                 "Select one supplied interview answer. In reader_excerpts copy exact short passages from cards, "
-                "summary, title or detail which together tell the reader who answered, what they chose or discussed, "
-                "and their concrete reason or explanation. Set faithfully_delivered true only if the passages "
-                "actually convey all three with the same meaning and attribution. A cast list, premise, or a "
+                "summary, title or detail which together tell the reader who answered and what the verified "
+                "answer actually says about its subject. Preserve a reason when the answer supplies one. "
+                "A short answer that gives no reason is complete without one. Set faithfully_delivered true "
+                "only when the copy conveys that answer with the same meaning and attribution. A cast list, premise, or a "
                 "character name alone cannot stand in for the answer. If no answer is delivered, choose false."
             )
             focus_schema = {"type": "object", "additionalProperties": False,
@@ -1168,7 +1271,7 @@ class EvidenceBoundIndependentReviewer(IndependentReviewer):
             and len(title_issues) == len(edits) == len({edit.page for edit in edits})
         )
         copy_repair_codes = {"EDITORIAL_COPY_INSTEAD_OF_ARTICLE", "INTERNAL_EDITORIAL_NOTE_LEAK",
-                             "MIXED_LANGUAGE_COPY", "IMAGE_SUBJECT_MISMATCH"}
+                             "MIXED_LANGUAGE_COPY", "IMAGE_SUBJECT_MISMATCH", "METADATA_CONTENT_TYPE_MISMATCH"}
         if interview_answers:
             focus = raw.get("interview_answer_focus")
             fields = (draft.title, draft.summary or "", draft.detail_body,
@@ -1185,8 +1288,8 @@ class EvidenceBoundIndependentReviewer(IndependentReviewer):
                 answer = answer or next(iter(interview_answers.values()))
                 issues.append(QualityIssue(
                     "WEB_REWRITE_FROM_EXISTING_SOURCES",
-                    f"확인된 인터뷰에서 {answer['speaker']}가 {answer['subject']}에 관해 이야기한 내용과 이유"
-                    f"(원문 근거: {answer['detail']})를 독자가 알 수 있게 한국어로 풀어줘.",
+                    f"{answer['speaker']}에게 한 질문 ‘{answer['subject']}’에 대한 실제 답변 "
+                    f"‘{answer['detail']}’의 뜻을 한국어로 풀어줘. 답변에 있는 이유만 전해.",
                 ))
                 only_headlines = False
             copy_repair_codes.add("WEB_REWRITE_FROM_EXISTING_SOURCES")
@@ -1194,10 +1297,17 @@ class EvidenceBoundIndependentReviewer(IndependentReviewer):
             raw_focus = raw.get("people_focus")
             focus = _resolve_people_focus_choice(raw_focus, source_choices, reader_choices)
             grounded = _grounded_people_focus(focus, review_input, basis)
+            reselected = None
+            if not grounded and interview_answers and delivered:
+                reselected = _reselect_interview_credit(focus, answer, excerpts, basis, source_choices, reader_choices)
+                if reselected and _grounded_people_focus(reselected, review_input, basis):
+                    focus, grounded = reselected, True
             scorecard["people_focus_check"] = {
                 "grounded": grounded,
                 **({k: raw_focus[k] for k in ("source_ref", "reader_ref", "same_person", "same_contribution")
                     if k in raw_focus} if isinstance(raw_focus, Mapping) else {}),
+                **({"source_ref": focus["source_ref"], "reader_ref": focus["reader_ref"], "credit_span_reselected": True}
+                   if grounded and reselected else {}),
                 **({"source_name": focus.get("source_name"), "source_relation": focus.get("source_relation"),
                     "reader_name": focus.get("reader_name"), "relation": focus.get("relation"),
                     "location": focus.get("location")} if isinstance(focus, Mapping) else {}),
@@ -1207,7 +1317,7 @@ class EvidenceBoundIndependentReviewer(IndependentReviewer):
                 issues.append(QualityIssue("PEOPLE_COPY_OFF_TOPIC", repair))
                 revision_instructions = (*revision_instructions, repair)
                 only_headlines = False
-            copy_repair_codes.update({"METADATA_CONTENT_TYPE_MISMATCH", "PEOPLE_COPY_OFF_TOPIC"})
+            copy_repair_codes.add("PEOPLE_COPY_OFF_TOPIC")
         if review_input.primary_web_source:
             copy_repair_codes.add("WEB_REWRITE_FROM_EXISTING_SOURCES")
         # Score-only opinions remain advisory. A specific finding still needs

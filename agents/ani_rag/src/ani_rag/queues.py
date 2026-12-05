@@ -26,6 +26,12 @@ class QueueStatus(StrEnum):
     CANCELLED = "cancelled"
 
 
+WEB_PAGE_WAIT_REASONS = {
+    "busy": "candidate_page_read_in_progress",
+    "retry_later": "candidate_page_cache_backoff",
+}
+
+
 @dataclass(frozen=True)
 class WebPipelineBacklog:
     total_active: int
@@ -60,7 +66,10 @@ class QueueItem:
         }
         if status not in allowed[self.status]:
             raise ValueError(f"Invalid queue transition: {self.status.value} -> {status.value}")
-        retries = self.retry_count + int(status is QueueStatus.RETRY_WAIT)
+        # The page cache can defer an assessment before it makes any request. Use
+        # the persisted reason so the worker and the queue store validate the same count.
+        waiting_for_page = self.handler_kind == "web_candidate_assessment" and error in WEB_PAGE_WAIT_REASONS.values()
+        retries = self.retry_count + int(status is QueueStatus.RETRY_WAIT and not waiting_for_page)
         if status is QueueStatus.RETRY_WAIT and retries > self.max_retries:
             raise ValueError("Retry limit reached; mark failed or blocked")
         return replace(self, status=status, retry_count=retries, last_error=error, updated_at=now)

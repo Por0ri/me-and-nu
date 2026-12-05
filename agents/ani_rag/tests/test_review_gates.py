@@ -255,6 +255,8 @@ class ReviewGateTests(unittest.TestCase):
                  "location": "detail_article", "same_person": True, "same_contribution": True}
         for reader, contribution, changes, expected in (
             ("Hayashi Yūichirō", "directed", {}, ReviewDecision.PASS),
+            ("하야시 유이치로", "감독", {"source_relation": "director"}, ReviewDecision.PASS),
+            ("하야시 유이치로", "감독", {"source_relation": "producer"}, ReviewDecision.REVISE),
             ("Tetsuro Araki", "directed", {}, ReviewDecision.REVISE),
             ("Yuichiro Hayashi", "composed the music", {}, ReviewDecision.REVISE),
             ("Yuichiro Hayashi", "composed", {"source_excerpt": "Composer: Hiroyuki Sawano",
@@ -332,6 +334,56 @@ class ReviewGateTests(unittest.TestCase):
                                               retrieved_chunks={"credit": chunk})
             self.assertEqual(result.decision, expected)
 
+    def test_review_reselects_literal_credit_only_in_an_independently_delivered_interview_sentence(self):
+        from ani_rag.model_services import _people_focus_options
+        name = "Yuzuru Tachikawa"
+        line = "모브처럼 참기보다, 유즈루 다치카와 감독은 느끼는 걸 바로 표현하는 편이래."
+        short = "다치카와 감독은 모브와 정반대라는 거지."
+        passage = "I usually express what I feel right away, unlike Mob."
+        quote = {"kind": "attributed_quote", "speaker": name, "claim": passage,
+                 "attribution_excerpt": name + ": " + passage,
+                 "interview_answer": {"speaker": name, "subject": "Mob", "detail": "express what I feel right away"}}
+        credit = {"kind": "rag_context", "claim": "director " + name, "people_credit": {"name": name, "relation": "director"}}
+        basis = {"verified_claims": [quote, credit]}
+        draft = replace(self.character_draft(), content_type=RagContentType.PEOPLE, detail_body=line + " " + short,
+                        ai_judgment_basis={"web_discovery_candidate": basis})
+        source, reader = _people_focus_options(draft, basis)
+        sr = {row["source_excerpt"]: key for key, row in source.items()}
+        tr = {row["excerpt"]: key for key, row in reader.items()}
+        assessment = dict(source_ref=sr[passage], reader_ref=tr[line], reader_name="유즈루 다치카와",
+                          relation="감정을 바로 표현하는 편이래.", source_relation="express what I feel",
+                          same_person=True, same_contribution=True)
+        delivered = dict(answer_ref="A1", reader_excerpts=[line], faithfully_delivered=True)
+        for focus in (assessment, {**assessment, "source_ref": sr["director " + name], "source_relation": "director",
+                                   "reader_ref": tr[short], "relation": "감독"}):
+            result = self.high_scoring_review(draft, people_focus=focus, interview_focus=delivered)
+            self.assertEqual(result.decision, ReviewDecision.PASS)
+            check = result.scorecard["people_focus_check"]
+            self.assertTrue(check["credit_span_reselected"])
+            self.assertEqual((check["source_ref"], check["reader_ref"], check["relation"]),
+                             (sr["director " + name], tr[line], "감독"))
+        for focus, answer, claims in (
+            ({**assessment, "reader_name": "다른 사람"}, delivered, [quote, credit]),
+            ({**assessment, "source_relation": "music"}, delivered, [quote, credit]),
+            ({**assessment, "source_ref": sr["director " + name], "source_relation": "Yuzuru"}, delivered, [quote, credit]),
+            ({**assessment, "same_contribution": False}, delivered, [quote, credit]),
+            ({**assessment, "same_person": False}, delivered, [quote, credit]),
+            (assessment, {**delivered, "faithfully_delivered": False}, [quote, credit]),
+            (assessment, {**delivered, "reader_excerpts": [short]}, [quote, credit]),
+            (assessment, delivered, [quote]),
+            (assessment, delivered, [quote, {**credit, "people_credit": {"name": name, "relation": "producer"}}]),
+            (assessment, delivered, [quote, credit, {**quote, "speaker": "Another Person"}]),
+        ):
+            with self.subTest(focus=focus, delivered=answer, claims=claims):
+                other = replace(draft, ai_judgment_basis={"web_discovery_candidate": {"verified_claims": claims}})
+                result = self.high_scoring_review(other, people_focus=focus, interview_focus=answer)
+                self.assertFalse(result.scorecard["people_focus_check"]["grounded"])
+        issue = {"code": "WEB_REWRITE_FROM_EXISTING_SOURCES", "message": "원작자로 잘못 소개했어.", "blocking": True}
+        result = self.high_scoring_review(draft, people_focus=assessment, interview_focus=delivered, issues=(issue,),
+                                          primary_web_source={"title": "Interview", "original_text": passage})
+        self.assertEqual(result.decision, ReviewDecision.REVISE)
+        self.assertTrue(any(i.code == issue["code"] and i.blocking for i in result.issues))
+
     def test_removable_web_detail_uses_revision_even_at_high_score(self):
         primary = {"title": "Interview", "original_text": "The director introduced the cast."}
         issue = {"code": "WEB_REWRITE_FROM_EXISTING_SOURCES", "message": "Remove the unsupported date.", "blocking": True}
@@ -343,6 +395,29 @@ class ReviewGateTests(unittest.TestCase):
                                            evidence_requests=("Confirm who was introduced.",),
                                            primary_web_source=primary)
         self.assertIs(route_review(missing, 0), ReviewRoute.COLLECTION_QUEUE)
+
+    def test_wrong_character_article_topic_overrides_passing_score(self):
+        result = self.high_scoring_review(self.character_draft(), issues=[{
+            "code": "METADATA_CONTENT_TYPE_MISMATCH", "message": "캐릭터의 행동 대신 영화 개봉일만 소개했어.",
+            "blocking": False,
+        }])
+        self.assertIs(route_review(result, 0), ReviewRoute.GENERATION_QUEUE)
+
+    def test_editorial_recommendation_and_survey_require_different_evidence(self):
+        document = EvidenceDocument(
+            "article", RagContentType.GUIDE, "Editor's picks", "https://example.org/list", "reference",
+            datetime.now(timezone.utc), EvidenceType.REFERENCE_FACT, CollectionMethod.MCP_READ,
+            "en", body="The editor recommends the series.",
+            work_link_status=WorkLinkStatus.MATCHED, menu_work_ids=(1,),
+        )
+        for text, expects_survey_issue in (
+            ("편집자가 이 작품을 추천했어.", False), ("팬 투표에서 1위를 차지했어.", True),
+        ):
+            claim = SupportedClaim(text, ("article",), ("chunk",))
+            draft = replace(self.make_draft(()), content_type=RagContentType.CURATION,
+                            evidence_ids=("article",), retrieved_chunk_ids=("chunk",), detail_claims=(claim,))
+            issues = validate_draft(draft, {"article": document}, {}, {})
+            self.assertEqual(any(i.code == "CURATION_CONTEXT_INCOMPLETE" for i in issues), expects_survey_issue)
 
     def test_confirmed_reader_copy_defects_route_to_revision_even_if_independently_missed(self):
         original = self.character_draft()

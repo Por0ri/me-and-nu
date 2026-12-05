@@ -220,8 +220,9 @@ def _runtime(config, connection, pulse):
                     and path.stat().st_size <= 20 * 1024 * 1024 and asset.content_sha256
                     and hashlib.sha256(path.read_bytes()).hexdigest() == asset.content_sha256)
 
-        async def candidates_for(self, evidence):
-            return tuple(asset for asset in await super().candidates_for(evidence) if self.eligible(asset))
+        async def candidates_for(self, evidence, *, revision_of=None, menu_work_ids=None):
+            candidates = await super().candidates_for(evidence, revision_of=revision_of, menu_work_ids=menu_work_ids)
+            return tuple(asset for asset in candidates if self.eligible(asset))
 
         async def get_many(self, ids):
             assets = await super().get_many(ids)

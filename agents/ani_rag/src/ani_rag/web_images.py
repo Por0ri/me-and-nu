@@ -36,7 +36,7 @@ _MAX_SEARCH_RESULTS = 8
 
 
 class ImageSearchAdapter(Protocol):
-    async def search_images(self, query: str, *, limit: int) -> Sequence[WebImageSearchHit]: ...
+    async def search_images(self, query: str, *, limit: int, person_portrait: bool = False) -> Sequence[WebImageSearchHit]: ...
 
 
 class _PublicImageRedirectHandler(HTTPRedirectHandler):
@@ -63,8 +63,9 @@ class WebSearchImageReader:
 
     async def candidates_for(
         self, evidence: Sequence[EvidenceDocument], *, revision_of: str | None = None,
+        menu_work_ids: Sequence[int] | None = None,
     ) -> Sequence[ImageAsset]:
-        candidates = await self.local.candidates_for(evidence, revision_of=revision_of)
+        candidates = await self.local.candidates_for(evidence, revision_of=revision_of, menu_work_ids=menu_work_ids)
         return tuple(
             asset for asset in candidates
             if _is_readable_image(asset)
@@ -83,6 +84,7 @@ class WebSearchImageReader:
     async def search_for_generation(
         self, evidence: Sequence[EvidenceDocument], *, query: str,
         content_type: RagContentType, menu_work_ids: Sequence[int] | None = None, revision_of: str | None = None,
+        person_portrait: bool = False,
     ) -> Sequence[ImageAsset]:
         # Retrieval's explicit work scope is authoritative for this image search.
         # Stored evidence can carry legacy/ambiguous cross-links; unioning those
@@ -92,16 +94,17 @@ class WebSearchImageReader:
             work_ids = tuple(sorted({work_id for item in evidence for work_id in item.menu_work_ids}))
         if len(work_ids) != 1:
             return ()
-        existing = await self.local.candidates_for(evidence, revision_of=revision_of)
+        existing = await self.local.candidates_for(evidence, revision_of=revision_of, menu_work_ids=work_ids)
         # Keep a failed-card query focused. Appending several unrelated evidence
         # titles can turn a character portrait search back into a broad collage search.
-        terms = [query, *(item.title for item in evidence[:1])]
+        terms = [query] if person_portrait else [query, *(item.title for item in evidence[:1])]
         search_query = " ".join(dict.fromkeys(
             " ".join(value.split()) for value in terms if value.strip()
         ))[:450]
         if not search_query:
             return ()
-        hits = await self.adapter.search_images(search_query, limit=self.max_results)
+        search_options = {"person_portrait": True} if person_portrait else {}
+        hits = await self.adapter.search_images(search_query, limit=self.max_results, **search_options)
         if not hits:
             return ()
         if self._staging_dir is None:
@@ -295,9 +298,13 @@ def _extension(media_type: str | None) -> str:
 
 def _is_collage_or_product_result(title: str, description: str, source_page_url: str) -> bool:
     text = f"{title} {description}".casefold()
-    if re.search(r"\b(collage|wall\s*art|metal\s*poster|framed\s*poster|merchandise)\b", text):
+    if re.search(r"\b(collage|wall\s*art|wall\s+poster\s+print|metal\s*poster|framed\s*poster|merchandise)\b", text):
         return True
-    path = urlsplit(source_page_url).path.casefold()
+    parsed = urlsplit(source_page_url)
+    path = parsed.path.casefold()
+    if (path.startswith("/itm/")
+            and re.fullmatch(r"(?:[a-z0-9-]+\.)*ebay\.(?:com|[a-z]{2}|co\.[a-z]{2}|com\.[a-z]{2})", parsed.hostname or "")):
+        return True
     return any(segment in path for segment in ("/products/", "/product/", "/listing/"))
 
 

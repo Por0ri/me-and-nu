@@ -24,7 +24,9 @@ from ani_rag.entity_linking import EntityCatalogRecord
 from ani_rag.adapter import MCPReadSearchAdapter
 from ani_rag.interfaces import EvidenceRepository
 from ani_rag.image_ingest import ImageAssetRepository
-from ani_rag.image_quality import image_resolution_tier
+from ani_rag.image_quality import card_image_candidate, image_resolution_tier
+from ani_rag.interview_images import interview_image_query, interview_image_role, interview_image_speaker
+from ani_rag.mal_cast import cast_image_queries
 from ani_rag.models import EvidenceDocument, EvidenceType, RagContentType
 from ani_rag.queues import QueueItem, QueueName, QueueRepository, QueueStatus
 from ani_rag.agents.content_generation.renderer import RenderedCard, render_text_free_cards
@@ -112,6 +114,7 @@ class ImageReader(Protocol):
     async def get_many(self, asset_ids: Sequence[str]) -> dict[str, ImageAsset]: ...
     async def candidates_for(
         self, evidence: Sequence[EvidenceDocument], *, revision_of: str | None = None,
+        menu_work_ids: Sequence[int] | None = None,
     ) -> Sequence[ImageAsset]: ...
 
 
@@ -142,13 +145,24 @@ def _image_names_queried_person(query: str, asset: ImageAsset) -> bool:
 def _generation_image_packet(
     retrieval: RetrievedEvidence, candidates: Sequence[ImageAsset],
     *, rejected_keys: set[tuple[str, str]] | None = None, priority_asset_ids: Sequence[str] = (),
+    interview_speaker: str = "",
 ) -> tuple[ImageAsset, ...]:
     """Fit eligible cover art and the normal single-card candidates in one model request."""
-    eligible = {asset.asset_id: asset for asset in candidates
-                if not rejected_keys or rejected_keys.isdisjoint(asset.source_identity_keys)}
+    eligible = {}
+    for asset in candidates:
+        if rejected_keys and not rejected_keys.isdisjoint(asset.source_identity_keys):
+            continue
+        if interview_speaker and interview_image_role(asset, interview_speaker, retrieval.menu_work_ids) == "unrelated":
+            continue
+        measured = card_image_candidate(asset)
+        if measured is not None:
+            eligible[asset.asset_id] = measured
     ranked = sorted(eligible.values(), key=lambda asset: (
         asset.asset_id not in priority_asset_ids,
         image_resolution_tier(asset.width, asset.height),
+        bool(interview_speaker) and interview_image_role(
+            asset, interview_speaker, retrieval.menu_work_ids
+        ) != "portrait_candidate",
         0 if _image_names_queried_person(retrieval.query, asset) else 1,
         0 if asset.source_id == "firecrawl_web_images" else 1,
         asset.recent_use_count, asset.last_used_at or "", asset.asset_id,
@@ -192,6 +206,22 @@ def _rejected_image_keys(records: Sequence[Mapping[str, object]]) -> set[tuple[s
 
 def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def _sharper_original(candidate: ImageAsset, rejected: ImageAsset) -> bool:
+    """A larger file is a substitute only when it depicts the very same catalog image."""
+    common = candidate.source_identity_keys & rejected.source_identity_keys
+    if not common or any(kind != "kitsu_image" for kind, _ in common):
+        return False
+    candidate = card_image_candidate(candidate)
+    return bool(candidate and rejected.width and rejected.height and
+                (candidate.width or 0) > rejected.width and (candidate.height or 0) > rejected.height)
+
+
+def _portrait_search_options(speaker: str, query: str) -> dict[str, bool]:
+    if speaker and speaker.casefold() in query.casefold() and re.search(r"portrait|photo|headshot|사진|초상", query, re.I):
+        return {"person_portrait": True}
+    return {}
 
 
 def _new_job(queue: QueueName, payload: dict[str, object], dedupe_key: str, handler_kind: str | None = None) -> QueueItem:
@@ -441,17 +471,27 @@ class GenerationWorker:
             rejected_keys = _rejected_image_keys(rejected_images)
             search_subject = next((record["search_subject"] for record in reversed(rejected_images)
                                    if record.get("search_subject")), "")
+            image_source = web_source if isinstance(web_source, dict) else None
+            interview_speaker = interview_image_speaker(image_source)
+            cast_queries = cast_image_queries(image_source)
+            portrait_query = interview_image_query(image_source)
+            subject_query = search_subject or portrait_query or (
+                cast_queries[0] if cast_queries else writing_query
+            )
             revision_of = payload.get("revision_of_draft_id") if int(payload.get("revision_count", 0)) > 0 else None
             revision_scope = {"revision_of": revision_of} if revision_of else {}
-            image_pool = list(await self.images.candidates_for(supplied_evidence, **revision_scope))
+            image_pool = list(await self.images.candidates_for(
+                supplied_evidence, menu_work_ids=retrieval_request.menu_work_ids, **revision_scope,
+            ))
             web_candidates = ()
             image_search = getattr(self.images, "search_for_generation", None)
             if callable(image_search):
                 try:
                     web_candidates = await image_search(
-                        supplied_evidence, query=search_subject or writing_query,
+                        supplied_evidence, query=subject_query,
                         content_type=retrieval_request.content_type,
                         menu_work_ids=retrieval_request.menu_work_ids,
+                        **_portrait_search_options(interview_speaker, subject_query),
                         **revision_scope,
                     )
                 except Exception as error:
@@ -462,10 +502,26 @@ class GenerationWorker:
                 else:
                     image_pool.extend(web_candidates)
             candidates = _generation_image_packet(
-                replace(retrieved, query=search_subject or writing_query), image_pool, rejected_keys=rejected_keys,
+                replace(retrieved, query=subject_query), image_pool, rejected_keys=rejected_keys,
+                interview_speaker=interview_speaker,
                 priority_asset_ids=[asset.asset_id for asset in web_candidates] if search_subject else (),
             )
             available_images = distinct_image_count(candidates)
+            if available_images < MIN_CARDS and len(cast_queries) > 1 and not search_subject and callable(image_search):
+                try:
+                    extra = await image_search(
+                        supplied_evidence, query=cast_queries[1], content_type=retrieval_request.content_type,
+                        menu_work_ids=retrieval_request.menu_work_ids, **revision_scope,
+                    )
+                except Exception as error:
+                    logger.warning("alternate_cast_image_search_unavailable job_id=%s error_type=%s",
+                                   job.job_id, type(error).__name__)
+                else:
+                    image_pool.extend(extra)
+                    candidates = _generation_image_packet(
+                        replace(retrieved, query=cast_queries[1]), image_pool, rejected_keys=rejected_keys,
+                    )
+                    available_images = distinct_image_count(candidates)
             if available_images < MIN_CARDS:
                 image_reason = "waiting_for_distinct_work_linked_image_assets"
                 work_id = str(payload.get("backlog_work_id", ""))
@@ -478,8 +534,8 @@ class GenerationWorker:
                     QueueStatus.BLOCKED, now=_utcnow(), error=image_reason,
                 ))
                 logger.info(
-                    "generation_blocked job_id=%s reason=%s candidate_count=%d",
-                    job.job_id, image_reason, available_images,
+                    "generation_blocked job_id=%s reason=%s usable_images=%d distinct_before_card_filter=%d",
+                    job.job_id, image_reason, available_images, distinct_image_count(image_pool),
                 )
                 cleanup = getattr(self.images, "discard_staged", None)
                 if callable(cleanup):
@@ -490,6 +546,7 @@ class GenerationWorker:
                 retrieval_request.menu_work_ids, limit=30, revision_of=revision_of,
             )
             draft = None
+            rejected_resolution: dict[tuple[str, str], ImageAsset] = {}
             for image_attempt in range(3):
                 try:
                     draft = await self.generation.generate(
@@ -509,16 +566,26 @@ class GenerationWorker:
                     rejected = next((asset for asset in candidates if asset.asset_id == mismatch.image_asset_id), None)
                     if rejected is None:
                         raise
-                    rejected_keys.update(rejected.source_identity_keys)
+                    slots = {key for key in rejected.source_identity_keys if key[0] == "kitsu_image"}
+                    preferred = []
+                    if mismatch.requires_sharper_source and slots and rejected.width and rejected.height:
+                        for slot in slots:
+                            rejected_resolution[slot] = rejected
+                        rejected_keys.update(rejected.source_identity_keys - slots)
+                        preferred = [asset.asset_id for asset in image_pool
+                                     if rejected_keys.isdisjoint(asset.source_identity_keys) and _sharper_original(asset, rejected)]
+                    else:
+                        rejected_keys.update(rejected.source_identity_keys)
                     subject = mismatch.search_subject or " ".join(filter(None, (mismatch.headline, mismatch.body)))
                     focused_query = (subject or writing_query)[:450]
                     replacement_images = ()
-                    if callable(image_search):
+                    if callable(image_search) and not preferred:
                         try:
                             replacement_images = await image_search(
                                 supplied_evidence, query=focused_query,
                                 content_type=retrieval_request.content_type,
                                 menu_work_ids=retrieval_request.menu_work_ids,
+                                **_portrait_search_options(interview_speaker, focused_query),
                                 **revision_scope,
                             )
                         except Exception as search_error:
@@ -527,16 +594,34 @@ class GenerationWorker:
                                 job.job_id, mismatch.card_id, type(search_error).__name__,
                             )
                     image_pool.extend(replacement_images)
+                    usable_images = [asset for asset in image_pool
+                                     if all(_sharper_original(asset, rejected_resolution[slot])
+                                            for slot in asset.source_identity_keys & rejected_resolution.keys())]
                     candidates = _generation_image_packet(
-                        replace(retrieved, query=focused_query), image_pool, rejected_keys=rejected_keys,
-                        priority_asset_ids=[asset.asset_id for asset in replacement_images],
+                        replace(retrieved, query=focused_query), usable_images, rejected_keys=rejected_keys,
+                        interview_speaker=interview_speaker,
+                        priority_asset_ids=preferred or [asset.asset_id for asset in replacement_images],
                     )
                     if distinct_image_count(candidates) < MIN_CARDS:
                         raise mismatch
+                    replacement_brief = (
+                        f"Choose distinct, readable art for {focused_query!r}. Keep the featured subject and its supported copy."
+                    )
+                    if interview_speaker and not any(
+                        interview_image_role(asset, interview_speaker, retrieved.menu_work_ids) == "portrait_candidate"
+                        for asset in candidates
+                    ):
+                        replacement_brief = (
+                            f"No identified photograph of {interview_speaker} is available. Rewrite this page's "
+                            "headline AND body around the work and the specific verified production decision or remark. "
+                            "For example, introduce the film and the question that was asked, then attribute the "
+                            "answer to the filmmaker. Use clearly identified artwork from that work as illustration. "
+                            "Do not introduce the speaker personally, present the artwork as a portrait, or invent "
+                            "a scene, motive, or new fact to fit the image."
+                        )
                     instructions = (*instructions, (
                         f"Replace the rejected art on the page headed {mismatch.headline!r}. "
-                        f"Reason: {mismatch}. Choose distinct, readable art for {focused_query!r}. "
-                        "Keep the featured subject and its supported copy."
+                        f"Reason: {mismatch}. {replacement_brief}"
                     ))
                     logger.info(
                         "targeted_image_retry job_id=%s card_id=%s candidate_count=%d attempt=%d",

@@ -164,7 +164,7 @@ class CeleryBridgeTests(unittest.TestCase):
 
     def test_missing_images_holds_without_generation_or_review(self):
         class NoImages:
-            async def candidates_for(self, _evidence):
+            async def candidates_for(self, _evidence, *, menu_work_ids):
                 return ()
         result = self.execute(images=NoImages())
         self.assertEqual(result["outcome"], "held")

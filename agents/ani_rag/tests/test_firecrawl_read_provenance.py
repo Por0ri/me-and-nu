@@ -3,7 +3,7 @@ from __future__ import annotations
 from unittest import IsolatedAsyncioTestCase
 from unittest.mock import Mock
 
-from ani_rag.adapter import PageReadProvenanceError, ReadRequest
+from ani_rag.adapter import PageReadProvenanceError, ReadRequest, TemporarySourcePageError
 from ani_rag.firecrawl_adapter import FirecrawlMCPAdapter
 from ani_rag.web_discovery import WebCandidateHit
 
@@ -40,6 +40,33 @@ class FirecrawlReadProvenanceTests(IsolatedAsyncioTestCase):
                 self.response({"redirectChain": chain, "url": chain[-1]})
                 page = await self.adapter.read_web_candidate(self.hit)
                 self.assertEqual(page.final_url, chain[-1])
+
+    async def test_crunchyroll_search_tracking_uses_one_verified_article_read(self):
+        article = "https://www.crunchyroll.com/news/interviews/2019/12/9/director"
+        tracked = article + "?srsltid=ABC-123_xyz"
+        hit = WebCandidateHit(title="Director interview", url=tracked)
+        self.response({"sourceURL": article, "url": article})
+        page = await self.adapter.read_web_candidate(hit)
+        self.assertEqual(self.client.call_tool.call_args.args[1]["url"], article)
+        self.assertEqual(self.client.call_tool.call_count, 1)
+        self.assertEqual(page.hit.url, tracked)
+        self.assertEqual(page.final_url, article)
+
+        for requested, final in (
+            (tracked, article + "/another-interview"),
+            (article + "?srsltid=x&edition=2", article),
+        ):
+            with self.subTest(requested=requested, final=final):
+                sent = article if requested == tracked else requested
+                self.response({"sourceURL": sent, "url": final})
+                with self.assertRaises(PageReadProvenanceError):
+                    await self.adapter.read_web_candidate(WebCandidateHit(title=hit.title, url=requested))
+                self.assertEqual(self.client.call_tool.call_args.args[1]["url"], sent)
+
+    async def test_upstream_error_status_with_an_article_title_is_retryable(self):
+        self.response({"sourceURL": self.url, "url": self.url, "statusCode": 503, "title": self.hit.title})
+        with self.assertRaises(TemporarySourcePageError):
+            await self.adapter.read_web_candidate(self.hit)
 
     async def test_missing_conflicting_or_incomplete_routes_do_not_return_a_page(self):
         final = self.url + "saitama"

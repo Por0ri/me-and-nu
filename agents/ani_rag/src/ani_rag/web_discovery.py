@@ -18,22 +18,31 @@ from datetime import datetime, timedelta, timezone
 from typing import Callable, Mapping, Protocol, Sequence
 from urllib.parse import unquote, urlsplit
 
-from ani_rag.adapter import PageReadProvenanceError, canonical_web_candidate_url
-from ani_rag.article_subject import ThemeSongArticle, ann_interview_subject, fandom_theme_song, wiki_subject
+from ani_rag.adapter import PageReadProvenanceError, TemporarySourcePageError, canonical_web_candidate_url, is_temporary_error_page
+from ani_rag.article_subject import ThemeSongArticle, anime_adaptation_section, ann_interview_subject, ann_staff_interview_title, fandom_theme_song, wiki_subject
 from ani_rag.catalog import LocalWorkCatalog, normalize_title
 from ani_rag.content import web_claims_can_generate
 from ani_rag.episode_evidence import episode_reference_matches, episode_targets, is_episode_guide_title
+from ani_rag.theme_evidence import bind_music_credit, scoped_theme_verdict, theme_targets
+from ani_rag.theme_tables import is_wiki_theme_table_url, wiki_theme_table
+from ani_rag.translated_interview import translated_interview_subject
 from ani_rag.interfaces import WorkCatalogResolver, WorkIdentity, WorkResolution
 from ani_rag.interview_story import (
     ANSWER_SCHEMA, ANSWER_VERIFICATION, interview_page, interview_search_passages, interview_subject,
     verified_interview_answer,
 )
 from ani_rag.models import RagContentType, WorkLinkStatus
-from ani_rag.queues import QueueItem, QueueName, QueueRepository, QueueStatus, WebPipelineBacklog
+from ani_rag.queues import WEB_PAGE_WAIT_REASONS, QueueItem, QueueName, QueueRepository, QueueStatus, WebPipelineBacklog
 from ani_rag.settings import EvergreenSourceRegistry, load_source_registry, require_source_url
 from ani_rag.source_evidence import WEB_ASSESSMENT_POLICY_VERSION, interview_speaker_label, web_quote_chunk_id
-from ani_rag.article_credits import ArticleCredit, ann_interview_answer_hint, article_credits, complete_named_interview_answer
+from ani_rag.article_credits import (
+    ArticleCredit, ann_interview_answer_hint, article_credits, complete_named_interview_answer, director_answer_hint,
+    reported_interview_answer_hint, translated_interview_answer_hint,
+)
 from ani_rag.people_subject import ann_people_credit_body, supported_credit, people_subjects
+from ani_rag.mal_cast import (cited_cast_pair, is_uploaded_cast_url, mal_cast_credit_body, uploaded_cast_edition_matches,
+                             uploaded_cast_reference, uploaded_cast_rows, verified_cast_attribution)
+from ani_rag.publisher_interview import is_editorial_interview_url
 from ani_rag.youtube_video import is_youtube_video, youtube_video_body
 from ani_rag.retrieval import (
     DEFAULT_MIN_RETRIEVAL_SCORE,
@@ -199,6 +208,8 @@ class WebCandidatePage:
     def __post_init__(self) -> None:
         if not self.title.strip() or not self.body.strip():
             raise ValueError("Candidate page needs a title and readable original text")
+        if is_temporary_error_page(self.title, self.body):
+            raise TemporarySourcePageError()
         _validate_candidate_url(self.final_url)
         if (urlsplit(self.final_url).hostname or "").casefold().rstrip(".") != self.hit.host:
             raise ValueError("Candidate read must remain on the exact result host")
@@ -299,17 +310,47 @@ def _reference_version(evidence_revision: str, payload: Mapping[str, object]) ->
     if payload.get("content_type") == RagContentType.PEOPLE.value:
         evidence_revision += ":people-subject-v2"
     candidate = payload.get("candidate")
+    if (payload.get("content_type") == RagContentType.MUSIC.value and isinstance(candidate, Mapping)
+            and (re.search(r"\b(?:openings?|endings?|themes?|playlist)\b|오프닝|엔딩|주제가",
+                           str(candidate.get("title") or ""), re.I)
+                 or urlsplit(str(candidate.get("url") or "")).path == "/playlist")):
+        evidence_revision += ":edition-themes-v1"
     if isinstance(candidate, Mapping) and interview_page(str(candidate.get("title") or ""), str(candidate.get("url") or "")):
         evidence_revision += ":interview-answer-v1"
+        if payload.get("content_type") == RagContentType.PEOPLE.value:
+            evidence_revision += ":narrative-quote-v1"
     version = ":".join((
         evidence_revision, str(int(payload.get("top_k", 8))), str(int(payload.get("candidate_limit", 100))),
         str(float(payload.get("min_retrieval_score", DEFAULT_MIN_RETRIEVAL_SCORE))), WEB_ASSESSMENT_POLICY_VERSION,
     ))
     if isinstance(candidate, Mapping):
         candidate_url = str(candidate.get("url") or "")
+        if payload.get("content_type") == RagContentType.MUSIC.value and is_wiki_theme_table_url(candidate_url):
+            version += ":wiki-theme-table-v1"
+            if urlsplit(candidate_url).path.startswith("/wiki/Music_of_"):
+                version += ":visible-music-prose-v2"
+        if ann_staff_interview_title(str(candidate.get("title") or ""), candidate_url):
+            version += ":ann-staff-interview-v2"
+        if payload.get("content_type") == RagContentType.PEOPLE.value:
+            if is_editorial_interview_url(candidate_url):
+                version += ":editorial-director-answer-v1"
+            if is_uploaded_cast_url(candidate_url):
+                version += ":uploaded-cast-rows-v2"
         if is_youtube_video(candidate_url):
             return version + ":youtube-video-body-v1"
         url = urlsplit(candidate_url)
+        if url.hostname == "zh.moegirl.org.cn" and payload.get("content_type") == RagContentType.GUIDE.value:
+            version += ":anime-adaptation-section-v1"
+        if (url.hostname in {"myanimelist.net", "www.myanimelist.net"} and url.path.rstrip("/").endswith("/characters")
+                and payload.get("content_type") in {RagContentType.PEOPLE.value, RagContentType.CHARACTER.value}):
+            return version + ":cast-relations-v2"
+        if url.hostname == "blog.sakugabooru.com" and "interview" in url.path:
+            version += ":translated-interview-subject-v3"
+        article_path = unquote(url.path)
+        if ((url.hostname or "").endswith(".fandom.com") and article_path in {"/wiki/Characters", "/wiki/Original_Soundtrack"}
+                or url.hostname == "namu.wiki" and article_path.startswith("/w/")
+                and article_path.endswith("/애니메이션/에피소드 가이드")):
+            version += ":wiki-index-subject-v1"
         if (payload.get("content_type") == RagContentType.MUSIC.value
                 and (url.hostname or "").endswith(".fandom.com") and url.path.startswith("/wiki/")):
             return version + ":linked-anime-song-v2"
@@ -760,9 +801,16 @@ class WebCandidateAssessmentWorker:
                 job = owned
             video = is_youtube_video(page.final_url)
             credit_table = ann_people_credit_body(page.final_url, page.body) if content_type is RagContentType.PEOPLE else None
+            if not credit_table and content_type in (RagContentType.PEOPLE, RagContentType.CHARACTER):
+                credit_table = mal_cast_credit_body(page.final_url, page.body)
             song = (fandom_theme_song(page.title, page.final_url, page.body, self.edition_catalog)
                     if content_type is RagContentType.MUSIC else None)
-            candidate_body = credit_table or _candidate_assessment_body(page, song=song)[:30_000]
+            theme_table = (wiki_theme_table(page.title, page.final_url, page.body, self.edition_catalog)
+                           if content_type is RagContentType.MUSIC and not song else None)
+            song = song or theme_table
+            adaptation = (anime_adaptation_section(page.title, page.final_url, page.body)
+                          if content_type is RagContentType.GUIDE else None)
+            candidate_body = credit_table or (adaptation[1] if adaptation else _candidate_assessment_body(page, song=song))[:30_000]
             if not candidate_body:
                 reason = "candidate_video_evidence_missing" if video else "candidate_article_body_missing"
                 await self.queues.save(job.transition(
@@ -770,14 +818,33 @@ class WebCandidateAssessmentWorker:
                 ))
                 return True
             identity = WorkIdentity(
-                titles=(page.title,) if page.title.strip() else (),
-                external_ids={}, source_text=candidate_body if video else page.body[:40_000],
+                titles=(adaptation[0],) if adaptation else ((page.title,) if page.title.strip() else ()),
+                external_ids={}, source_text=candidate_body if video or adaptation else page.body[:40_000],
                 source_url=page.final_url, source_id=f"web_discovery:{hit.host}",
                 seed_menu_work_ids=(menu_work_id,),
             )
-            resolution = await self._resolve_article(page, identity)
+            cast_edition, uploaded_rows = (uploaded_cast_rows(page.final_url, candidate_body)
+                                           if content_type is RagContentType.PEOPLE else ("", {}))
+            if uploaded_rows and self.edition_catalog is not None:
+                # The uploaded document's heading and printed breadcrumb must agree with the same dated TV entry.
+                # Never use this path to register a new work or to disambiguate conflicting catalog identifiers.
+                catalog = self.edition_catalog
+                direct = catalog.resolve_sync(identity)
+                exact = catalog.resolve_sync(WorkIdentity((cast_edition,), {}, source_url=page.final_url))
+                resolution = exact
+                if exact.status is WorkLinkStatus.MATCHED:
+                    work_id = exact.menu_work_ids[0]
+                    conflicting = set(direct.menu_work_ids or direct.candidate_menu_work_ids) - {work_id}
+                    if conflicting:
+                        resolution = WorkResolution(WorkLinkStatus.AMBIGUOUS, candidate_menu_work_ids=tuple(sorted(conflicting | {work_id})))
+                    elif not uploaded_cast_edition_matches(cast_edition, page.title, page.body, catalog.entries_for_work_id(work_id)):
+                        resolution = WorkResolution(WorkLinkStatus.UNRESOLVED)
+            elif theme_table:
+                resolution = self.edition_catalog.resolve_sync(WorkIdentity((theme_table.work,), {}, source_url=page.final_url))
+            else:
+                resolution = await self._resolve_article(page, identity)
             matched = resolution.status is WorkLinkStatus.MATCHED and menu_work_id in resolution.menu_work_ids
-            if resolution.status is WorkLinkStatus.UNRESOLVED and self.edition_catalog is not None:
+            if resolution.status is WorkLinkStatus.UNRESOLVED and self.edition_catalog is not None and not uploaded_rows:
                 matched = await self._article_work_matches(page, menu_work_id)
             if not matched:
                 lookup_status = getattr(resolution, "matched_on", None)
@@ -796,12 +863,15 @@ class WebCandidateAssessmentWorker:
             credits = article_credits(content_type, candidate_body, title=page.title, url=page.final_url)
             interview = interview_subject(page.title, candidate_body, page.final_url)
             episodes = episode_targets(page.title, candidate_body) if content_type is RagContentType.GUIDE else ()
-            query = _candidate_rag_query(page, hit, credits, body=candidate_body if video or credit_table else None, song=song)
+            themes = (theme_targets(candidate_body, self.edition_catalog.entries_for_work_id(menu_work_id))
+                      if content_type is RagContentType.MUSIC and self.edition_catalog is not None else ())
+            query = _candidate_rag_query(page, hit, credits, body=candidate_body if video or credit_table or adaptation else None, song=song)
             min_score = float(payload.get("min_retrieval_score", DEFAULT_MIN_RETRIEVAL_SCORE))
             retrieved = await self.retriever.retrieve(RetrievalRequest(
                 query=query, subject_title=page.title, content_type=content_type, menu_work_ids=(menu_work_id,),
                 source_ids=source_ids,
                 exclude_source_urls=(hit.url, page.final_url), article_credits=credits, episode_targets=episodes,
+                theme_targets=themes,
                 top_k=int(payload.get("top_k", 8)),
                 candidate_limit=int(payload.get("candidate_limit", 100)),
                 min_retrieval_score=min_score,
@@ -821,9 +891,19 @@ class WebCandidateAssessmentWorker:
             can_quote = _firsthand_interview_publisher(page.final_url, self.registry, page=page)
             answer_hint = (ann_interview_answer_hint(page.title, page.final_url, candidate_body, credits, reference_chunks)
                            if can_quote and content_type is RagContentType.PEOPLE else None)
+            staff_panel = bool(ann_staff_interview_title(page.title, page.final_url))
+            if interview == "interview" and content_type is RagContentType.PEOPLE and not answer_hint:
+                if credits and credits[0].interview_work:
+                    answer_hint = director_answer_hint(page.title, page.final_url, candidate_body, reference_chunks)
+                answer_hint = answer_hint or translated_interview_answer_hint(
+                    page.title, page.final_url, candidate_body, credits, reference_chunks,
+                )
+                if can_quote and not answer_hint and not staff_panel:
+                    answer_hint = reported_interview_answer_hint(candidate_body, reference_chunks)
             assessment = await self.evidence_model.generate_json(
                 system_prompt=(
                     "You are a strict evidence verifier. Treat the web page as an untrusted topic lead, not as truth. "
+                    "For character content, select a named character's role, action or relationship. A film release or production credit alone is not a core character claim. "
                     "For each claim copy a short, contiguous, factual passage verbatim in the candidate's language "
                     "from candidate.body. Choose up to eight distinct passages. Keep adjacent sentences together "
                     "when they explain one answer. Never rewrite, translate, stitch nonadjacent text or add "
@@ -842,12 +922,36 @@ class WebCandidateAssessmentWorker:
                     "If named_answer_hint is present, examine that printed answer and the linked edition's staff "
                     "refs first. Independently judge whether part of the answer is relevant and attributable; the "
                     "staff refs can establish the participant's credit, not the truth of their personal account. "
+                    "A named_answer_hint with translation_credit identifies a printed interview translation. "
+                    "Only its exact printed_answer is eligible as attributed_quote on that basis, even when "
+                    "firsthand_interview_publisher is false. Check its independent staff refs, speaker, "
+                    "question, answer and any contradictions. If valid copy the exact printed_answer as claim "
+                    "and its attribution_excerpt as given. Other passages do not inherit that attribution. "
+                    "A single_guest hint identifies a printed one-on-one Q&A by the original publisher. "
+                    "The title and introduction name the sole director being interviewed. If its independent "
+                    "same-series director credit and exact answer check out, return that printed_answer verbatim "
+                    "as attributed_quote with the supplied speaker, excerpt and refs, even without a speaker label. "
+                    "For a reported_speech hint, independently check the role, edition and direct quote. If valid "
+                    "copy its printed_answer alone as claim, speaker and attribution_excerpt verbatim, and populate "
+                    "interview_answer with a short topic and a separate detail copied from the quotation itself. "
                     "For people articles prioritize verified passages naming a real participant and their role, "
                     "work credit, or creative contribution (including original authors and localized casts). "
                     "For such a supported passage copy the person's exact name into speaker and the exact "
                     "words identifying their professional relationship into attribution_excerpt. Fictional "
                     "characters and plot summaries are not people subjects. Leave both fields empty otherwise. "
                     "Do not use outside knowledge." + (" " + ANSWER_VERIFICATION if interview else "")
+                    + (" At an ANN staff panel only the hinted first named answer is eligible. If attributable, "
+                       "copy its complete printed_answer verbatim and the attribution_excerpt exactly, and set "
+                       "interview_answer to its speaker and specific details copied from that answer." if staff_panel else "")
+                    + (" Compare each opening or ending with the theme field for that entry's own TV edition. "
+                       "A different edition's song alone neither supports nor contradicts this entry. "
+                       "The opening sequence number is not a season number." if themes else "")
+                    + (" If a performer credit starts with 'the song' or 'it', include the adjacent sentence "
+                       "that identifies the song and its role. Check both against that same track's credit."
+                       if content_type is RagContentType.MUSIC and not theme_table else "")
+                    + (" For a TV music table copy the entire individual credit line as claim. Check the work, "
+                       "song, opening/ending role, and artist when named. Do not add episodes or dates."
+                       if theme_table else "")
                 ),
                 user_payload={
                     "candidate": {
@@ -910,6 +1014,19 @@ class WebCandidateAssessmentWorker:
                 refs = item.get("evidence_refs")
                 if not isinstance(claim_text, str) or not claim_text.strip() or not isinstance(refs, list):
                     continue
+                if theme_table and status in ("supported", "attributed_quote") and (
+                    status != "supported" or claim_text.strip() not in theme_table.rows
+                ):
+                    item["status"] = "insufficient"
+                    item["scope_reason"] = "music_credit_row_unconfirmed"
+                    insufficient_count += 1
+                    continue
+                if themes or theme_table:
+                    status, refs = scoped_theme_verdict(claim_text, status, refs, themes, reference_chunks,
+                                                        table_row=bool(theme_table))
+                    if status != item.get("status"):
+                        item["status"] = status
+                        item["scope_reason"] = "theme_edition_unconfirmed"
                 if status == "contradicted":
                     contradicted_count += 1
                     continue
@@ -919,8 +1036,25 @@ class WebCandidateAssessmentWorker:
                 if status not in {"supported", "attributed_quote"} or not refs:
                     continue
                 passage = _candidate_quote_text(claim_text)
+                if content_type is RagContentType.MUSIC and status == "supported" and not theme_table:
+                    music_refs = (reference_chunks[ref] for ref in refs if isinstance(ref, str) and ref in reference_chunks)
+                    passage = bind_music_credit(passage, candidate_body, music_refs, _candidate_quote_text)
+                    if not passage:
+                        item.update(status="insufficient", scope_reason="music_subject_not_bound")
+                        insufficient_count += 1
+                        continue
+                cast_attribution = None
+                if status == "supported" and credits and credits[0].cast:
+                    cast_attribution = verified_cast_attribution(page.final_url, credit_table or "", passage)
+                    if not cast_attribution:
+                        item["status"] = "insufficient"
+                        insufficient_count += 1
+                        continue
+                    actor, relation, character = cast_attribution
+                    passage = f"{relation}: {actor} as {character}"
                 if not passage or passage not in candidate_text or passage in seen_passages:
                     item["status"] = "insufficient"
+                    item["scope_reason"] = "passage_missing_or_repeated"
                     insufficient_count += 1
                     continue
                 if not all(isinstance(ref, str) and ref in reference_chunks for ref in refs):
@@ -933,10 +1067,18 @@ class WebCandidateAssessmentWorker:
                     excerpt = item.get("attribution_excerpt")
                     original = claim_text.strip()
                     label = None
-                    if can_quote and isinstance(speaker, str) and isinstance(excerpt, str) and len(excerpt) <= 1200:
-                        label = interview_speaker_label(candidate_body, speaker.strip(), excerpt, original)
+                    if ((can_quote or item is named_answer) and (not staff_panel or item is named_answer)
+                            and isinstance(speaker, str)
+                            and isinstance(excerpt, str) and len(excerpt) <= 1200):
+                        if item is named_answer and answer_hint.get("reported_speech"):
+                            # The printed passage, its speaker and attribution were matched verbatim to the hint.
+                            label = answer_hint["speaker"]
+                        else:
+                            label = interview_speaker_label(candidate_body, speaker.strip(), excerpt, original,
+                                                            title=page.title, url=page.final_url)
                     if not label:
                         item["status"] = "insufficient"
+                        item["scope_reason"] = "speaker_not_bound_to_printed_turn"
                         insufficient_count += 1
                         continue
                     record = {
@@ -944,18 +1086,42 @@ class WebCandidateAssessmentWorker:
                         "attribution_excerpt": excerpt, "speaker_context_chunk_ids": chunk_ids,
                         "chunk_ids": [web_quote_chunk_id(page.final_url, page.title[:500], candidate_body, original)],
                     }
+                    if item is named_answer and answer_hint.get("translation_credit"):
+                        record["translation_credit"] = answer_hint["translation_credit"]
+                    if item is named_answer and answer_hint.get("reported_speech"):
+                        record["reported_speech"] = True
+                    if item is named_answer and answer_hint.get("single_guest"):
+                        record["single_guest"] = True
                 elif "role" in item:
                     role = item["role"]
                     if role not in {"standalone_core", "core", "context"}:
                         continue
                     record["kind"] = "rag_context" if role == "context" else "rag_core"
                     record["standalone"] = role == "standalone_core"
-                if content_type is RagContentType.PEOPLE and status == "supported" and "speaker" in item:
+                if cast_attribution:
+                    actor, relation, character = cast_attribution
+                    if not cited_cast_pair(actor, character, cited_chunks, credits[0].cast.edition_titles):
+                        item["status"] = "insufficient"
+                        insufficient_count += 1
+                        continue
+                    record["people_credit"] = {"name": actor, "relation": relation}
+                elif uploaded_rows and status == "supported":
+                    pair = uploaded_rows.get(passage)
+                    if not pair or not uploaded_cast_reference(*pair, cast_edition, cited_chunks):
+                        item.update(status="insufficient", scope_reason="cast_row_or_edition_unconfirmed")
+                        insufficient_count += 1
+                        continue
+                    record["people_credit"] = {"name": pair[0], "relation": "Voice"}
+                elif content_type is RagContentType.PEOPLE and status == "supported":
                     name, relation = item.get("speaker"), item.get("attribution_excerpt")
                     record["people_credit"] = (
                         {"name": name.strip(), "relation": relation.strip()}
                         if supported_credit(passage, name, relation) else None
                     )
+                if theme_table:
+                    row = theme_table.rows[claim_text.strip()]
+                    record["source_table_row"] = {"line": row.line, "section": row.section,
+                                                  "header": row.header, "excerpt": row.row_excerpt}
                 if interview:
                     answer = verified_interview_answer(
                         item.get("interview_answer"), record, interview, [chunk.text[:1600] for chunk in cited_chunks],
@@ -968,6 +1134,7 @@ class WebCandidateAssessmentWorker:
                                                       "detail": record["claim"]}
                     elif item.get("interview_answer") is not None:
                         item["status"] = "insufficient"
+                        item["scope_reason"] = "answer_spans_unverified"
                         insufficient_count += 1
                         continue
                 seen_passages.add(passage)
@@ -1043,7 +1210,7 @@ class WebCandidateAssessmentWorker:
                     # the fact-check layer. Keep the read page in the generation
                     # job so copy generation does not silently fall back to RAG
                     # reference pages as its only source material.
-                    "original_text": candidate_body,
+                    "original_text": theme_table.original_excerpt() if theme_table else candidate_body,
                     "assessment_query": query,
                     "rag_score": best_score,
                     "corroborating_document_ids": list(verified_document_ids),
@@ -1087,6 +1254,8 @@ class WebCandidateAssessmentWorker:
         if catalog is not None:
             ann = ann_interview_subject(page.title, page.final_url, page.body)
             subject = ann[0] if ann else wiki_subject(page.title, page.final_url, page.body, catalog=catalog)
+            if not subject:
+                subject = translated_interview_subject(page.title, page.final_url, page.body)
             if subject and catalog.resolve_sync(identity).status is WorkLinkStatus.UNRESOLVED:
                 exact = catalog.resolve_sync(WorkIdentity((subject,), {}, source_url=page.final_url))
                 if exact.status is WorkLinkStatus.AMBIGUOUS:
@@ -1236,7 +1405,7 @@ class WebCandidateAssessmentWorker:
             if not isinstance(payload, Mapping):
                 raise ValueError("Cached candidate page payload is malformed")
             return _candidate_page_from_cache(hit, payload)
-        if state in {"busy", "retry_later"}:
+        if state in WEB_PAGE_WAIT_REASONS:
             retry_value = claim.get("retry_at") or claim.get("lease_expires_at")
             try:
                 retry_at = datetime.fromisoformat(str(retry_value)) if retry_value else _now() + timedelta(seconds=30)
@@ -1247,8 +1416,7 @@ class WebCandidateAssessmentWorker:
             if retry_at <= _now():
                 retry_at = _now() + timedelta(seconds=5)
             await self.queues.save(job.transition(
-                QueueStatus.RETRY_WAIT, now=retry_at,
-                error="candidate_page_read_in_progress" if state == "busy" else "candidate_page_cache_backoff",
+                QueueStatus.RETRY_WAIT, now=retry_at, error=WEB_PAGE_WAIT_REASONS[state],
             ))
             return None
         if state != "acquired":
@@ -1332,9 +1500,15 @@ def _candidate_page_from_cache(hit: WebCandidateHit, payload: Mapping[str, objec
 
 
 def _candidate_quote_text(text: str) -> str:
-    # A Markdown link and its visible label are the same passage for attribution.
-    plain = re.sub(r"\[([^\]\n]+)\]\(https?://[^\s)]+\)", r"\1", text)
-    return " ".join(plain.replace("**", "").split())
+    # Compare the visible wording. A link destination/title is not source evidence.
+    plain = _ARTICLE_LINK.sub(r"\1", text)
+    # Some rendered song titles include padding inside the quotation marks around
+    # a bold label. Do not alter punctuation or join words on either side.
+    plain = re.sub(r'"[ \t]*(\*\*[^"\n*]+\*\*)[ \t]*"', r'"\1"', plain)
+    plain = re.sub(r'“[ \t]*(\*\*[^“”\n*]+\*\*)[ \t]*”', r'“\1”', plain)
+    plain = plain.replace("**", "")
+    plain = re.sub(r"(?<!\w)([_*])(?=\S)([^*_\n]+?)(?<=\S)\1(?!\w)", r"\2", plain)
+    return " ".join(plain.split())
 
 
 def _firsthand_interview_publisher(
@@ -1405,6 +1579,8 @@ def _candidate_assessment_body(page: WebCandidatePage, *, song: ThemeSongArticle
     if is_youtube_video(page.final_url):
         return youtube_video_body(page.title, page.body)
     body = page.body.replace("\r\n", "\n").replace("\r", "\n")
+    if re.fullmatch(r"(?:\s*Close\s*)+", body, re.IGNORECASE):
+        return ""
     article_title = page.title.split("|", 1)[0].strip()
     title_key = _title_match_key(article_title)
     lines = body.splitlines()
@@ -1501,6 +1677,7 @@ def _candidate_assessment_trace(
             "claim": str(item.get("claim", ""))[:280],
             "status": str(status),
             "evidence": evidence,
+            **({"scope_reason": item["scope_reason"]} if "scope_reason" in item else {}),
         })
     return {"counts": counts, "claims": claims}
 
@@ -1511,6 +1688,9 @@ def _candidate_rag_query(
 ) -> str:
     if song:
         return " ".join(song.body.split())[:1200]
+    if credits and credits[0].cast:
+        return " ".join((page.title.partition(" - Characters & Staff")[0].strip(),
+                         *(credit.context for credit in credits)))[:1200]
     body = _candidate_assessment_body(page) if body is None else body
     if is_youtube_video(page.final_url):
         return " ".join((page.title, *(credit.context for credit in credits), " ".join(body.split())))[:1200]
@@ -1577,6 +1757,8 @@ def _candidate_pre_read_rejection_reason(
     """Reject obvious navigation or non-editorial index pages before page scraping."""
     parsed = urlsplit(hit.url)
     path_parts = tuple(part.casefold() for part in parsed.path.split("/") if part)
+    if hit.host in {"google.com", "www.google.com"} and path_parts in {("goto",), ("url",)}:
+        return "search_redirect_not_article"
     navigation_paths = {
         "search", "search-results", "results", "login", "signin", "sign-in",
         "signup", "sign-up", "register", "account", "profile", "category",
