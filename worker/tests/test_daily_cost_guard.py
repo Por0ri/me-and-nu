@@ -2,17 +2,20 @@
 import contextlib
 from copy import deepcopy
 from decimal import Decimal
+import hashlib
 import io
 import json
 import unittest
 from unittest.mock import Mock, patch
 
 import test_daily_count_plan as count_plan
+import test_daily_success_only as success_only
 import test_rag_daily as daily
 from test_rag_attempt_failure import GUARD, RATE_LIMITED, guard_policy, make_job
-from menu_worker.bounded_generation import StopRun
-from menu_worker.daily_limits import DailyLimitError
-from menu_worker.daily_resume import build_plan, main, validate_policy_history
+from menu_worker.bounded_generation import StopRun, read_json, write_json
+from menu_worker.daily_limits import (DailyLimitError, build_limit_revision, effective_daily_attempt_limit,
+    effective_total_attempt_limit)
+from menu_worker.daily_resume import activate_plan, build_plan, main, validate_child, validate_policy_history
 from menu_worker.rag_attempt_failure import MARKER
 
 SMALL = {**GUARD, "daily_cost_limit_usd": "0.10", "attempt_cost_reserve_usd": "0.05",
@@ -68,6 +71,39 @@ class GuardedPlanTests(unittest.TestCase):
             self.assertEqual(main([*args, *guard[:6]]), 2)
         self.assertEqual(json.loads(out.getvalue())["error"], "cost_guard_requires_all_limits")
         self.assertFalse(self.child.exists())
+
+
+class GuardAfterSuccessOnlyTests(unittest.TestCase):
+    fixture = success_only.SuccessOnlyTests.fixture
+
+    def test_day_after_a_success_only_revision_is_planned_with_forty_and_the_guard(self):
+        # Production shape: 11/27 was revised to success-only, then the
+        # schedule policy is rebound to 40 attempts plus the money guard.
+        f = self.fixture(unlimited=False)
+        state = read_json(f.f.child)
+        state.update(status="stopped", stop_reason="operator_paused")
+        revision = build_limit_revision(state, reason="Approved unlimited attempt count",
+                                        approved_at="2026-11-24T11:00:00+09:00")
+        state["daily_limit_revisions"] = [revision]
+        state.update(status="running", stop_reason=None)
+        write_json(f.f.child, state)
+        f.f.store.outcomes = ["skipped"] * 40 + ["ready_for_staging"] * 20
+        f.controller().run()
+        current = read_json(f.f.child)
+        self.assertIsNone(effective_total_attempt_limit(current))
+        sha = hashlib.sha256(f.f.child.read_bytes()).hexdigest()
+        plan = build_plan(source=f.f.child, source_sha256=sha, checkpoint=f.f.root / "next.json",
+            policy_date="2026-11-25", delivery_root=f.f.inbox, routes=f.routes,
+            now=f.f.now + 86400, daily_cost_guard=deepcopy(GUARD))
+        policy = plan["daily_policy"]
+        self.assertEqual((policy["schema_version"], policy["max_attempts"], policy["cost_guard"]), (3, 40, GUARD))
+        self.assertEqual((policy["prior_slots"], plan["config"]["max_new_jobs"]), (64, 104))
+        next_state, _ = activate_plan(plan, store=f.f.store, read_result=f.f.read_result, now=f.f.now + 86400)
+        self.assertEqual(next_state["daily_limit_revisions"], [revision])
+        self.assertEqual((effective_daily_attempt_limit(next_state), effective_total_attempt_limit(next_state)), (40, 104))
+        self.assertEqual(next_state["records"], current["records"])
+        validate_policy_history(next_state)
+        validate_child(next_state, current, plan)
 
 
 class DailyMoneyLimitTests(unittest.TestCase):

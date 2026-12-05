@@ -14,13 +14,18 @@ scheduler = fixtures.scheduler
 sys.modules["scheduled_run"] = scheduler
 migration_module = importlib.import_module("release_migration")
 
+WORKER_IMAGE = b"RAG_WORKER_IMAGE='sha256:" + b"1" * 64 + b"'"
+IMPORTER_IMAGE = b"RAG_IMPORTER_IMAGE=sha256:" + b"2" * 64
+
 
 class ReleaseMigrationTests(unittest.TestCase):
     def setUp(self):
         fixture = self.fixture = fixtures.ScheduleTests("runTest")
         fixture.setUp()
         self.addCleanup(fixture.doCleanups)
-        fixture.env.write_bytes(fixture.env.read_bytes() + b"DAILY_RELEASE_TAG='" + b"a" * 40 + b"'\n")
+        # Unchanged RAG image lines are allowed in every release update below.
+        fixture.env.write_bytes(fixture.env.read_bytes() + b"DAILY_RELEASE_TAG='" + b"a" * 40 + b"'\n"
+                                + WORKER_IMAGE + b"\n" + IMPORTER_IMAGE + b"\n")
         fixture.generation_stop = "job_requires_attention"
         with self.assertRaises(scheduler.ScheduleError):
             fixture.supervisor().run(apply=True)
@@ -145,6 +150,49 @@ class ReleaseMigrationTests(unittest.TestCase):
         (self.new_release / "compose.runtime.yaml").write_text("changed network or mounts")
         with self.assertRaisesRegex(scheduler.ScheduleError, "migration_compose_change_forbidden"):
             self.make_migration()
+
+    def test_rag_image_ids_change_with_the_release_and_are_shown_in_the_plan(self):
+        self.assertEqual(self.plan["environment_changes"], {})
+        raw = self.new_env.read_bytes()
+        self.new_env.write_bytes(raw.replace(b"1" * 64, b"3" * 64).replace(b"2" * 64, b"4" * 64))
+        migration = self.make_migration()
+        plan = migration.plan()
+        self.assertEqual(plan["environment_changes"], {
+            "RAG_WORKER_IMAGE": {"before": "sha256:" + "1" * 64, "after": "sha256:" + "3" * 64},
+            "RAG_IMPORTER_IMAGE": {"before": "sha256:" + "2" * 64, "after": "sha256:" + "4" * 64}})
+        self.assertEqual(migration.apply(plan, scheduler.digest(plan))["status"], "migrated_inactive")
+        entry = migration.new.load_journal()["days"][-1]
+        migration.new.artifacts(entry)
+        runtime = (self.fixture.state / entry["directory"] / "runtime.env").read_bytes()
+        self.assertIn(b"RAG_WORKER_IMAGE='sha256:" + b"3" * 64 + b"'\n", runtime)
+        self.assertIn(b"RAG_IMPORTER_IMAGE=sha256:" + b"4" * 64 + b"\n", runtime)
+        self.assertNotIn(b"1" * 64, runtime)
+        self.assertEqual(self.old.env_path.read_bytes(), self.old.base_env)
+
+    def test_image_lines_cannot_hide_tags_options_or_other_changes(self):
+        old = self.old.base_env
+        new = old.replace(b"a" * 40, b"b" * 40)
+        changed = IMPORTER_IMAGE.replace(b"2" * 64, b"3" * 64)
+        rejected = {
+            "mutable_tag": new.replace(WORKER_IMAGE, b"RAG_WORKER_IMAGE='menu-rag:latest'"),
+            "short_id": new.replace(WORKER_IMAGE, b"RAG_WORKER_IMAGE='sha256:" + b"3" * 63 + b"'"),
+            "extra_option": new.replace(IMPORTER_IMAGE, changed + b" --privileged"),
+            "renamed_key": new.replace(IMPORTER_IMAGE, changed.replace(b"IMAGE=", b"IMAGES=")),
+            "added_line": new + changed + b"\n",
+            "reordered": new.replace(WORKER_IMAGE + b"\n" + IMPORTER_IMAGE, IMPORTER_IMAGE + b"\n" + WORKER_IMAGE),
+            "credential_with_image": new.replace(b"synthetic", b"changed").replace(IMPORTER_IMAGE, changed),
+            "line_ending": new.replace(IMPORTER_IMAGE + b"\n", changed + b"\r\n"),
+            "release_tag_unchanged": old.replace(IMPORTER_IMAGE, changed),
+        }
+        for name, raw in rejected.items():
+            with self.subTest(name=name), self.assertRaisesRegex(scheduler.ScheduleError,
+                                                                 "migration_environment_change_forbidden"):
+                migration_module.environment_changes(old, raw, "a" * 40, "b" * 40)
+        duplicate = old + IMPORTER_IMAGE + b"\n"
+        with self.assertRaisesRegex(scheduler.ScheduleError, "migration_environment_change_forbidden"):
+            migration_module.environment_changes(duplicate, duplicate.replace(b"a" * 40, b"b" * 40), "a" * 40, "b" * 40)
+        self.assertEqual(migration_module.environment_changes(old, new.replace(IMPORTER_IMAGE, changed), "a" * 40, "b" * 40),
+                         {"RAG_IMPORTER_IMAGE": {"before": "sha256:" + "2" * 64, "after": "sha256:" + "3" * 64}})
 
     def test_reviewed_digest_and_quiescence_fail_before_backups_or_writes(self):
         before = self.bytes()

@@ -3,6 +3,8 @@
 Default mode is a read-only local plan. Apply only replaces the journal's release
 bindings and the unfinished day's two derived environment files, with immutable
 private backups and compare-and-swap checks. It never starts or stops a service.
+Besides the release tag, only the RAG worker/importer image lines may change,
+each in place to an immutable sha256 image ID shown in the reviewed plan.
 """
 from __future__ import annotations
 
@@ -12,9 +14,13 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 
 import scheduled_run as schedule
+
+IMAGE_KEYS = (b"RAG_WORKER_IMAGE", b"RAG_IMPORTER_IMAGE")
+IMAGE_LINE = re.compile(rb"(RAG_WORKER_IMAGE|RAG_IMPORTER_IMAGE)=('?)(sha256:[0-9a-f]{64})\2")
 
 
 def raw_sha(raw):
@@ -33,6 +39,40 @@ def hash_file(path):
 
 def encoded(value):
     return json.dumps(value, ensure_ascii=False, sort_keys=True, indent=2, allow_nan=False).encode()
+
+
+def environment_changes(old_env, new_env, old_release, new_release):
+    """Return reviewed RAG image changes; every other byte must stay the same.
+
+    The release tag line must change exactly once. Each RAG image line may change
+    only in place, from one sha256 image ID to another, so credentials, paths,
+    options, line order and line endings cannot change in a release update.
+    """
+    old_tag = f"DAILY_RELEASE_TAG='{old_release}'".encode()
+    new_tag = f"DAILY_RELEASE_TAG='{new_release}'".encode()
+    before, after = old_env.splitlines(keepends=True), new_env.splitlines(keepends=True)
+    schedule.require(len(before) == len(after), "migration_environment_change_forbidden")
+    changes, tags, images = {}, 0, set()
+    for old_line, new_line in zip(before, after):
+        old_body, new_body = old_line.rstrip(b"\r\n"), new_line.rstrip(b"\r\n")
+        key = old_body.split(b"=", 1)[0]
+        schedule.require(old_line[len(old_body):] == new_line[len(new_body):]
+                         and new_body.split(b"=", 1)[0] == key, "migration_environment_change_forbidden")
+        if key == b"DAILY_RELEASE_TAG":
+            schedule.require(old_body == old_tag and new_body == new_tag, "migration_environment_change_forbidden")
+            tags += 1
+        elif key in IMAGE_KEYS:
+            schedule.require(key not in images, "migration_environment_change_forbidden")
+            images.add(key)
+            if old_body != new_body:
+                old_image, new_image = IMAGE_LINE.fullmatch(old_body), IMAGE_LINE.fullmatch(new_body)
+                schedule.require(old_image is not None and new_image is not None,
+                                 "migration_environment_change_forbidden")
+                changes[key.decode()] = {"before": old_image.group(3).decode(), "after": new_image.group(3).decode()}
+        else:
+            schedule.require(old_body == new_body, "migration_environment_change_forbidden")
+    schedule.require(tags == 1, "migration_environment_change_forbidden")
+    return changes
 
 
 def read_command(args):
@@ -79,15 +119,7 @@ class Migration:
         # This migration deliberately does not authorize networks, mounts,
         # commands, credentials, routes, quotas, or target changes.
         schedule.require(old.compose_hashes == new.compose_hashes, "migration_compose_change_forbidden")
-        old_tag = f"DAILY_RELEASE_TAG='{old_release}'".encode()
-        new_tag = f"DAILY_RELEASE_TAG='{new_release}'".encode()
-        old_lines, new_lines = old.base_env.splitlines(), new.base_env.splitlines()
-        replaced = b"".join(new_tag + line[len(old_tag):] if line.rstrip(b"\r\n") == old_tag else line
-                            for line in old.base_env.splitlines(keepends=True))
-        schedule.require(old_lines.count(old_tag) == new_lines.count(new_tag) == 1
-                         and sum(line.startswith(b"DAILY_RELEASE_TAG=") for line in old_lines) == 1
-                         and replaced == new.base_env,
-                         "migration_environment_change_forbidden")
+        self.environment_changes = environment_changes(old.base_env, new.base_env, old_release, new_release)
 
     def bindings(self, supervisor):
         return {"policy_sha256": supervisor.policy_sha,
@@ -118,6 +150,7 @@ class Migration:
                 "old_runtime_environment": str(self.old.env_path), "new_runtime_environment": str(self.new.env_path),
                 "old_policy": self.old.policy, "new_policy": self.new.policy,
                 "before_bindings": self.bindings(self.old), "after_bindings": self.bindings(self.new),
+                "environment_changes": self.environment_changes,
                 "generation_enabled": False, "service_db_writes": 0, "checkpoint_writes": 0}
 
     def paths(self, journal):
