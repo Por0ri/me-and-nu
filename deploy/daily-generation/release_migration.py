@@ -75,6 +75,11 @@ def environment_changes(old_env, new_env, old_release, new_release):
     return changes
 
 
+def planning_environment(supervisor, entry):
+    """planning.env as prepare() writes it: before the RAG import digest exists, so it is zero."""
+    return supervisor.env_bytes({key: value for key, value in entry.items() if key != "rag_import_policy_sha256"})
+
+
 def read_command(args):
     environment = {key: value for key, value in os.environ.items()
                    if not key.startswith(("DOCKER_", "COMPOSE_", "DAILY_", "ANIME_", "CONTENT_JOB_", "MAIN_POSTGRES_"))}
@@ -165,7 +170,9 @@ class Migration:
         names = self.paths(journal)
         entry = journal["days"][-1]
         self.old.artifacts(entry)
-        schedule.require(schedule.read_bytes(self.old.host(names[0])) == self.old.env_bytes(entry),
+        # A RAG day keeps the zero digest prepare() wrote; also accept the real-digest form.
+        schedule.require(schedule.read_bytes(self.old.host(names[0]))
+                         in {planning_environment(self.old, entry), self.old.env_bytes(entry)},
                          "old_planning_environment_changed")
         return {**self.base_plan(), "source_journal": journal,
                 "before_files": {name: schedule.file_sha(self.old.host(name)) for name in names},
@@ -180,7 +187,7 @@ class Migration:
             "plan_sha256": schedule.digest(plan), "backup_directory": str(self.backup),
             "before_bindings": plan["before_bindings"], "after_bindings": plan["after_bindings"],
             "before_journal_sha256": plan["before_files"][names[-1]]})
-        return {names[0]: self.new.env_bytes(entry),
+        return {names[0]: planning_environment(self.new, entry),
                 names[1]: self.new.env_bytes(entry, entry["plan_sha256"], entry["import_policy_sha256"]),
                 names[2]: encoded(journal)}
 
