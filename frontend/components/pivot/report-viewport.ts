@@ -33,7 +33,10 @@ export function useReportViewport(dialog: RefObject<HTMLDialogElement | null>) {
         element.style.setProperty("--report-viewport-height", `${height}px`);
         element.style.setProperty("--report-viewport-top", `${viewport?.offsetTop ?? 0}px`);
         element.style.setProperty("--report-viewport-left", `${viewport?.offsetLeft ?? 0}px`);
-        element.style.setProperty("--report-viewport-width", `${viewport?.width ?? window.innerWidth}px`);
+        // PC 화면 폭에는 오른쪽 스크롤바 자리 (globals.css scrollbar-gutter) 가 들어 있지만 앱 화면은 그 자리를 뺀
+        // 페이지 폭의 가운데에 놓인다. 페이지 폭을 넘지 않게 해서 대화 시트 · 신고 창도 같은 가운데에 둔다 (2026-12-06).
+        const pageWidth = document.documentElement.getBoundingClientRect().width || Infinity;
+        element.style.setProperty("--report-viewport-width", `${Math.min(viewport?.width ?? window.innerWidth, pageWidth)}px`);
         const active = document.activeElement;
         if (!(active instanceof HTMLElement) || !element.contains(active)) return;
         const bounds = element.getBoundingClientRect(), box = active.getBoundingClientRect();
