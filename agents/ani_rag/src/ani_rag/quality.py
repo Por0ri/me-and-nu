@@ -15,6 +15,11 @@ from ani_rag.retrieval import EvidenceChunk, document_chunk_sources
 
 MIN_CARDS = 2
 MAX_CARDS = 10
+_SURVEY_RESULT = re.compile(
+    r"득표(?:율|\s*\d)|투표율|응답자(?:의|가)?\s*\d|"
+    r"(?:투표|설문|조사).{0,24}(?:\d+\s*(?:위|등|표|%)|과반|최다|절반|가장\s*많)|"
+    r"(?:poll|survey).{0,25}(?:won|ranked|\d+\s*%)", re.I,
+)
 _SOURCE_META_COPY = re.compile(
     r"(?:kitsu|wikidata|위키데이터|자료|원문|출처|검색 결과|데이터베이스|\bdb\b)"
     r".{0,24}(?:확인|기록|표기|포함|수록|검색|나타나)|"
@@ -256,7 +261,11 @@ def validate_draft(
                     speaker = quote_speakers.get(chunk_id)
                     if not speaker or not claim.attribution or speaker.casefold() != claim.attribution.strip().casefold():
                         issues.append(QualityIssue(
-                            "INTERVIEW_SPEAKER_UNCONFIRMED", "Name the verified speaker on claims citing interview remarks.",
+                            "INTERVIEW_SPEAKER_UNCONFIRMED",
+                            f"근거에 맞춰 주장 ‘{claim.text[:120]}’을 고쳐줘. "
+                            f"해당 구절은 {speaker or '화자 미확인'}의 발언 ‘{chunk.text[:200]}’이야. "
+                            "답변을 옮길 때만 이 근거와 원문 화자명을 attribution에 써. "
+                            "발행 정보·개인 감상은 이 구절의 사실 주장에서 빼고, 틀린 사람 이름으로 대체하지 마.",
                         ))
         if not set(claim.evidence_ids) <= linked_evidence_ids:
             issues.append(QualityIssue("CLAIM_SOURCE_WITHOUT_CHUNK", "Each cited evidence document needs a linked supporting retrieval chunk."))
@@ -312,9 +321,14 @@ def validate_draft(
                 if not item.author_name or not item.published_at:
                     issues.append(QualityIssue("REVIEW_ATTRIBUTION_INCOMPLETE", "Review claims require an author and publication date."))
     if draft.content_type is RagContentType.CURATION:
+        for claim in all_claims:
+            if _SURVEY_RESULT.search(claim.text):
+                if not any(doc_id in evidence and evidence[doc_id].evidence_type is EvidenceType.CURATION_RESULT
+                           for doc_id in claim.evidence_ids):
+                    issues.append(QualityIssue("CURATION_CONTEXT_INCOMPLETE", "A survey result must cite the underlying survey."))
         for evidence_id in required_ids:
             item = evidence.get(evidence_id)
-            if item:
+            if item and item.evidence_type is EvidenceType.CURATION_RESULT:
                 context = item.curation_context
                 if (context is None or item.published_at is None or context.window_start is None
                         or context.window_end is None or context.sample_size is None

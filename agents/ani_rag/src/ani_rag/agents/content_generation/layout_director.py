@@ -9,9 +9,10 @@ from typing import Mapping, Sequence
 
 from PIL import Image, ImageOps
 
-from ani_rag.agents.content_generation.prompts import LAYOUT_POLICY
+from ani_rag.agents.content_generation.prompts import INTERVIEW_VISUAL_POLICY, LAYOUT_POLICY
 from ani_rag.agents.content_generation.renderer import compose_cover_art
 from ani_rag.content import DESIGNED_COVERS, CardDraft, CardLayout, ImageAsset, NormalizedBox
+from ani_rag.interview_images import interview_image_role
 
 
 class ImageCopyMismatchError(ValueError):
@@ -21,6 +22,7 @@ class ImageCopyMismatchError(ValueError):
         self, message: str, *, card_id: str | None = None,
         image_asset_id: str | None = None, headline: str | None = None,
         body: str | None = None, search_subject: str | None = None,
+        requires_sharper_source: bool = False,
     ) -> None:
         super().__init__(message)
         self.card_id = card_id
@@ -28,6 +30,7 @@ class ImageCopyMismatchError(ValueError):
         self.headline = headline
         self.body = body
         self.search_subject = search_subject
+        self.requires_sharper_source = requires_sharper_source
 
 
 LAYOUT_SCHEMA: dict[str, object] = {
@@ -96,6 +99,7 @@ def _orientation_image_box(asset: ImageAsset) -> NormalizedBox:
 
 async def direct_card_layouts(
     model: object, cards: Sequence[CardDraft], assets: Mapping[str, ImageAsset],
+    *, interview_speaker: str = "", work_ids: Sequence[int] = (),
 ) -> tuple[CardDraft, ...]:
     """Visually verify each selected image against its page, then choose its crop-safe layout."""
 
@@ -142,6 +146,8 @@ async def direct_card_layouts(
             "image_aspect_ratio": round(asset.width / asset.height, 3)
             if asset.width and asset.height else None,
             "image_source_id": asset.source_id,
+            **({"interview_image_use": interview_image_role(asset, interview_speaker, work_ids)}
+               if interview_speaker else {}),
             "image_source_page_url": asset.source_page_url,
             "image_source_url": asset.source_url,
             "image_role": asset.image_role,
@@ -163,6 +169,8 @@ async def direct_card_layouts(
         system_prompt=LAYOUT_POLICY,
         user_payload={
             "task": "Choose image framing and emphasis that fills the art area without a visible pasted-on tile.",
+            **({"interview_speaker": interview_speaker, "interview_image_check": INTERVIEW_VISUAL_POLICY}
+               if interview_speaker else {}),
             "image_check": (
                 "For a designed cover, inspect the composed image and every pictured subject against the "
                 "supplied cover sources: a cast grid introduces the named cast, a recommendation cover places "
@@ -205,6 +213,7 @@ async def direct_card_layouts(
                 f"Selected image needs a sharper source: {reason}",
                 card_id=card.card_id, image_asset_id=card.image_asset_id,
                 headline=card.headline, body=card.body, search_subject=search_subject,
+                requires_sharper_source=row.get("image_matches_copy") is True,
             )
         if row.get("image_matches_copy") is not True:
             reason = str(row.get("image_match_reason") or "uncertain image-to-copy match")[:180]

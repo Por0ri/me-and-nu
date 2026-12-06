@@ -10,12 +10,16 @@ from typing import Mapping
 from urllib.parse import urlsplit
 
 from ani_rag.adapter import ReadResult, canonical_source_item_url
+from ani_rag.article_credits import director_answer_hint, reported_credit_refs
 from ani_rag.models import (
     CollectionMethod, CurationContext, EvidenceDocument, EvidenceExcerpt, EvidenceType, WorkLinkStatus,
 )
 from ani_rag.retrieval import EvidenceChunk, RetrievedEvidence
+from ani_rag.reported_interview import reported_interview_turns
+from ani_rag.publisher_interview import director_answer
+from ani_rag.translated_interview import translated_interview_turn
 
-WEB_ASSESSMENT_POLICY_VERSION = "work-and-quoted-sources-v6-linked-credits"
+WEB_ASSESSMENT_POLICY_VERSION = "work-and-quoted-sources-v7-credited-translations"
 
 
 class WebSourceWorkConflict(RuntimeError):
@@ -36,7 +40,8 @@ def web_quote_chunk_id(url: str, title: str, body: str, passage: str) -> str:
     return "quote_" + hashlib.sha256((document_id + "\n" + passage).encode()).hexdigest()
 
 
-def interview_speaker_label(body: str, speaker: str, context: str, passage: str) -> str | None:
+def interview_speaker_label(body: str, speaker: str, context: str, passage: str, *,
+                            title: str = "", url: str = "") -> str | None:
     """Bind a direct answer to its printed speaker, including a Japanese surname label."""
     if not speaker.strip() or not passage.strip() or context not in body or passage not in context:
         return None
@@ -71,6 +76,13 @@ def interview_speaker_label(body: str, speaker: str, context: str, passage: str)
     if (re.search(rf"{name}\s+{says}[\s,:：\"“「-]*$", before, re.I)
             or re.match(rf"^[\s,\"”」-]*(?:{says}\s+{name}|{name}\s+{says})(?:\W|$)", after, re.I)):
         return speaker
+    if title and url:
+        guest = director_answer(title, url, body)
+        if guest and (guest.speaker, guest.answer, guest.answer) == (speaker, context, passage):
+            return speaker
+        turn = translated_interview_turn(title, url, body)
+        if turn and (turn.speaker, turn.context, turn.passage) == (speaker, context, passage):
+            return speaker
     return None
 
 
@@ -106,7 +118,27 @@ def attach_web_quotes(
         passage, speaker, context = (quote.get(k) for k in ("claim", "speaker", "attribution_excerpt"))
         if not all(isinstance(v, str) and v.strip() for v in (passage, speaker, context)):
             raise ValueError("Missing interview passage or speaker")
-        if interview_speaker_label(body, speaker, context, passage) != speaker:
+        if "translation_credit" in quote:
+            turn = translated_interview_turn(title, url, body)
+            if (not turn or quote["translation_credit"] != turn.translation_credit
+                    or (turn.speaker, turn.context, turn.passage) != (speaker, context, passage)):
+                raise ValueError("Translation credit differs from the stored article")
+        elif quote.get("single_guest"):
+            cited = set(quote.get("speaker_context_chunk_ids") or ())
+            refs = {chunk.chunk_id: chunk for chunk in retrieval.chunks if chunk.chunk_id in cited}
+            hint = director_answer_hint(title, url, body, refs)
+            if not hint or (hint["speaker"], hint["attribution_excerpt"], hint["printed_answer"]) != (speaker, context, passage):
+                raise ValueError("Interview guest or edition credit differs from the assessed evidence")
+        elif quote.get("reported_speech"):
+            cited = set(quote.get("speaker_context_chunk_ids") or ())
+            credit_chunks = {chunk.chunk_id: chunk for chunk in retrieval.chunks if chunk.chunk_id in cited}
+            if not any(
+                (turn.speaker, turn.context, turn.passage) == (speaker, context, passage)
+                and reported_credit_refs(turn, credit_chunks)
+                for turn in reported_interview_turns(body)
+            ):
+                raise ValueError("Reported quotation or edition credit differs from the assessed evidence")
+        elif interview_speaker_label(body, speaker, context, passage) != speaker:
             raise ValueError("Interview attribution differs from the stored article")
         chunk_id = web_quote_chunk_id(url, title, body, passage)
         if tuple(quote.get("chunk_ids") or ()) != (chunk_id,):

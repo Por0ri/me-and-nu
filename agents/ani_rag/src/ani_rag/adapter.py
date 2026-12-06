@@ -12,6 +12,23 @@ from ani_rag.models import EvidenceExcerpt
 from ani_rag.models import RagContentType
 
 
+class TemporarySourcePageError(RuntimeError):
+    """The upstream page currently serves an error document instead of the article."""
+
+    safe_summary = "source_temporarily_unavailable"
+
+
+_TEMPORARY_ERROR_TITLE = re.compile(
+    r"(?:HTTP(?:/\d(?:\.\d)?)?\s+)?(?:502\s+Bad Gateway|503\s+Service (?:Temporarily )?Unavailable|504\s+Gateway Time[- ]?out)",
+    re.IGNORECASE,
+)
+
+
+def is_temporary_error_page(title: str, body: str) -> bool:
+    heading = body.lstrip().partition("\n")[0].lstrip("# ").strip()
+    return any(_TEMPORARY_ERROR_TITLE.fullmatch(line.strip()) for line in (title, heading))
+
+
 class PageReadProvenanceError(PermissionError):
     """The provider did not establish an in-scope route to the returned page."""
 

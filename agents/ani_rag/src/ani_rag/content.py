@@ -14,6 +14,7 @@ from ani_rag.models import EvidenceDocument, RagContentType
 from ani_rag.interview_story import interview_subject
 from ani_rag.people_subject import people_subjects
 from ani_rag.retrieval import RetrievedEvidence
+from ani_rag.theme_evidence import music_passage_needs_subject
 
 TEXT_ONLY_ASSET_ID = "text_only_gradient"
 DESIGNED_COVERS = frozenset({"beginner_guide", "cast_intro_grid", "fan_recommendation"})
@@ -31,6 +32,11 @@ def web_claims_can_generate(
     """A supported story matters more than how many pieces its text was cut into."""
     if not claims or (content_type is RagContentType.PEOPLE and not people_subjects(claims)):
         return False
+    if content_type is RagContentType.MUSIC and any(
+        item.get("kind") != "attributed_quote" and music_passage_needs_subject(str(item.get("claim") or ""))
+        for item in claims
+    ):
+        return False  # Older queued credits can still be missing the song they describe.
     if (source and interview_subject(str(source.get("title") or ""), str(source.get("original_text") or ""),
                                      str(source.get("url") or ""))
             and not any(item.get("interview_answer") for item in claims)):
@@ -62,7 +68,7 @@ def web_claims_for_generation(
             continue
         claim = {"claim": item["claim"], "evidence_refs": [citation_ref_by_chunk[key] for key in ids]}
         claim.update({key: item[key] for key in (
-            "kind", "standalone", "speaker", "attribution_excerpt", "people_credit", "interview_answer",
+            "kind", "standalone", "speaker", "attribution_excerpt", "people_credit", "interview_answer", "translation_credit",
         ) if key in item})
         result.append(claim)
     return result

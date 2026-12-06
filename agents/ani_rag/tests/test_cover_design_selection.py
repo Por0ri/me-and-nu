@@ -161,6 +161,12 @@ class GenerationContractTests(unittest.IsolatedAsyncioTestCase):
         for revision in (False, True):
             with self.subTest(revision=revision):
                 worker, model = self.web_generation_worker((cover, ending), revision=revision)
+                retrieved = worker.retriever.retrieve.return_value
+                worker.retriever.retrieve.return_value = replace(
+                    retrieved,
+                    documents=(replace(retrieved.documents[0], menu_work_ids=(1, 23, 47)),),
+                    chunks=(replace(retrieved.chunks[0], menu_work_ids=(1, 23, 47)),),
+                )
                 attempt_deck = final_deck = deck
                 if revision:
                     loid_page = {**deck["cards"][1], "headline": "로이드 포저"}
@@ -182,6 +188,9 @@ class GenerationContractTests(unittest.IsolatedAsyncioTestCase):
                     self.assertTrue(await worker.run_once())
                 worker.drafts.save.assert_awaited_once()
                 draft = worker.drafts.save.await_args.args[0]
+                self.assertEqual(draft.menu_work_ids, (1,))
+                self.assertEqual(worker.images.candidates_for.await_args.kwargs["menu_work_ids"], (1,))
+                self.assertEqual(worker.queues.enqueue.await_args.args[0].payload["menu_work_ids"], (1,))
                 self.assertEqual([card.role for card in draft.cards], ["cover", "ending"])
                 self.assertEqual(draft.cards[1].image_asset_id, replacement.asset_id if revision else ending.asset_id)
                 self.assertEqual(worker.queues.enqueue.await_args.args[0].queue, QueueName.REVIEW)
@@ -206,6 +215,66 @@ class GenerationContractTests(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaisesRegex(ValueError, "at least 2 distinct"):
                     await worker.generation.generate(evidence(RagContentType.GUIDE, [1]), image_candidates=sources)
                 model.generate_json.assert_not_awaited()
+
+    async def test_explicit_multiple_subjects_survive_a_shared_reference(self):
+        retrieved = evidence(RagContentType.GUIDE, [1])
+        retrieved = replace(retrieved, menu_work_ids=(2, 1),
+                            documents=(replace(retrieved.documents[0], menu_work_ids=(1, 2, 99)),),
+                            chunks=(replace(retrieved.chunks[0], menu_work_ids=(1, 2, 99)),))
+        claims = [{"text": "Fact", "evidence_refs": ["C1"], "attribution": None}]
+        deck = {"title": "Two titles", "summary": "Summary", "keywords": ["guide"], "editorial_angle": "Compare",
+                "cover_mode": "regular", "ending_mode": "ending",
+                "cards": [{"role": role, "image_asset_id": key, "headline": "Headline", "body": "Text",
+                           "claims": claims} for role, key in (("cover", "first"), ("ending", "second"))]}
+        model = AsyncMock()
+        model.generate_json.side_effect = [deck, {"body": "Article", "claims": claims}]
+        service = EvidenceBoundGenerationService(model)
+        with patch("ani_rag.model_services.direct_card_layouts", side_effect=lambda _, cards, assets: cards):
+            draft = await service.generate(retrieved, image_candidates=(asset("first"), asset("second", 2)))
+        self.assertEqual(draft.menu_work_ids, (2, 1))
+        with self.assertRaisesRegex(ValueError, "confirmed work"):
+            await service.generate(replace(retrieved, menu_work_ids=()), primary_web_source={"url": "https://example.org"})
+
+    async def test_unavailable_interview_portrait_reframes_the_card_about_the_work(self):
+        posters = [asset(key, role="poster:art", source_native_id=key)
+                   for key in ("wrong", "work-still", "cover")]
+        worker, _ = self.web_generation_worker(posters)
+        query = "Naoko Yamada director portrait photo"
+        worker.generation.generate = AsyncMock(side_effect=[
+            ImageCopyMismatchError("Shows a character", image_asset_id="wrong", search_subject=query),
+            ImageCopyMismatchError("Insufficient artwork", image_asset_id="work-still"),
+        ])
+        with patch("ani_rag.workers.interview_image_speaker", return_value="Naoko Yamada"), \
+             patch("ani_rag.workers.interview_image_query", return_value=query):
+            self.assertTrue(await worker.run_once())
+        first_search, targeted_search, _ = worker.images.search_for_generation.await_args_list
+        self.assertTrue(first_search.kwargs["person_portrait"])
+        self.assertTrue(targeted_search.kwargs["person_portrait"])
+        second = worker.generation.generate.await_args_list[1]
+        self.assertIn("verified production decision or remark", second.kwargs["revision_instructions"][-1])
+        self.assertNotIn("Keep the featured subject", second.kwargs["revision_instructions"][-1])
+
+    async def test_blurry_catalog_art_uses_local_larger_original_before_another_paid_search(self):
+        def poster(key, width, height):
+            return asset(key, role="poster:art", source_native_id="4", width=width, height=height)
+
+        blurry = poster("blurry", 600, 800)
+        same_size = poster("same-size", 600, 800)
+        smaller = poster("smaller", 500, 750)
+        sharper = poster("sharper", 900, 1200)
+        cover = asset("cover", role="cover:art", source_native_id="4", width=1080, height=720)
+        worker, _ = self.web_generation_worker((blurry, smaller, same_size, sharper, cover))
+        worker.generation.generate = AsyncMock(side_effect=[
+            ImageCopyMismatchError("Too soft", image_asset_id=blurry.asset_id, requires_sharper_source=True),
+            ImageCopyMismatchError("Wrong subject", image_asset_id=sharper.asset_id),
+        ])
+        self.assertTrue(await worker.run_once())
+        attempts = worker.generation.generate.await_args_list
+        self.assertEqual(len(attempts), 2)
+        self.assertEqual([a.asset_id for a in attempts[1].kwargs["image_candidates"]], ["sharper", "cover"])
+        # Initial search, then the unrelated-subject failure. The sharpening retry used local art.
+        self.assertEqual(worker.images.search_for_generation.await_count, 2)
+        self.assertEqual(worker.queues.save.await_args.args[0].status, QueueStatus.BLOCKED)
 
     async def test_image_revision_excludes_rejected_originals_and_searches_for_the_intended_subject(self):
         rejected = asset("other-season", role="poster:original", source_native_id="101")
