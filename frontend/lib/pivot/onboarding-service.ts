@@ -32,11 +32,27 @@ export function nicknameRuleBreaks(typed: string): { length: boolean; characters
 }
 
 export const NICKNAME_TAKEN_MESSAGE = "중복된 닉네임입니다";
-/** 욕설 · 선정적인 말이 든 닉네임 (2026-11-25, 서버 app/core/profanity 가 reason "banned" 로 알려 준다) */
+/** 욕설 · 선정적인 말 (2026-11-25, 서버 app/core/profanity 가 reason "banned" 로 알려 준다) 이나
+ *  운영자 · me;nu 로 오해할 낱말 (2026-12-06, isReservedNickname 으로 화면이 먼저 막고 서버도 banned) 이 든 닉네임 */
 export const NICKNAME_BANNED_MESSAGE = "사용할 수 없는 단어가 들어 있어요. 다른 닉네임을 써 주세요.";
+
+/** 운영정책 제5조: 운영자 · 운영진 · me;nu 를 떠올리게 하는 닉네임은 못 쓴다 (2026-12-06 사용자 결정). 이 낱말이 들어 있으면 막는다
+ *  ('운영' 하나로 운영자 · 운영진 · 운영팀이 다 걸린다, 보통 낱말인 '메뉴' 는 넣지 않는다). 서버 backend/app/schemas/onboarding.py 의
+ *  NICKNAME_RESERVED 와 같은 목록이다. 고치면 둘 다 고친다. */
+const NICKNAME_RESERVED = ["운영", "관리자", "어드민", "admin", "미뉴", "menu"];
+/** 걸리는 낱말을 품은 멀쩡한 말: 그 안에서 걸린 건 넘긴다 (badminton 의 admin). */
+const NICKNAME_RESERVED_ALLOWED = ["badminton"];
+
+/** 운영자 · me;nu 로 오해할 낱말이 들어 있는지. 서버처럼 대소문자를 가리지 않고 숫자를 빼고 본다 ('MENU' · '운1영자' 도 걸림). */
+export function isReservedNickname(nickname: string): boolean {
+  let text = nickname.toLowerCase().replace(/[0-9]/g, "");
+  for (const allowed of NICKNAME_RESERVED_ALLOWED) text = text.split(allowed).join(" ");
+  return NICKNAME_RESERVED.some(word => text.includes(word));
+}
+
 export type NicknameCheck = { nickname: string; available: boolean; reason: "invalid" | "banned" | "taken" | null };
 
-/** 저장할 때 서버가 그 닉네임을 욕설 · 선정적인 말로 막았는지. 닉네임 확인이 실패해서 확인 없이 저장한 드문 경우에도
+/** 저장할 때 서버가 그 닉네임을 욕설 · 선정적인 말이나 운영자 · me;nu 로 오해할 낱말로 막았는지. 닉네임 확인이 실패해서 확인 없이 저장한 드문 경우에도
  *  같은 안내를 보여 주려고 쓴다 (서버 문구 NICKNAME_BANNED 의 앞부분으로 알아본다). */
 export function isBannedNicknameError(error: unknown): boolean {
   return error instanceof ApiError && error.status === 422

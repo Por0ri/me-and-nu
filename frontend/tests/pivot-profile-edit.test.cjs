@@ -50,6 +50,9 @@ test('the screen shows the member, keeps 저장하기 off for an unchanged nickn
   assert.match(html, />2\/20</);
   assert.match(html, />2~20자<\/span>, <span>공백·특수문자 제외</);
   assert.match(html, /<button[^>]*disabled=""[^>]*>저장하기<\/button>/);
+  // 2026-12-06: the member's own nickname is not marked even when it holds a reserved word (미뉴), so a photo alone can still be saved.
+  assert.doesNotMatch(html, /사용할 수 없는 단어/);
+  assert.match(html, /aria-invalid="false"/);
   // Onboarding renders the same box, so the two never drift apart.
   const { OnboardingProfileScreen } = loader()('components/pivot/onboarding-profile.tsx');
   const onboarding = renderToStaticMarkup(React.createElement(OnboardingProfileScreen, { profile: { nickname: '' }, onChange() {}, onContinue() {} }));

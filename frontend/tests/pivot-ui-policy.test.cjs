@@ -172,11 +172,26 @@ test('Feed loading screen uses the teammate artwork with the design words',()=>{
 test('Nickname screen waits for the duplicate check and shows a taken nickname in red',()=>{
   const screen=props=>renderToStaticMarkup(React.createElement(OnboardingProfileScreen,{onChange(){},onContinue(){},...props}));
   // A valid nickname still waits (grey) until the check answers; without a check it can start at once.
-  assert.match(screen({profile:{nickname:'미뉴덕후'},checkNickname:async()=>({available:true,reason:null})}),/disabled=""[^>]*>시작하기/);
-  assert.doesNotMatch(screen({profile:{nickname:'미뉴덕후'}}),/disabled=""/);
+  assert.match(screen({profile:{nickname:'애니덕후'},checkNickname:async()=>({available:true,reason:null})}),/disabled=""[^>]*>시작하기/);
+  assert.doesNotMatch(screen({profile:{nickname:'애니덕후'}}),/disabled=""/);
   const taken=screen({profile:{nickname:'공룡'},message:'중복된 닉네임입니다'});
   assert.match(taken,/role="alert">중복된 닉네임입니다</);
   assert.match(taken,/aria-invalid="true"/);
+});
+
+test('Nickname screen blocks words that pass for the operator or me;nu at once, check or no check (2026-12-06)',()=>{
+  const screen=props=>renderToStaticMarkup(React.createElement(OnboardingProfileScreen,{onChange(){},onContinue(){},...props}));
+  for (const nickname of ['운영자','미뉴','미뉴운영자','MENU']) {
+    for (const checkNickname of [undefined,async()=>({available:true,reason:null})]) {
+      const html=screen({profile:{nickname},checkNickname});
+      assert.match(html,/role="alert">사용할 수 없는 단어가 들어 있어요\. 다른 닉네임을 써 주세요\.</,nickname);
+      assert.match(html,/aria-invalid="true"/,nickname);
+      assert.match(html,/disabled=""[^>]*>시작하기/,nickname);
+      assert.doesNotMatch(html,/profileRuleBroken/,nickname);   // the 2~20 rule itself is kept
+    }
+  }
+  // 보통 낱말 메뉴 is fine.
+  assert.doesNotMatch(screen({profile:{nickname:'점심메뉴'}}),/disabled=""|사용할 수 없는 단어/);
 });
 
 test('Nickname screen marks each broken part of the 2~20 rule and starts only with a valid nickname',()=>{
@@ -187,10 +202,10 @@ test('Nickname screen marks each broken part of the 2~20 rule and starts only wi
   assert.match(empty,/>0\/20</);
   assert.match(empty,/<button type="submit"[^>]*disabled=""[^>]*>시작하기<\/button>/);
   assert.doesNotMatch(empty,/profileRuleBroken|약관으로 돌아가기|취향 선택하기|1~30자/);
-  const valid=render('미뉴덕후');
+  const valid=render('애니덕후');
   assert.match(valid,/>4\/20</);
   assert.doesNotMatch(valid,/disabled=""|profileRuleBroken/);
-  for (const [nickname,parts] of [['미',['2~20자']],['가'.repeat(21),['2~20자']],['미뉴 덕후',['공백·특수문자 제외']],['킹갓디노 ',['공백·특수문자 제외']],['!',['2~20자','공백·특수문자 제외']]]) {
+  for (const [nickname,parts] of [['미',['2~20자']],['가'.repeat(21),['2~20자']],['애니 덕후',['공백·특수문자 제외']],['킹갓디노 ',['공백·특수문자 제외']],['!',['2~20자','공백·특수문자 제외']]]) {
     const html=render(nickname);
     assert.match(html,/disabled=""/,nickname);
     for (const part of ['2~20자','공백·특수문자 제외']) (parts.includes(part)?assert.match:assert.doesNotMatch)(html,red(part),`${nickname}: ${part}`);

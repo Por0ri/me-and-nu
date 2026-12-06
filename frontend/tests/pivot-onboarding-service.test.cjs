@@ -57,15 +57,26 @@ function setup(overrides = {}, guard = () => {}) {
 
 test('Profile validation trims nicknames and follows the backend rule (2~20 Korean, English or digits)', () => {
   assert.deepEqual(plain(service.validateOnboardingProfile(profile)), {valid:true,profile:{nickname:'새로운회원'}});
-  for (const nickname of ['미뉴덕후','menu','Menu12','ㅋㅋ','가'.repeat(20),' 미뉴 ']) {
+  for (const nickname of ['애니덕후','anime','Anime12','ㅋㅋ','가'.repeat(20),' 덕후 ']) {
     assert.equal(service.validateOnboardingProfile({nickname}).valid,true,nickname);
   }
-  for (const nickname of ['','  ','미','가'.repeat(21),'미뉴 덕후','미뉴!','me_nu','😀😀']) {
+  for (const nickname of ['','  ','덕','가'.repeat(21),'애니 덕후','애니!','ani_me','😀😀']) {
     assert.equal(service.validateOnboardingProfile({nickname}).valid,false,nickname);
   }
-  assert.equal(service.nicknameProblem('미뉴 덕후'),'characters');
-  assert.equal(service.nicknameProblem('미'),'length');
-  assert.equal(service.nicknameProblem('미뉴덕후'),null);
+  assert.equal(service.nicknameProblem('애니 덕후'),'characters');
+  assert.equal(service.nicknameProblem('덕'),'length');
+  assert.equal(service.nicknameProblem('애니덕후'),null);
+});
+
+test('Nicknames that pass for the operator or me;nu are reserved with the server list (운영정책 제5조, 2026-12-06)', () => {
+  for (const nickname of ['운영자','미뉴','미뉴운영자','운영진','운영팀','진짜운영자','관리자','미뉴관리자','어드민','admin','ADMIN','Admin1',
+    'badmintonadmin','menu','MENU','Menu12','menu공식','미뉴공식','운1영자','미1뉴','me2nu']) {
+    assert.equal(service.isReservedNickname(nickname),true,nickname);
+  }
+  // The ordinary word 메뉴 stays usable, and admin inside badminton is let through.
+  for (const nickname of ['메뉴판','점심메뉴','badminton','Badminton99','애니덕후','렌고쿠']) {
+    assert.equal(service.isReservedNickname(nickname),false,nickname);
+  }
 });
 
 test('Nickname check asks the onboarding API about the typed nickname and fails when the API is off', async () => {
@@ -83,7 +94,7 @@ test('Nickname check asks the onboarding API about the typed nickname and fails 
 test('The screen marks each broken part of what is typed, a space at either end included', () => {
   const breaks = nickname => plain(service.nicknameRuleBreaks(nickname));
   assert.deepEqual(breaks(''), {length:false,characters:false});
-  assert.deepEqual(breaks('미뉴덕후'), {length:false,characters:false});
+  assert.deepEqual(breaks('애니덕후'), {length:false,characters:false});
   assert.deepEqual(breaks('미'), {length:true,characters:false});
   assert.deepEqual(breaks('가'.repeat(21)), {length:true,characters:false});
   assert.deepEqual(breaks('킹갓디노 '), {length:false,characters:true});
