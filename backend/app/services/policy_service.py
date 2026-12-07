@@ -15,6 +15,9 @@ from app.schemas.policy import (
     PoliciesResponse,
 )
 
+# 대화 내용은 그날 자정(한국 시각)에 비운다: 하루도 넘기지 않으므로 0일 (app/services/chat_purge_service.py).
+CHAT_RETENTION = ChatRetention(days=0, status="decided")
+
 
 def validate_consent_inputs(
     items: list[ConsentInput],
@@ -51,7 +54,7 @@ async def get_policies(db: AsyncSession) -> PoliciesResponse:
             for policy in sorted(policies.values(), key=lambda value: value.policy_id)
         ],
         ai_notice=AI_NOTICE,
-        chat_retention=ChatRetention(),
+        chat_retention=CHAT_RETENTION,
     )
 
 

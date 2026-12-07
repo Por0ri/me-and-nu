@@ -68,6 +68,9 @@ async def ask_json(
                     "input": f"{prompt}\n\n(답은 JSON 하나로만)",
                     "text": {"format": {"type": "json_object"}},
                     "max_output_tokens": MAX_OUTPUT_TOKENS,
+                    # OpenAI는 기본으로 응답을 저장해 둔다. 대화는 우리 DB에서도 자정에 비우므로 저장하지 않게 한다.
+                    # 이전 응답을 이어 쓰는 기능(previous_response_id)은 쓰지 않아서 영향이 없다.
+                    "store": False,
                 },
             )
     except httpx.HTTPError as exc:

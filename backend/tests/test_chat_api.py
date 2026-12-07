@@ -706,6 +706,29 @@ async def test_llm_call_caps_output_tokens(monkeypatch):
     assert sent["max_output_tokens"] == llm.MAX_OUTPUT_TOKENS == 2000
 
 
+@pytest.mark.asyncio
+async def test_llm_call_asks_openai_not_to_store_the_conversation(monkeypatch):
+    """대화는 자정에 비우므로 OpenAI 쪽에도 응답을 저장하지 말라고 보낸다 (기본은 저장)."""
+    import json
+
+    import httpx
+
+    from app.integrations import llm
+
+    sent = {}
+
+    def handler(request):
+        sent.update(json.loads(request.content))
+        return httpx.Response(200, json={"output": [{"content": [{"type": "output_text", "text": '{"answer": "응"}'}]}]})
+
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(llm.httpx, "AsyncClient", lambda **kw: real_client(transport=httpx.MockTransport(handler), **kw))
+    monkeypatch.setattr(llm.settings, "llm_key", "test-key")
+    await llm.ask_json("지시", "질문")
+    assert sent["store"] is False
+    assert "previous_response_id" not in sent
+
+
 # ---------- OpenAI 사용량 기록 (비용을 나중에 센다) ----------
 
 def _mock_openai(monkeypatch, payload):

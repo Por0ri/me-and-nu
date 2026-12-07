@@ -17,8 +17,10 @@ async def test_policy_and_session_disclose_ai_generation_with_source_guidance(mo
     assert policies.ai_notice == session.ai_notice == AI_NOTICE
     assert "AI가 생성한 답변" in policies.ai_notice
     assert "출처와 근거를 확인" in policies.ai_notice
-    assert policies.chat_retention.days is None
-    assert policies.chat_retention.status == "undecided"
+    # 대화 내용은 그날 자정에 비운다 (보관 0일).
+    assert policies.chat_retention.days == 0
+    assert policies.chat_retention.status == "decided"
     schema = create_app(enable_dev_api=False).openapi()
     example = schema["paths"]["/api/v1/policies"]["get"]["responses"]["200"]["content"]["application/json"]["example"]
     assert example["aiNotice"] == policies.ai_notice
+    assert example["chatRetention"] == policies.chat_retention.model_dump(by_alias=True)
