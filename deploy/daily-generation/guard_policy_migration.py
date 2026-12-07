@@ -73,7 +73,7 @@ class Migration:
 
     def names(self, journal):
         days = journal.get("days")
-        schedule.require(isinstance(days, list) and days and all(day.get("phase") == "complete" for day in days),
+        schedule.require(isinstance(days, list) and all(day.get("phase") == "complete" for day in days),
                          "guard_migration_requires_completed_schedule")
         return [JOURNAL]
 
@@ -113,7 +113,7 @@ class Migration:
             "plan_sha256": schedule.digest(plan), "backup_directory": str(self.backup),
             "before_policy_sha256": self.old.policy_sha, "after_policy_sha256": self.new.policy_sha,
             "before_journal_sha256": plan["before_files"][JOURNAL],
-            "last_completed_date": journal["days"][-1]["date"],
+            "last_completed_date": journal["days"][-1]["date"] if journal["days"] else None,
             "approved_at": self.approved_at, "reason": self.reason})
         return {JOURNAL: encoded(journal)}
 
@@ -183,7 +183,7 @@ class Migration:
             receipt = {"status": "cost_guard_migrated_inactive", "plan_sha256": reviewed_sha256,
                 "new_policy_path": str(self.new_policy_path), "new_policy_sha256": self.new.policy_sha,
                 "new_policy_file_sha256": manifest["new_policy_file_sha256"], "max_attempts": 40,
-                "cost_guard": self.new_policy["cost_guard"], "last_completed_date": journal["days"][-1]["date"],
+                "cost_guard": self.new_policy["cost_guard"], "last_completed_date": journal["days"][-1]["date"] if journal["days"] else None,
                 "effective": "next_scheduled_day", "generation_enabled": False, "llm_calls": 0,
                 "queue_writes": 0, "service_db_writes": 0, "checkpoint_writes": 0}
             schedule.save_json(self.backup / "receipt.json", receipt, immutable=True)

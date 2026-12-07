@@ -127,6 +127,22 @@ class GuardPolicyMigrationTests(unittest.TestCase):
         self.assertEqual((self.backup / "before-0.bin").read_bytes(), before[JOURNAL])
         self.assertEqual(len(self.migration.new.load_journal()["cost_guard_binding_history"]), 1)
 
+    def test_empty_schedule_rebinds_with_null_last_completed_date(self):
+        # 과거 완료 날을 모두 건너뛴 '새 출발'(days=[]) 상태에서도 상한 정책으로 재바인딩된다.
+        journal = s.read_json(self.f.state / JOURNAL)
+        journal["days"] = []
+        s.save_json(self.f.state / JOURNAL, journal)
+        migration = self.make()
+        plan = migration.plan()
+        self.assertEqual(plan["source_journal"]["days"], [])
+        report = migration.apply(plan, s.digest(plan))
+        self.assertEqual((report["status"], report["max_attempts"]), ("cost_guard_migrated_inactive", 40))
+        self.assertIsNone(report["last_completed_date"])
+        new_journal = migration.new.load_journal()
+        self.assertEqual(new_journal["days"], [])
+        self.assertEqual(new_journal["policy_sha256"], migration.new.policy_sha)
+        self.assertIsNone(new_journal["cost_guard_binding_history"][-1]["last_completed_date"])
+
     def test_unfinished_day_changed_inputs_or_active_schedule_block_before_any_write(self):
         before = self.snapshot()
         for case in ("digest", "quiescence", "old_policy", "checkpoint", "journal"):
