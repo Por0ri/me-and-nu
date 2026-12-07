@@ -10,7 +10,15 @@ from app.api.deps import require_csrf, require_onboarding
 from app.db.session import get_db
 from app.integrations.dictionary import FactLine
 from app.main import create_app
-from app.schemas.chat import ChatMessageAccepted, ChatMessageCreate
+from app.schemas.chat import (
+    ChatHistoryMessage,
+    ChatMessageAccepted,
+    ChatMessageCreate,
+    ChatMessageListResponse,
+    ChatSessionListResponse,
+    ChatSessionSummary,
+)
+from app.schemas.feed import FeedCard
 from app.services import chat_service
 
 
@@ -28,8 +36,8 @@ def _assistant(**fields):
 
 def test_chat_routes_are_registered():
     paths = create_app(enable_dev_api=False).openapi()["paths"]
-    assert set(paths["/api/v1/chat/sessions"]) == {"post"}
-    assert set(paths["/api/v1/chat/sessions/{sessionId}/messages"]) == {"post"}
+    assert set(paths["/api/v1/chat/sessions"]) == {"get", "post"}
+    assert set(paths["/api/v1/chat/sessions/{sessionId}/messages"]) == {"get", "post"}
     assert set(paths["/api/v1/chat/jobs/{jobId}"]) == {"get"}
 
 
@@ -282,6 +290,53 @@ def test_day_start_follows_korean_date():
     # 한국 11/12 01:30 과 11/12 23:59 는 둘 다 한국 11/12 0시(= UTC 11/11 15:00)부터 센다
     assert chat_service._day_start(datetime(2026, 11, 11, 16, 30, tzinfo=utc)) == datetime(2026, 11, 11, 15, tzinfo=utc)
     assert chat_service._day_start(datetime(2026, 11, 12, 14, 59, tzinfo=utc)) == datetime(2026, 11, 11, 15, tzinfo=utc)
+
+
+def test_session_ends_at_next_korean_midnight():
+    utc = timezone.utc
+    # 한국 12/07 0시 정각에 만든 대화도, 23:59:59 에 만든 대화도 한국 12/08 0시(= UTC 12/07 15:00)에 끝난다
+    assert chat_service._next_day_start(datetime(2026, 12, 6, 15, tzinfo=utc)) == datetime(2026, 12, 7, 15, tzinfo=utc)
+    assert chat_service._next_day_start(datetime(2026, 12, 7, 14, 59, 59, tzinfo=utc)) == datetime(2026, 12, 7, 15, tzinfo=utc)
+
+
+def _frozen_now(monkeypatch, moment):
+    """chat_service 가 보는 지금 시각을 moment 로 고정한다."""
+    class Frozen(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return moment.astimezone(tz) if tz else moment
+
+    monkeypatch.setattr(chat_service, "datetime", Frozen)
+
+
+@pytest.mark.asyncio
+async def test_new_session_records_when_it_ends(monkeypatch):
+    _frozen_now(monkeypatch, datetime(2026, 12, 7, 14, 59, tzinfo=timezone.utc))  # 한국 12/07 23:59
+    monkeypatch.setattr(chat_service, "require_active_tap", AsyncMock(return_value=SimpleNamespace(tap_id=4)))
+    added = []
+
+    async def commit():
+        added[0].chat_session_id = 101
+
+    db = SimpleNamespace(add=added.append, commit=AsyncMock(side_effect=commit))
+    response = await chat_service.create_session(db, 1, 1, None)
+    assert added[0].expires_at == datetime(2026, 12, 7, 15, tzinfo=timezone.utc)  # 한국 12/08 0시
+    assert response.model_dump(by_alias=True, mode="json")["expiresAt"] == "2026-12-07T15:00:00Z"
+
+
+@pytest.mark.asyncio
+async def test_question_to_ended_session_is_not_found():
+    """자정이 지나 끝난 대화(끝나는 시각이 없는 옛 대화 포함)에는 질문을 받지 않는다. 화면은 404 를 받으면 새 대화를 연다."""
+    from sqlalchemy.dialects import postgresql
+
+    asked = []
+    db = SimpleNamespace(scalar=AsyncMock(side_effect=lambda stmt: asked.append(stmt)), execute=AsyncMock())
+    request = ChatMessageCreate(client_message_id="11111111-1111-4111-8111-111111111111", content="자정 넘어 질문")
+    with pytest.raises(chat_service.ApiError) as error:
+        await chat_service.post_message(db, 1, 5, request)
+    assert (error.value.status_code, error.value.code) == (404, "CHAT_SESSION_NOT_FOUND")
+    assert "chat_session.expires_at > " in str(asked[0].compile(dialect=postgresql.dialect()))
+    db.execute.assert_not_awaited()  # 하루 한도를 세기 전에 끝난다
 
 
 @pytest.mark.asyncio
@@ -746,3 +801,118 @@ async def test_failed_answer_still_keeps_llm_usage(monkeypatch):
 
     failed = await chat_service.get_job(_db_returning((_assistant(notices=job.notices), object())), 1, 9001)
     assert failed.status == "failed"
+
+
+# ---------- 오늘 대화 다시 불러오기 (API-049 · API-051) ----------
+
+def _feed_card(content_id):
+    return FeedCard(id=content_id, topic_id=1, title=f"글 {content_id}", production_type="ai",
+                    source_name="me;nu", source_url="https://example.com")
+
+
+def _row(message_id, role, body="", **fields):
+    base = dict(chat_message_id=message_id, sender_role=role, message_body=body, result_type=None,
+                notices=None, answer_sources=None, written_at=datetime(2026, 12, 7, 3, tzinfo=timezone.utc))
+    return SimpleNamespace(**{**base, **fields})
+
+
+@pytest.mark.asyncio
+async def test_today_sessions_are_unexpired_ones_with_questions_newest_first():
+    from sqlalchemy.dialects import postgresql
+
+    asked, ends = datetime(2026, 12, 7, 3, tzinfo=timezone.utc), datetime(2026, 12, 7, 15, tzinfo=timezone.utc)
+    home = SimpleNamespace(chat_session_id=11, anchor_content_id=None, session_title="체인소맨 같은 애니 찾아줘",
+                           last_message_at=asked, expires_at=ends)
+    detail = SimpleNamespace(chat_session_id=10, anchor_content_id=301, session_title="이 글 핵심만 짧게 알려줘",
+                             last_message_at=asked, expires_at=ends)
+    statements = []
+
+    async def execute(statement):
+        statements.append(statement)
+        return SimpleNamespace(all=lambda: [(home, 1), (detail, 1)])
+
+    response = await chat_service.list_today_sessions(SimpleNamespace(execute=execute), 7)
+    body = response.model_dump(by_alias=True, mode="json")
+    assert [(item["sessionId"], item["topicId"], item["anchorContentId"]) for item in body["items"]] == [
+        (11, 1, None), (10, 1, 301)]
+    assert body["items"][0]["title"] == "체인소맨 같은 애니 찾아줘"
+    assert body["items"][0]["expiresAt"] == "2026-12-07T15:00:00Z"
+    sql = str(statements[0].compile(dialect=postgresql.dialect()))
+    assert "chat_session.user_id = " in sql and "chat_session.status = " in sql
+    assert "chat_session.expires_at > " in sql and "chat_session.last_message_at IS NOT NULL" in sql
+    assert "ORDER BY chat_session.last_message_at DESC, chat_session.chat_session_id DESC" in sql
+
+
+@pytest.mark.asyncio
+async def test_messages_come_oldest_first_with_answers_shaped_like_jobs(monkeypatch):
+    rows = [  # DB 는 최근 것부터 준다
+        _row(8, "assistant"),  # 아직 만드는 중
+        _row(7, "user", "마지막 질문"),
+        _row(6, "assistant", "이것도 봐.", result_type="answer", notices=[],
+             answer_sources=[{"kind": "card", "contentId": 40}, {"kind": "card", "contentId": 38}]),
+        _row(5, "user", "하나 더 찾아줘"),
+        _row(4, "assistant", notices=[{"code": chat_service.FAILED, "message": "답변 생성에 실패했습니다."}]),
+        _row(3, "user", "실패한 질문"),
+        _row(2, "assistant", "이 두 개부터 봐.", result_type="answer", notices=[],
+             answer_sources=[{"kind": "card", "contentId": 38}, {"kind": "card", "contentId": 37},
+                             {"kind": "card", "contentId": 39}]),
+        _row(1, "user", "체인소맨 같은 애니 찾아줘"),
+    ]
+    session = SimpleNamespace(chat_session_id=5, tap_id=4)
+    db = SimpleNamespace(scalar=AsyncMock(return_value=session),
+                         scalars=AsyncMock(return_value=SimpleNamespace(all=lambda: rows)))
+    cards = AsyncMock(return_value=[_feed_card(38), _feed_card(37), _feed_card(40)])  # 39 는 그새 내려간 글
+    monkeypatch.setattr(chat_service, "_cards", cards)
+
+    body = (await chat_service.list_messages(db, 7, 5)).model_dump(by_alias=True, mode="json")
+    assert body["sessionId"] == 5
+    assert [(item["messageId"], item["role"]) for item in body["items"]] == [
+        (1, "user"), (2, "assistant"), (3, "user"), (4, "assistant"),
+        (5, "user"), (6, "assistant"), (7, "user"), (8, "assistant")]
+    question, answer = body["items"][0], body["items"][1]
+    assert (question["content"], question["job"]) == ("체인소맨 같은 애니 찾아줘", None)
+    assert answer["content"] is None
+    assert (answer["job"]["jobId"], answer["job"]["status"]) == (2, "completed")
+    assert answer["job"]["result"]["content"] == "이 두 개부터 봐."
+    assert [card["id"] for card in answer["job"]["result"]["contents"]] == [38, 37]  # 고른 순서, 내려간 글은 빠짐
+    assert [card["id"] for card in body["items"][5]["job"]["result"]["contents"]] == [40, 38]
+    assert (body["items"][3]["job"]["status"], body["items"][3]["job"]["error"]["code"]) == ("failed", "GENERATION_FAILED")
+    assert (body["items"][7]["job"]["status"], body["items"][7]["job"]["result"]) == ("processing", None)
+    cards.assert_awaited_once()  # 카드는 대화 전체에서 한 번에 만든다 (같은 글은 한 번만)
+    assert cards.await_args.args[2:] == (session, [38, 37, 39, 40])
+
+
+@pytest.mark.asyncio
+async def test_messages_of_ended_or_others_session_are_not_found():
+    db = SimpleNamespace(scalar=AsyncMock(return_value=None), scalars=AsyncMock())
+    with pytest.raises(chat_service.ApiError) as error:
+        await chat_service.list_messages(db, 7, 5)
+    assert (error.value.status_code, error.value.code) == (404, "CHAT_SESSION_NOT_FOUND")
+    db.scalars.assert_not_awaited()
+
+
+def test_history_routes_answer_in_camel_case_without_csrf(monkeypatch):
+    api = create_app(enable_dev_api=False)
+    database = object()
+
+    async def override_database():
+        yield database
+
+    api.dependency_overrides[get_db] = override_database
+    api.dependency_overrides[require_onboarding] = lambda: SimpleNamespace(user_id=23)
+    ends = datetime(2026, 12, 7, 15, tzinfo=timezone.utc)
+    sessions = AsyncMock(return_value=ChatSessionListResponse(items=[
+        ChatSessionSummary(session_id=11, topic_id=1, last_message_at=ends, expires_at=ends)]))
+    messages = AsyncMock(return_value=ChatMessageListResponse(session_id=11, items=[
+        ChatHistoryMessage(message_id=1, role="user", content="질문", written_at=ends)]))
+    monkeypatch.setattr(chat_service, "list_today_sessions", sessions)
+    monkeypatch.setattr(chat_service, "list_messages", messages)
+    with TestClient(api) as client:
+        listed = client.get("/api/v1/chat/sessions")
+        read = client.get("/api/v1/chat/sessions/11/messages")
+    assert listed.status_code == 200 and read.status_code == 200
+    assert listed.json()["items"][0]["sessionId"] == 11 and listed.json()["items"][0]["anchorContentId"] is None
+    assert read.json()["items"][0] == {"messageId": 1, "role": "user", "content": "질문",
+                                       "writtenAt": "2026-12-07T15:00:00Z", "job": None}
+    sessions.assert_awaited_once_with(database, 23)
+    messages.assert_awaited_once_with(database, 23, 11)

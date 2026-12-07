@@ -1,7 +1,9 @@
-"""AI 대화: 세션 만들기, 질문 받기, 답 만들기(제한형 RAG), 답 조회.
+"""AI 대화: 세션 만들기, 질문 받기, 답 만들기(제한형 RAG), 답 조회, 오늘 대화 다시 불러오기.
 
 답은 요청 경로 밖(백그라운드)에서 만든다. 질문을 받으면 빈 assistant 메시지를
 먼저 만들어 그 ID를 jobId로 돌려주고, 답이 채워지면 completed가 된다.
+대화는 만든 날 다음 날 0시(한국 시각)에 끝난다. 그날 안에는 화면을 새로 열어도 목록 · 메시지로 이어 보고,
+자정이 지나면 목록에서 빠지고 질문도 받지 않는다 (화면은 404 를 받으면 새 대화를 연다).
 근거는 두 곳에서만 찾는다: 현재 분야의 공개 콘텐츠(보고 있는 글 + 질문과 겹치는 글)와
 정보사전(질문 속 이름 + 보고 있는 글의 작품에 대한 사실, 출처 · 근거 주소 포함).
 글 찾기 질문이면 조건에 맞는 공개 글을 후보로 넘기고(chat_finder), LLM 이 고른 글을 카드로 돌려준다.
@@ -32,12 +34,16 @@ from app.repositories import recommendation_repository as recommendation_repo
 from app.repositories.content_work_repository import MENU_WORK_PROVIDER
 from app.schemas.chat import (
     ChatFactSource,
+    ChatHistoryMessage,
     ChatJobError,
     ChatJobResponse,
     ChatJobResult,
     ChatMessageAccepted,
     ChatMessageCreate,
+    ChatMessageListResponse,
+    ChatSessionListResponse,
     ChatSessionResponse,
+    ChatSessionSummary,
     ChatSource,
 )
 from app.schemas.feed import FeedCard
@@ -72,6 +78,9 @@ MAX_FACT_SOURCES = 5
 DAILY_LIMIT = "CHAT_DAILY_LIMIT"
 SERVICE_DAILY_LIMIT = "CHAT_SERVICE_DAILY_LIMIT"  # 모든 사용자를 합친 하루 상한
 KST = timezone(timedelta(hours=9))  # 하루 질문 수는 한국 날짜로 센다 (한국은 서머타임이 없다)
+# 다시 불러올 때 한 번에 주는 양. 한 사람 하루 질문 한도(기본 50)면 다 들어간다
+SESSION_LIST_LIMIT = 100
+HISTORY_LIMIT = 100  # 한 대화의 최근 메시지 (질문 · 답 50쌍)
 
 
 # ---------- 세션·메시지 ----------
@@ -84,20 +93,26 @@ async def create_session(
         content = await content_repo.get_public_content(db, anchor_content_id, topic_id)
         if content is None:
             raise ApiError(422, "CHAT_TOPIC_MISMATCH", "대화 분야와 콘텐츠 분야가 다릅니다.")
-    session = ChatSession(user_id=user_id, tap_id=tap.tap_id, anchor_content_id=anchor_content_id)
+    expires_at = _next_day_start(datetime.now(timezone.utc))
+    session = ChatSession(
+        user_id=user_id, tap_id=tap.tap_id, anchor_content_id=anchor_content_id, expires_at=expires_at
+    )
     db.add(session)
     await db.commit()
     return ChatSessionResponse(
-        session_id=session.chat_session_id, topic_id=topic_id, anchor_content_id=anchor_content_id
+        session_id=session.chat_session_id, topic_id=topic_id, anchor_content_id=anchor_content_id,
+        expires_at=expires_at,
     )
 
 
 async def _owned_session(db: AsyncSession, user_id: int, session_id: int) -> ChatSession:
+    """내 대화 중 아직 안 끝난 것. 자정이 지나 끝난 대화와 끝나는 시각이 없는 옛 대화는 404 다."""
     session = await db.scalar(
         select(ChatSession).where(
             ChatSession.chat_session_id == session_id,
             ChatSession.user_id == user_id,
             ChatSession.status == "active",
+            ChatSession.expires_at > datetime.now(timezone.utc),
         )
     )
     if session is None:
@@ -122,6 +137,11 @@ def _day_start(now: datetime) -> datetime:
     """now 가 속한 한국 날짜의 0시 (UTC 시각으로)."""
     local = now.astimezone(KST)
     return local.replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
+
+
+def _next_day_start(now: datetime) -> datetime:
+    """now 가 속한 한국 날짜 다음 날의 0시 (UTC 시각으로). 대화는 이때 끝난다."""
+    return _day_start(now) + timedelta(days=1)
 
 
 async def _check_daily_limit(db: AsyncSession, user_id: int) -> None:
@@ -213,20 +233,39 @@ async def get_job(db: AsyncSession, user_id: int, job_id: int) -> ChatJobRespons
     if row is None:
         raise ApiError(404, "CHAT_JOB_NOT_FOUND", "답변 작업을 찾을 수 없습니다.")
     message, session = row
-    notices = message.notices or []
-    codes = {notice.get("code") for notice in notices}
-    if FAILED in codes:
+    card_ids = _card_ids(message) if _job_status(message) == "completed" else []
+    return _job_view(message, await _cards(db, user_id, session, card_ids) if card_ids else [])
+
+
+def _job_status(message: ChatMessage) -> str:
+    """답 줄의 상태: 실패 표시가 있으면 failed, 결과 종류가 아직 없으면 processing, 아니면 completed."""
+    if any(notice.get("code") == FAILED for notice in message.notices or []):
+        return "failed"
+    return "processing" if message.result_type is None else "completed"
+
+
+def _card_ids(message: ChatMessage) -> list[int]:
+    """답에 고른 글 번호 (고른 순서). 카드는 이 번호로 조회할 때마다 새로 만든다."""
+    return [s["contentId"] for s in message.answer_sources or []
+            if s.get("kind") == CARD_SOURCE and isinstance(s.get("contentId"), int)]
+
+
+def _job_view(message: ChatMessage, contents: list[FeedCard]) -> ChatJobResponse:
+    """답 줄 하나를 API-053 응답 모양으로 (답 조회 · 메시지 목록이 같이 쓴다). contents 는 미리 만든 카드다."""
+    job_id = message.chat_message_id
+    status = _job_status(message)
+    if status == "failed":
         return ChatJobResponse(
             job_id=job_id,
             status="failed",
             error=ChatJobError(code=FAILED, message="답변 생성에 실패했습니다."),
         )
-    if message.result_type is None:
+    if status == "processing":
         return ChatJobResponse(job_id=job_id, status="processing")
+    notices = message.notices or []
+    codes = {notice.get("code") for notice in notices}
     target = next((n for n in notices if n.get("code") == TOPIC_SWITCH), None)
     stored = message.answer_sources or []
-    card_ids = [s["contentId"] for s in stored
-                if s.get("kind") == CARD_SOURCE and isinstance(s.get("contentId"), int)]
     return ChatJobResponse(
         job_id=job_id,
         status="completed",
@@ -238,7 +277,7 @@ async def get_job(db: AsyncSession, user_id: int, job_id: int) -> ChatJobRespons
             fact_sources=[
                 ChatFactSource(name=s["name"], url=s["url"]) for s in stored if s.get("kind") == DICTIONARY_SOURCE
             ],
-            contents=await _cards(db, user_id, session, card_ids) if card_ids else [],
+            contents=contents,
             notices=[n for n in notices if n.get("code") not in INTERNAL_NOTICES],
             context_coverage=(
                 "partial" if INSUFFICIENT in codes
@@ -269,6 +308,76 @@ async def _cards(db: AsyncSession, user_id: int, session: ChatSession, content_i
         if card is not None:
             cards.append(card)
     return cards
+
+
+# ---------- 오늘 대화 다시 불러오기 ----------
+
+async def list_today_sessions(db: AsyncSession, user_id: int) -> ChatSessionListResponse:
+    """내 오늘 대화 목록 (API-049): 아직 안 끝났고 질문이 하나라도 있는 대화를 마지막 질문이 최근인 순으로.
+
+    화면은 이 중 지금 장소(홈 · 보고 있는 글)에 맞는 대화를 골라 메시지를 불러온다.
+    """
+    rows = (
+        await db.execute(
+            select(ChatSession, Tap.topic_id)
+            .join(Tap, Tap.tap_id == ChatSession.tap_id)
+            .where(
+                ChatSession.user_id == user_id,
+                ChatSession.status == "active",
+                ChatSession.expires_at > datetime.now(timezone.utc),
+                ChatSession.last_message_at.is_not(None),
+            )
+            .order_by(ChatSession.last_message_at.desc(), ChatSession.chat_session_id.desc())
+            .limit(SESSION_LIST_LIMIT)
+        )
+    ).all()
+    return ChatSessionListResponse(items=[
+        ChatSessionSummary(
+            session_id=session.chat_session_id, topic_id=topic_id, anchor_content_id=session.anchor_content_id,
+            title=session.session_title, last_message_at=session.last_message_at, expires_at=session.expires_at,
+        )
+        for session, topic_id in rows
+    ])
+
+
+async def list_messages(db: AsyncSession, user_id: int, session_id: int) -> ChatMessageListResponse:
+    """대화 메시지 목록 (API-051): 질문 · 답을 오래된 순으로. 답 줄은 API-053 과 같은 모양이라 화면이 그대로 그린다.
+
+    카드는 대화 전체에서 한 번에 만든다. 카드 하나에 조회가 여러 번이라 답마다 따로 만들면 느려진다.
+    """
+    session = await _owned_session(db, user_id, session_id)
+    recent = (
+        await db.scalars(
+            select(ChatMessage)
+            .where(
+                ChatMessage.chat_session_id == session_id,
+                ChatMessage.sender_role.in_(("user", "assistant")),
+            )
+            .order_by(ChatMessage.chat_message_id.desc())
+            .limit(HISTORY_LIMIT)
+        )
+    ).all()
+    messages = list(reversed(recent))
+    wanted = list(dict.fromkeys(
+        content_id
+        for message in messages
+        if message.sender_role == "assistant" and _job_status(message) == "completed"
+        for content_id in _card_ids(message)
+    ))
+    built = {card.id: card for card in await _cards(db, user_id, session, wanted)} if wanted else {}
+    items = [
+        ChatHistoryMessage(
+            message_id=message.chat_message_id, role="user", content=message.message_body,
+            written_at=message.written_at,
+        )
+        if message.sender_role == "user"
+        else ChatHistoryMessage(
+            message_id=message.chat_message_id, role="assistant", written_at=message.written_at,
+            job=_job_view(message, [built[content_id] for content_id in _card_ids(message) if content_id in built]),
+        )
+        for message in messages
+    ]
+    return ChatMessageListResponse(session_id=session_id, items=items)
 
 
 # ---------- 답 만들기 ----------

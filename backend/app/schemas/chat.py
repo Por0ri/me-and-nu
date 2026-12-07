@@ -1,6 +1,7 @@
-"""AI 대화 (API-048 세션 생성, API-052 질문 전송, API-053 답변 조회)."""
+"""AI 대화 (API-048 세션 생성, API-049 오늘 대화 목록, API-051 메시지 목록, API-052 질문 전송, API-053 답변 조회)."""
 
 import uuid
+from datetime import datetime
 from typing import Literal
 
 from pydantic import ConfigDict, Field, field_validator
@@ -17,12 +18,14 @@ class ChatSessionCreate(CamelModel):
 
 
 class ChatSessionResponse(CamelModel):
-    model_config = ConfigDict(json_schema_extra={"example": {"sessionId": 101, "topicId": 1, "anchorContentId": 301, "aiNotice": AI_NOTICE, "expiresAt": None}})
+    model_config = ConfigDict(json_schema_extra={"example": {
+        "sessionId": 101, "topicId": 1, "anchorContentId": 301, "aiNotice": AI_NOTICE, "expiresAt": "2026-12-07T15:00:00Z"}})
     session_id: int
     topic_id: int
     anchor_content_id: int | None = None
     ai_notice: str = AI_NOTICE
-    expires_at: None = None
+    # 대화가 끝나는 때: 만든 날 다음 날 0시(한국 시각). 지나면 질문을 받지 않고 목록에서도 빠진다.
+    expires_at: datetime | None = None
 
 
 class ChatMessageCreate(CamelModel):
@@ -83,3 +86,33 @@ class ChatJobResponse(CamelModel):
     status: Literal["processing", "completed", "failed"]
     result: ChatJobResult | None = None
     error: ChatJobError | None = None
+
+
+class ChatSessionSummary(CamelModel):
+    """오늘 대화 하나 (API-049). 홈에서 연 대화는 anchorContentId 가 없다."""
+
+    session_id: int
+    topic_id: int
+    anchor_content_id: int | None = None
+    title: str | None = Field(default=None, description="첫 질문 앞 30자")
+    last_message_at: datetime
+    expires_at: datetime
+
+
+class ChatSessionListResponse(CamelModel):
+    items: list[ChatSessionSummary] = Field(description="마지막 질문이 최근인 순")
+
+
+class ChatHistoryMessage(CamelModel):
+    """대화 메시지 하나 (API-051). 질문 줄은 content 를, 답 줄은 job(API-053 과 같은 모양)을 채운다."""
+
+    message_id: int
+    role: Literal["user", "assistant"]
+    content: str | None = None
+    written_at: datetime
+    job: ChatJobResponse | None = None
+
+
+class ChatMessageListResponse(CamelModel):
+    session_id: int
+    items: list[ChatHistoryMessage] = Field(description="오래된 순")
