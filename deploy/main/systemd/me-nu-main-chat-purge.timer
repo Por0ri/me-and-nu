@@ -1,0 +1,17 @@
+[Unit]
+Description=Clear ended Main chatbot conversations every hour
+
+[Timer]
+OnBootSec=4min
+# Minute 7 at second 45, every hour: the first run after midnight KST clears the
+# previous day's conversations, and a missed or skipped run retries an hour later.
+# Clear of the debate job (minutes 5, 15, ..., 55 at second 30). The notice job starts
+# every minute at second 0 and takes the same rollout lock, so it gets 45 s to finish
+# first; if this run overlaps the next minute, only that notice run waits a minute.
+OnCalendar=*-*-* *:07:45
+Persistent=true
+AccuracySec=1s
+Unit=me-nu-main-chat-purge.service
+
+[Install]
+WantedBy=timers.target
