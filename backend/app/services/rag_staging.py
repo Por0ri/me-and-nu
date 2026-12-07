@@ -98,8 +98,11 @@ def _native(result):
     issues = review.get("issues")
     require(isinstance(issues, list) and all(isinstance(item, dict) and item.get("blocking") is False
             for item in issues), "rag_review_blocker")
-    require(not review.get("revision_instructions") and not review.get("evidence_requests"),
-            "rag_review_incomplete")
+    # A PASS review may still carry non-blocking revision_instructions as advisory
+    # editorial notes: model_services keeps them even on PASS, and celery_bridge
+    # already treats such drafts as ready_for_staging. Only evidence_requests mark
+    # an unfinished draft; any blocking issue is rejected just above.
+    require(not review.get("evidence_requests"), "rag_review_incomplete")
     token_usage = review.get("token_usage")
     require(isinstance(token_usage, dict) and all(type(token_usage.get(key)) is int and token_usage[key] >= 0
             for key in ("input_tokens", "output_tokens")), "rag_review_usage_missing")
