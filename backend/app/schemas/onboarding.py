@@ -19,9 +19,26 @@ CatalogId = Annotated[int, Field(strict=True, gt=0, le=9223372036854775807)]
 NICKNAME_MIN, NICKNAME_MAX = 2, 20
 NICKNAME_RULE = "닉네임은 2~20자의 한글·영문·숫자만 쓸 수 있습니다."
 NICKNAME_TAKEN = "중복된 닉네임입니다."
-# 욕설 · 선정적인 말이 든 닉네임 (2026-11-25 사용자 결정, app/core/profanity)
+# 욕설 · 선정적인 말 (2026-11-25 사용자 결정, app/core/profanity) 이나 운영자 · me;nu 로 오해할 낱말 (2026-12-06) 이 든 닉네임
 NICKNAME_BANNED = "사용할 수 없는 단어가 들어 있어요. 다른 닉네임을 써 주세요."
 _NICKNAME = re.compile(r"[0-9A-Za-z가-힣ㄱ-ㅣ]+")
+
+# 운영정책 제5조: 운영자 · 운영진 · me;nu 를 떠올리게 하는 닉네임은 못 쓴다 (2026-12-06 사용자 결정).
+# 이 낱말이 들어 있으면 막는다 ('운영' 하나로 운영자 · 운영진 · 운영팀이 다 걸린다). 보통 낱말인 '메뉴' 는 넣지 않는다.
+# 화면 (frontend/lib/pivot/onboarding-service.ts) 도 같은 목록으로 서버에 묻기 전에 막는다. 고치면 둘 다 고친다.
+# 욕설 목록 (app/core/profanity) 은 토론 채팅도 별표로 가리므로 여기 낱말을 거기에 넣지 않는다.
+NICKNAME_RESERVED = ("운영", "관리자", "어드민", "admin", "미뉴", "menu")
+# 걸리는 낱말을 품은 멀쩡한 말: 그 안에서 걸린 건 넘긴다 (badminton 의 admin).
+NICKNAME_RESERVED_ALLOWED = ("badminton",)
+_DIGITS = re.compile(r"[0-9]")
+
+
+def is_reserved_nickname(nickname: str) -> bool:
+    """운영자 · me;nu 로 오해할 낱말이 들어 있는지. 대소문자를 가리지 않고 숫자를 빼고 본다 ('MENU' · '운1영자' 도 걸림)."""
+    text = _DIGITS.sub("", nickname.lower())
+    for allowed in NICKNAME_RESERVED_ALLOWED:
+        text = text.replace(allowed, " ")
+    return any(word in text for word in NICKNAME_RESERVED)
 
 
 def nickname_problem(nickname: str) -> str | None:
@@ -29,7 +46,7 @@ def nickname_problem(nickname: str) -> str | None:
     가입 · 프로필 수정 · 닉네임 확인이 모두 이 함수를 써서 같은 규칙이 걸린다."""
     if not NICKNAME_MIN <= len(nickname) <= NICKNAME_MAX or not _NICKNAME.fullmatch(nickname):
         return NICKNAME_RULE
-    if has_banned(nickname):
+    if has_banned(nickname) or is_reserved_nickname(nickname):
         return NICKNAME_BANNED
     return None
 
@@ -170,7 +187,8 @@ class NicknameCheckResponse(CamelModel):
     nickname: str = Field(description="앞뒤 공백을 지운 닉네임")
     available: bool
     reason: Literal["invalid", "banned", "taken"] | None = Field(
-        default=None, description="invalid = 2~20자 한글·영문·숫자 규칙 위반, banned = 욕설 · 선정적인 말이 들어 있음, "
+        default=None, description="invalid = 2~20자 한글·영문·숫자 규칙 위반, banned = 욕설 · 선정적인 말이나 "
+        "운영자 · me;nu 로 오해할 낱말 (운영 · 관리자 · 어드민 · admin · 미뉴 · menu, 대소문자 · 숫자 무시) 이 들어 있음, "
         "taken = 온보딩을 마친 다른 회원이 사용 중")
 
 

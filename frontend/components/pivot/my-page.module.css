@@ -37,20 +37,22 @@ main.screen { padding-bottom: calc(66px + env(safe-area-inset-bottom)); }
 .dialogActions { display: flex; gap: 12px; }
 .screen .dialogActions button { flex: 1; min-height: 44px; padding: 8px; border: .5px solid #9c79e6; border-radius: 999px; background: #fafafa; color: #7043b4; font-size: 16px; font-weight: 600; line-height: 24px; }
 .screen .dialogActions button:last-child { background: var(--pivot-primary, #7043b4); color: white; }
-/* 범수님 1363:8767. Service-only overrides preserve the Demo dialogs. */
-.logoutDialog { padding: 32px 8px; }
-.logoutDialog[open] { display: flex; flex-direction: column; align-items: center; gap: 16px; }
-.logoutDialog h2 { margin: 0; }
-.logoutDialog .logoutQuestion { display: flex; align-items: center; justify-content: center; width: 100%; height: 16px; margin: 0; font-size: 16px; line-height: 24px; }
-.logoutDialog .logoutHint { margin: 0; color: #71717a; font-size: 12px; line-height: 18px; }
-.logoutDialog .logoutError { margin: 0; padding-inline: 12px; color: #b42318; font-size: 12px; line-height: 18px; }
-.logoutDialog .dialogActions { width: min(252px, 100%); }
-.screen .logoutDialog .dialogActions button { min-width: 0; min-height: 41px; color: #9c79e6; }
-.screen .logoutDialog .dialogActions button:last-child { color: #fafafa; }
-.screen .logoutDialog .dialogActions button:is(:disabled, [aria-disabled="true"]) { cursor: wait; opacity: .65; }
-.withdrawalDialog { max-height: calc(100dvh - 32px); padding-inline: 22px; }
-.withdrawalDialog strong, .withdrawalDialog .withdrawalError { color: #b42318; }
-.withdrawalDialog .withdrawalQuestion { color: #71717a; font-size: 12px; line-height: 18px; }
+/* 2026-12-06 시안 3520:21586 로그아웃 · 3520:21478 회원탈퇴. Service-only overrides preserve the Demo dialogs. */
+.logoutDialog, .withdrawalDialog { max-height: calc(100dvh - 32px); padding: 32px 8px; }
+.logoutDialog::backdrop, .withdrawalDialog::backdrop { background: rgb(0 0 0 / 50%); }
+.logoutDialog[open], .withdrawalDialog[open] { display: flex; flex-direction: column; align-items: center; gap: 16px; }
+.logoutDialog h2, .withdrawalDialog h2 { margin: 0; font-size: 20px; font-weight: 700; line-height: 28px; }
+.logoutDialog p, .withdrawalDialog p { margin: 0; }
+.logoutDialog .logoutQuestion { display: flex; align-items: center; justify-content: center; width: min(257px, 100%); height: 16px; color: #52525b; font-size: 16px; line-height: 24px; }
+/* 시안처럼 글자 단위로 줄을 끊는다 (마이페이지 화면은 keep-all). */
+.withdrawalDialog .withdrawalDescription { width: min(257px, 100%); color: #52525b; font-size: 16px; line-height: 24px; word-break: normal; }
+.withdrawalDialog .withdrawalDescription strong { color: #ff0000; font-weight: 400; }
+.logoutDialog .logoutHint, .withdrawalDialog .withdrawalQuestion, .withdrawalDialog .withdrawalProgress { color: #71717a; font-size: 12px; line-height: 18px; }
+.logoutDialog .logoutError, .withdrawalDialog .withdrawalError { padding-inline: 12px; color: #b42318; font-size: 12px; line-height: 18px; }
+/* The empty live region stays in the tree but takes no flex gap. */
+.withdrawalDialog .withdrawalProgress:empty { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.logoutDialog .dialogActions, .withdrawalDialog .dialogActions { width: min(252px, 100%); }
+.screen .logoutDialog .dialogActions button, .screen .withdrawalDialog .dialogActions button { min-width: 0; min-height: 41px; border-color: #7043b4; color: #7043b4; }
+.screen .logoutDialog .dialogActions button:last-child, .screen .withdrawalDialog .dialogActions button:last-child { color: #fafafa; }
+.screen .logoutDialog .dialogActions button:is(:disabled, [aria-disabled="true"]),
 .screen .withdrawalDialog .dialogActions button:is(:disabled, [aria-disabled="true"]) { cursor: wait; opacity: .65; }
-.withdrawalDialog .withdrawalProgress { margin: 0; }
-.withdrawalDialog .withdrawalProgress:not(:empty) { margin-top: 12px; }

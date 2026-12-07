@@ -53,7 +53,7 @@ export function WithdrawalDialog({ withdraw, onClose }: { withdraw: () => Promis
     aria-labelledby="my-withdrawal-title" aria-describedby="my-withdrawal-description my-withdrawal-question"
     onCancel={(event) => { event.preventDefault(); close(); }}>
     <h2 id="my-withdrawal-title">회원탈퇴</h2>
-    <p id="my-withdrawal-description">계정은 즉시 비활성화되고 <strong>30일 후 삭제될 예정</strong>이에요. 30일 안에 같은 소셜 계정으로 로그인하면 복구할 수 있어요.</p>
+    <p id="my-withdrawal-description" className={styles.withdrawalDescription}>계정은 즉시 비활성화되고 <strong>30일 후 삭제될 예정</strong>이에요. 30일 안에 같은 소셜 계정으로 로그인하면 복구할 수 있어요</p>
     <p id="my-withdrawal-question" className={styles.withdrawalQuestion}>지금 바로 탈퇴하시겠어요?</p>
     {error && <p role="alert" className={styles.withdrawalError}>{error}</p>}
     <div className={styles.dialogActions}>

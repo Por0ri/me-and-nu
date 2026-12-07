@@ -39,7 +39,7 @@ async def onboarding_works(
     "/nickname",
     response_model=NicknameCheckResponse,
     summary="닉네임 사용 가능 여부 확인",
-    description="onboarding_pending 세션으로 앞뒤 공백을 지운 닉네임이 2~20자 한글·영문·숫자 규칙(띄어쓰기·특수문자 제외)에 맞고, 온보딩을 마친 다른 회원과 겹치지 않는지 확인합니다. 영문은 대소문자 구분 없이 비교합니다. 규칙 위반은 available=false·reason=invalid, 중복은 reason=taken입니다. 확인만 하고 닉네임을 맡아 두지 않으므로 완료 요청에서 다시 검사합니다.",
+    description="onboarding_pending 세션으로 앞뒤 공백을 지운 닉네임이 2~20자 한글·영문·숫자 규칙(띄어쓰기·특수문자 제외)에 맞고, 온보딩을 마친 다른 회원과 겹치지 않는지 확인합니다. 영문은 대소문자 구분 없이 비교합니다. 규칙 위반은 available=false·reason=invalid, 욕설 · 선정적인 말이나 운영자 · me;nu 로 오해할 낱말(운영 · 관리자 · 어드민 · admin · 미뉴 · menu)이 들어 있으면 reason=banned, 중복은 reason=taken입니다. 확인만 하고 닉네임을 맡아 두지 않으므로 완료 요청에서 다시 검사합니다.",
     responses={**COMMON_ERRORS, 409: {"description": "온보딩 완료 또는 세션 상태 충돌"}},
 )
 async def onboarding_nickname(
