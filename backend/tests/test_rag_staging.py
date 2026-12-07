@@ -57,7 +57,8 @@ def native_fixture():
             "detail_body": "원래 근거의 ID와 연결을 보존하는 테스트입니다.", "detail_claims": [claim],
             "source_footer": "테스트 출처", "ai_disclosure": "AI 생성 테스트", "cards": cards},
         "review": {"review_id": "review-original", "draft_id": "draft-original", "decision": "pass",
-            "issues": [], "reviewer_id": "isolated-reviewer", "model_name": "isolated-model-fixture",
+            "issues": [], "revision_instructions": [], "evidence_requests": [],
+            "reviewer_id": "isolated-reviewer", "model_name": "isolated-model-fixture",
             "token_usage": {"input_tokens": 10, "output_tokens": 5}, "reviewed_at": now.isoformat()},
         "evidence": {"doc-1": document}, "retrieved_chunks": {"chunk-1": {"chunk_id": "chunk-1",
             "evidence_id": "doc-1", "menu_work_ids": [8], "source_id": document["source_id"],
@@ -129,6 +130,56 @@ def test_reject_incomplete_or_changed_native_results(tmp_path, case):
     with pytest.raises((RagStagingError, carousel.CarouselImportError)):
         export_rag_bundle(result, tmp_path / "rejected", feed_valid_until=expiry)
     assert not (tmp_path / "rejected").exists()
+
+
+# Shape of a real producer PASS: non-blocking issues plus the reviewer's
+# revision_instructions and no evidence request.
+ADVISORY_REVIEW = {
+    "issues": [
+        {"code": "FACTUAL_INACCURACY", "message": "첫 문단 표현이 뒤 설명과 어긋나.", "blocking": False},
+        {"code": "VERSION_CLARITY", "message": "판본이 바뀌는 대목을 분명히 해.", "blocking": False},
+        {"code": "IMAGE_RELEVANCE", "message": "3번 카드 그림이 주제와 멀어.", "blocking": False},
+    ],
+    "revision_instructions": ["첫 문단 표현을 뒤 설명과 맞춰.", "판본 전환을 밝혀.", "3번 카드 그림을 주제와 맞춰."],
+    "evidence_requests": [],
+}
+
+
+def advisory_pass_fixture():
+    result = native_fixture()
+    result["review"].update(deepcopy(ADVISORY_REVIEW))
+    return result
+
+
+def test_pass_with_advisory_notes_is_staged_with_notes_kept(tmp_path):
+    result = advisory_pass_fixture()
+    expiry = (datetime.now(timezone.utc) + timedelta(days=7)).isoformat()
+    item, = build_rag_bundle(result, feed_valid_until=expiry)["items"]
+    assert item["reviewEvidence"]["review"]["revision_instructions"] == ADVISORY_REVIEW["revision_instructions"]
+    assert item["package"]["rag_provenance"]["review"]["issues"] == ADVISORY_REVIEW["issues"]
+    # export_rag_bundle also runs load_bundle -> validate_rag_item, the import-time gate.
+    pending = carousel.load_bundle(export_rag_bundle(result, tmp_path / "advisory", feed_valid_until=expiry))
+    loaded, = pending.items
+    assert pending.reviews == {}
+    assert loaded.raw.package["rag_provenance"]["review"]["revision_instructions"] == ADVISORY_REVIEW["revision_instructions"]
+
+
+@pytest.mark.parametrize("notes", [[], ADVISORY_REVIEW["revision_instructions"]])
+def test_evidence_requests_still_mark_review_incomplete(tmp_path, notes):
+    result = advisory_pass_fixture()
+    result["review"]["revision_instructions"] = list(notes)
+    result["review"]["evidence_requests"] = ["근거 원문이 더 필요해."]
+    with pytest.raises(RagStagingError, match="rag_review_incomplete"):
+        export_rag_bundle(result, tmp_path / "rejected")
+    assert not (tmp_path / "rejected").exists()
+
+
+@pytest.mark.parametrize("flag", [{"blocking": True}, {}, {"blocking": 0}, {"blocking": "false"}])
+def test_blocking_or_unflagged_issue_still_rejected_with_advisory_notes(flag):
+    result = advisory_pass_fixture()
+    result["review"]["issues"].append({"code": "FACTUAL_INACCURACY", "message": "근거와 다른 날짜가 남았어.", **flag})
+    with pytest.raises(RagStagingError, match="rag_review_blocker"):
+        build_rag_bundle(result)
 
 
 @pytest.mark.parametrize("kind", sorted(RAG_TYPES))

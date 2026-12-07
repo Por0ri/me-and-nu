@@ -98,10 +98,12 @@ def _native(result):
     issues = review.get("issues")
     require(isinstance(issues, list) and all(isinstance(item, dict) and item.get("blocking") is False
             for item in issues), "rag_review_blocker")
-    # A PASS review may still carry non-blocking revision_instructions as advisory
-    # editorial notes: model_services keeps them even on PASS, and celery_bridge
-    # already treats such drafts as ready_for_staging. Only evidence_requests mark
-    # an unfinished draft; any blocking issue is rejected just above.
+    # The producer recomputes PASS from its own rules, so a PASS review can still
+    # carry non-blocking issues and the reviewer's revision_instructions (e.g. a
+    # FACTUAL_INACCURACY note). celery_bridge already stages such drafts; they are
+    # imported as pending_review only, and the operator must read the notes kept
+    # in rag_provenance.review before approving. Only evidence_requests mark an
+    # unfinished draft; blocking issues are rejected just above.
     require(not review.get("evidence_requests"), "rag_review_incomplete")
     token_usage = review.get("token_usage")
     require(isinstance(token_usage, dict) and all(type(token_usage.get(key)) is int and token_usage[key] >= 0
