@@ -1,5 +1,8 @@
 """Bind the next scheduled day to a reviewed 40-attempt policy with a daily USD guard.
 
+With --replace-existing-guard, an already guarded 40-attempt policy changes only
+its guard amounts; completed days keep the amounts sealed in their own plans.
+
 File-only and inactive: no worker, provider, database or queue is called, and
 quiescence uses the same read-only systemd/Docker checks as the release
 migration. It runs only after every scheduled day is complete, so no sealed day
@@ -27,8 +30,9 @@ JOURNAL = "scheduled/journal.json"
 
 class Migration:
     def __init__(self, old, new_policy_path, backup_dir, *, old_policy_path, cost_guard,
-                 reason, approved_at, quiescent=verify_quiescent):
+                 reason, approved_at, quiescent=verify_quiescent, replace_guard=False):
         self.old, self.quiescent = old, quiescent
+        self.replace_guard = replace_guard is True
         self.old_policy_path = schedule.checked_path(old_policy_path)
         self.new_policy_path = schedule.checked_path(new_policy_path, exists=False)
         self.backup = schedule.checked_path(backup_dir, exists=False)
@@ -42,7 +46,15 @@ class Migration:
         schedule.require(approved is not None and approved.tzinfo is not None and approved <= old.now(),
                          "guard_migration_approval_time_required")
         self.reason, self.approved_at = reason, approved_at
-        schedule.require("cost_guard" not in old.policy, "guard_migration_requires_unguarded_policy")
+        if self.replace_guard:
+            # Amount update only: the schedule must already be capped and guarded,
+            # so schema, attempt limit and every other field stay byte-equal.
+            schedule.require("cost_guard" in old.policy and old.policy.get("max_attempts") == 40
+                             and old.policy.get("schema_version") == (2 if "rag" in old.policy else 1),
+                             "guard_update_requires_guarded_policy")
+            schedule.require(cost_guard != old.policy["cost_guard"], "guard_update_requires_changed_guard")
+        else:
+            schedule.require("cost_guard" not in old.policy, "guard_migration_requires_unguarded_policy")
         schedule.require(self.new_policy_path.suffix == ".json"
                          and self.new_policy_path.parent.is_dir()
                          and self.new_policy_path != self.old_policy_path
@@ -87,7 +99,8 @@ class Migration:
         return result
 
     def base_plan(self):
-        return {"schema_version": 1, "purpose": "inactive_schedule_cost_guard_migration",
+        return {"schema_version": 1, "purpose": "inactive_schedule_cost_guard_update" if self.replace_guard
+                else "inactive_schedule_cost_guard_migration",
             "state_root": str(self.old.root), "backup_directory": str(self.backup),
             "old_policy_path": str(self.old_policy_path), "old_policy_file_sha256": self.old_policy_sha,
             "new_policy_path": str(self.new_policy_path), "old_policy": self.old.policy,
@@ -180,7 +193,8 @@ class Migration:
             check()
             journal = self.new.load_journal()
             schedule.require(journal["days"] == plan["source_journal"]["days"], "guard_migration_history_changed")
-            receipt = {"status": "cost_guard_migrated_inactive", "plan_sha256": reviewed_sha256,
+            receipt = {"status": "cost_guard_updated_inactive" if self.replace_guard else "cost_guard_migrated_inactive",
+                "plan_sha256": reviewed_sha256,
                 "new_policy_path": str(self.new_policy_path), "new_policy_sha256": self.new.policy_sha,
                 "new_policy_file_sha256": manifest["new_policy_file_sha256"], "max_attempts": 40,
                 "cost_guard": self.new_policy["cost_guard"], "last_completed_date": journal["days"][-1]["date"] if journal["days"] else None,
@@ -203,6 +217,8 @@ def main(argv=None):
         parser.add_argument(flag, required=True, type=int if key == "paid_failure_limit" else str)
     parser.add_argument("--reason", required=True)
     parser.add_argument("--approved-at", required=True)
+    parser.add_argument("--replace-existing-guard", action="store_true",
+                        help="Change only the amounts of an already guarded 40-attempt policy")
     parser.add_argument("--apply", action="store_true")
     parser.add_argument("--plan-file", type=Path)
     parser.add_argument("--reviewed-plan-sha256")
@@ -212,7 +228,8 @@ def main(argv=None):
             state_root=args.state_root, runtime_env=args.runtime_env, release_dir=args.release_dir)
         guard = {"schema_version": 1, **{key: getattr(args, key) for key, _ in schedule.GUARD_ARGUMENTS}}
         migration = Migration(old, args.new_policy, args.backup_dir, old_policy_path=args.policy,
-                              cost_guard=guard, reason=args.reason, approved_at=args.approved_at)
+                              cost_guard=guard, reason=args.reason, approved_at=args.approved_at,
+                              replace_guard=args.replace_existing_guard)
         if args.apply:
             schedule.require(os.name == "posix" and os.geteuid() == 0, "migration_requires_server_root")
             schedule.require(args.plan_file is not None, "reviewed_migration_plan_required")

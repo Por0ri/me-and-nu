@@ -143,6 +143,96 @@ class GuardPolicyMigrationTests(unittest.TestCase):
         self.assertEqual(new_journal["policy_sha256"], migration.new.policy_sha)
         self.assertIsNone(new_journal["cost_guard_binding_history"][-1]["last_completed_date"])
 
+    def guarded_after_one_day(self):
+        """Server shape on 12/7: guarded 0.10 schedule whose last guarded day is complete."""
+        self.migration.apply(self.plan, self.plan_sha)
+        self.f.policy = s.read_json(self.new_policy)
+        self.f.now += timedelta(days=1)
+        self.assertEqual(self.f.supervisor().run(apply=True)["status"], "complete")
+        return self.f.supervisor()
+
+    def update(self, guarded, guard, **changes):
+        options = {"old_policy_path": self.new_policy, "cost_guard": copy.deepcopy(guard),
+                   "reason": "Raise the per-attempt reserve to USD 0.20",
+                   "approved_at": "2026-11-27T09:00:00+09:00", "quiescent": self.quiet,
+                   "replace_guard": True, **changes}
+        return m.Migration(guarded, self.f.root / "policies" / "cost-guard-policy-update.json",
+                           self.f.root / "guard-update-backup", **options)
+
+    def test_existing_guard_amounts_change_only_from_the_next_day(self):
+        guarded = self.guarded_after_one_day()
+        sealed_entry = self.f.entry()
+        raised = {**GUARD, "attempt_cost_reserve_usd": "0.20"}
+        migration = self.update(guarded, raised)
+        plan = migration.plan()
+        self.assertEqual(plan["purpose"], "inactive_schedule_cost_guard_update")
+        self.assertEqual(plan["new_policy"], {**guarded.policy, "cost_guard": raised})
+        before = self.snapshot()
+        report = migration.apply(plan, s.digest(plan))
+        self.assertEqual((report["status"], report["max_attempts"], report["cost_guard"]),
+                         ("cost_guard_updated_inactive", 40, raised))
+        after = self.snapshot()
+        self.assertEqual({name for name in before if before[name] != after[name]}, {JOURNAL})
+        journal = migration.new.load_journal()
+        self.assertEqual(journal["days"], plan["source_journal"]["days"])
+        self.assertEqual(len(journal["cost_guard_binding_history"]), 2)
+        with self.assertRaisesRegex(s.ScheduleError, "schedule_configuration_changed"):
+            guarded.load_journal()
+        # The completed day keeps its sealed 0.10 plan; only the next day seals 0.20.
+        sealed = s.read_json(self.f.state / sealed_entry["directory"] / "plan.json")
+        self.assertEqual(sealed["daily_policy"]["cost_guard"], GUARD)
+        self.f.policy = s.read_json(migration.new_policy_path)
+        self.f.now += timedelta(days=1)
+        self.assertEqual(self.f.supervisor().run(apply=True)["status"], "complete")
+        plan_args = [args for stage, args in self.f.calls if stage == "plan"][-1]
+        self.assertEqual([plan_args[plan_args.index(flag) + 1] for _, flag in s.GUARD_ARGUMENTS],
+                         ["2.00", "0.20", "0.20", "3"])
+        entry = self.f.entry()
+        day = s.read_json(self.f.state / entry["directory"] / "plan.json")
+        self.assertEqual((day["daily_policy"]["max_attempts"], day["daily_policy"]["cost_guard"]), (40, raised))
+        parent = s.read_json(self.f.state / entry["source"])
+        self.assertEqual(day["config"]["max_new_jobs"], sum(row["counts_slot"] for row in parent["records"]) + 40)
+
+    def test_guard_update_requires_a_guarded_forty_attempt_policy_and_a_real_change(self):
+        with self.assertRaisesRegex(s.ScheduleError, "guard_update_requires_guarded_policy"):
+            self.make(replace_guard=True)
+        guarded = self.guarded_after_one_day()
+        with self.assertRaisesRegex(s.ScheduleError, "guard_update_requires_changed_guard"):
+            self.update(guarded, GUARD)
+        with self.assertRaisesRegex(s.ScheduleError, "invalid_schedule_cost_guard"):
+            self.update(guarded, {**GUARD, "attempt_cost_reserve_usd": "2.10"})
+        with self.assertRaisesRegex(s.ScheduleError, "guard_migration_requires_unguarded_policy"):
+            self.update(guarded, {**GUARD, "attempt_cost_reserve_usd": "0.20"}, replace_guard=False)
+        journal = s.read_json(self.f.state / JOURNAL)
+        journal["days"][-1]["phase"] = "generating"
+        s.save_json(self.f.state / JOURNAL, journal)
+        with self.assertRaisesRegex(s.ScheduleError, "guard_migration_requires_completed_schedule"):
+            self.update(guarded, {**GUARD, "attempt_cost_reserve_usd": "0.20"}).plan()
+
+    def test_cli_replace_flag_plans_a_guard_amount_update(self):
+        guarded = self.guarded_after_one_day()
+        update_policy, update_backup = self.f.root / "policies" / "update.json", self.f.root / "update-backup"
+        argv = ["--policy", str(self.new_policy), "--policy-sha256", s.digest(guarded.policy),
+                "--runtime-env", str(self.f.env), "--release-dir", str(self.f.release),
+                "--state-root", str(self.f.state), "--new-policy", str(update_policy),
+                "--backup-dir", str(update_backup), "--daily-cost-limit-usd", "2.00",
+                "--attempt-cost-reserve-usd", "0.20", "--unknown-cost-reserve-usd", "0.20",
+                "--paid-failure-limit", "3", "--reason", "Raise the per-attempt reserve to USD 0.20",
+                "--approved-at", "2026-11-27T09:00:00+09:00"]
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            self.assertEqual(m.main(argv), 2)
+        self.assertEqual(json.loads(output.getvalue())["error"], "guard_migration_requires_unguarded_policy")
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            self.assertEqual(m.main(argv + ["--replace-existing-guard"]), 0)
+        report = json.loads(output.getvalue())
+        self.assertEqual(report["plan"]["purpose"], "inactive_schedule_cost_guard_update")
+        self.assertEqual(report["plan"]["new_policy"], {**guarded.policy, "cost_guard": {
+            **GUARD, "attempt_cost_reserve_usd": "0.20"}})
+        self.assertFalse(update_backup.exists())
+        self.assertFalse(update_policy.exists())
+
     def test_unfinished_day_changed_inputs_or_active_schedule_block_before_any_write(self):
         before = self.snapshot()
         for case in ("digest", "quiescence", "old_policy", "checkpoint", "journal"):
