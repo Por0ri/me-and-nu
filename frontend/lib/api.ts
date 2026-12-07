@@ -166,6 +166,14 @@ export type ChatJob = {
   } | null;
   error: { code: string; message: string } | null;
 };
+/** 오늘 대화 하나 (API-049). 홈에서 연 대화는 anchorContentId 가 null */
+export type ChatSessionSummary = {
+  sessionId: number; topicId: number; anchorContentId: number | null; title: string | null; lastMessageAt: string; expiresAt: string;
+};
+/** 대화 메시지 하나 (API-051). 질문 줄은 content, 답 줄은 job (API-053 과 같은 모양) */
+export type ChatHistoryMessage = {
+  messageId: number; role: "user" | "assistant"; content: string | null; writtenAt: string; job: ChatJob | null;
+};
 export type NotificationItem = {
   notificationId: number; type: "system_notice" | "topic_new_post" | "recommended_post" | "debate_opened"; title: string; body: string;
   topicId: number | null; contentId: number | null; imageUrl: string | null;
@@ -435,6 +443,14 @@ export function sendChatMessage(sessionId: number, content: string, clientMessag
 }
 export function getChatJob(jobId: number): Promise<ChatJob> {
   return apiRequest(`/api/v1/chat/jobs/${jobId}`);
+}
+/** 내 오늘 AI 대화 목록 (API-049). 대화는 다음 날 0시(한국)에 끝나서 어제 대화는 나오지 않는다 */
+export function listChatSessions(): Promise<{ items: ChatSessionSummary[] }> {
+  return apiRequest("/api/v1/chat/sessions");
+}
+/** AI 대화 메시지 목록 (API-051), 오래된 순 */
+export function getChatMessages(sessionId: number): Promise<{ sessionId: number; items: ChatHistoryMessage[] }> {
+  return apiRequest(`/api/v1/chat/sessions/${sessionId}/messages`);
 }
 export function getNotifications({ cursor, limit = 50, unreadOnly, signal }: {
   cursor?: string; limit?: number; unreadOnly?: boolean; signal?: AbortSignal;

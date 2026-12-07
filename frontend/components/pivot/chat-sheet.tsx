@@ -137,6 +137,8 @@ export function ChatSheet({ place, copy, onClose, onViewDetail }: {
       if (trigger?.isConnected) trigger.focus({ preventScroll: true });
     };
   }, []);
+  // 열 때마다 서버의 오늘 대화로 채운다: 새로고침 · 다른 기기에서도 그날 대화가 보이고, 자정이 지나면 비워진다.
+  useEffect(() => { void conversation.restore(); }, [conversation]);
   useReportViewport(dialog);
   const last = snapshot.turns.at(-1);
   const lastKey = last ? `${last.id}:${last.role === "assistant" ? last.status : "user"}` : "";
@@ -147,7 +149,7 @@ export function ChatSheet({ place, copy, onClose, onViewDetail }: {
     element.scrollTo({ top: element.scrollHeight, behavior: smooth ? "smooth" : "auto" });
   }, [lastKey]);
   function ask(question: string, from: "input" | "example") {
-    if (!question.trim() || snapshot.busy) return;
+    if (!question.trim() || snapshot.busy || snapshot.loading) return;
     void conversation.ask(question);
     if (from === "input") setDraft("");
     else log.current?.focus({ preventScroll: true });
@@ -186,9 +188,10 @@ export function ChatSheet({ place, copy, onClose, onViewDetail }: {
           onClick={() => { if (dragged.current) { dragged.current = false; return; } requestClose(); }} />
         <h2 ref={title} id={`${id}-title`} tabIndex={-1}>{copy.title}</h2>
       </header>
-      <div ref={log} className={styles.log} role="log" aria-label="AI 대화" tabIndex={-1}>
+      <div ref={log} className={styles.log} role="log" aria-label="AI 대화" aria-busy={snapshot.loading || undefined} tabIndex={-1}>
         {snapshot.turns.length === 0
-          ? <ul className={styles.examples} aria-label="예시 질문">{copy.examples.map(example => <li key={example}>
+          // 오늘 대화를 불러오는 동안은 예시 질문을 숨긴다 (보였다 사라지는 깜빡임 막기)
+          ? snapshot.loading ? null : <ul className={styles.examples} aria-label="예시 질문">{copy.examples.map(example => <li key={example}>
             <button type="button" onClick={() => ask(example, "example")}>{example}</button>
           </li>)}</ul>
           : <>
@@ -199,7 +202,7 @@ export function ChatSheet({ place, copy, onClose, onViewDetail }: {
       <form className={styles.composer} onSubmit={event => { event.preventDefault(); ask(draft, "input"); }}>
         <input value={draft} onChange={event => setDraft(event.target.value)} placeholder={copy.placeholder}
           aria-label="AI 에게 물어볼 내용" maxLength={AI_QUESTION_MAX_LENGTH} enterKeyHint="send" autoComplete="off" />
-        <button type="submit" className={styles.send} aria-label="보내기" disabled={!draft.trim() || snapshot.busy}><SendIcon /></button>
+        <button type="submit" className={styles.send} aria-label="보내기" disabled={!draft.trim() || snapshot.busy || snapshot.loading}><SendIcon /></button>
       </form>
     </div>
   </dialog>;

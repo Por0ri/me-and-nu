@@ -69,7 +69,7 @@ test('references skip the open post and posts already shown as cards; unsafe fac
   assert.deepEqual(plain(answer.notes), ['확인된 자료가 부족해서 단정하진 않았어.']);
 });
 
-function fakeApi(jobs, { topics = [{ id: 2, code: 'anime', status: 'active', deletedAt: null }], sendErrors = [] } = {}) {
+function fakeApi(jobs, { topics = [{ id: 2, code: 'anime', status: 'active', deletedAt: null }], sendErrors = [], sessions = [], history = {} } = {}) {
   const calls = [];
   return { calls, api: {
     async getMyTopics() { calls.push(['topics']); return { topics }; },
@@ -80,6 +80,9 @@ function fakeApi(jobs, { topics = [{ id: 2, code: 'anime', status: 'active', del
       return { userMessageId: 1, jobId: 77, status: 'processing' };
     },
     async getChatJob(jobId) { calls.push(['job', jobId]); return jobs.shift(); },
+    // 오늘 대화 목록 (API-049) · 메시지 목록 (API-051). sessions 에 오류를 넣으면 불러오기가 실패한다
+    async listChatSessions() { calls.push(['list']); if (sessions instanceof Error) throw sessions; return { items: sessions }; },
+    async getChatMessages(sessionId) { calls.push(['messages', sessionId]); return { sessionId, items: history[sessionId] ?? [] }; },
   } };
 }
 const deps = (api, clock = { now: 0 }) => ({ api, guard() {}, sleep: async ms => { clock.now += ms; }, now: () => clock.now, newId: () => 'id' });
@@ -148,6 +151,131 @@ test('blank, too long and overlapping questions are not sent', async () => {
   release({ status: 'completed', result: result() });
   await first;
   assert.deepEqual(calls.filter(call => call[0] === 'send').map(call => call[2]), ['첫 질문']);
+});
+
+// ---------- 오늘 대화 다시 불러오기 (2026-12-07): 같은 날에는 새로고침해도 보이고, 자정이 지나면 비워진다 ----------
+const today = (sessionId, anchorContentId = null) => ({ sessionId, topicId: 2, anchorContentId, title: '질문',
+  lastMessageAt: '2026-12-07T03:00:00Z', expiresAt: '2026-12-07T15:00:00Z' });
+const asked = (messageId, content) => ({ messageId, role: 'user', content, writtenAt: '2026-12-07T03:00:00Z', job: null });
+const replied = (messageId, job) => ({ messageId, role: 'assistant', content: null, writtenAt: '2026-12-07T03:00:00Z',
+  job: { jobId: messageId, result: null, error: null, ...job } });
+const shown = turns => plain(turns.map(turn => turn.role === 'user' ? turn.text : turn.status));
+
+test("restore fills today's home conversation and the next question continues it", async () => {
+  const { api, calls } = fakeApi([{ status: 'completed', result: result() }], {
+    sessions: [today(51, 3), today(50)],
+    history: { 50: [asked(1, '체인소맨 같은 애니 찾아줘'), replied(2, { status: 'completed', result: result({ contents: [feedCard(7)] }) }),
+      asked(3, '실패한 질문'), replied(4, { status: 'failed', error: { code: 'GENERATION_FAILED', message: '실패' } })] },
+  });
+  const conversation = chat.createChatConversation({ kind: 'home' }, deps(api));
+  const loading = [];
+  conversation.subscribe(() => loading.push(conversation.snapshot().loading));
+  await conversation.restore();
+  const { turns, busy } = conversation.snapshot();
+  assert.deepEqual(calls, [['topics'], ['list'], ['messages', 50]], 'the home conversation, not the one of post 3');
+  assert.deepEqual(shown(turns), ['체인소맨 같은 애니 찾아줘', 'answered', '실패한 질문', 'error']);
+  assert.deepEqual(plain(turns[1].answer.cards.map(card => card.contentId)), ['7']);
+  assert.equal(turns[3].message, '답을 만들지 못했어. 다시 물어봐 줘.'); assert.equal(turns[3].question, '실패한 질문');
+  assert.equal(busy, false); assert.ok(loading.includes(true)); assert.equal(conversation.snapshot().loading, false);
+  await conversation.ask('하나 더 찾아줘');
+  assert.deepEqual(calls.slice(3), [['send', 50, '하나 더 찾아줘'], ['job', 77]], 'no new session: the same conversation goes on');
+  assert.deepEqual(shown(conversation.snapshot().turns).slice(-2), ['하나 더 찾아줘', 'answered']);
+});
+
+test('detail restore picks only the conversation of the open post and never asks for Topics', async () => {
+  const { api, calls } = fakeApi([], { sessions: [today(52, 4), today(51, 3), today(50)], history: { 51: [asked(5, '이 글 핵심만 알려줘')] } });
+  const conversation = chat.createChatConversation({ kind: 'detail', topicId: 2, contentId: 3 }, deps(api));
+  await conversation.restore();
+  assert.deepEqual(calls, [['list'], ['messages', 51]]);
+  assert.deepEqual(shown(conversation.snapshot().turns), ['이 글 핵심만 알려줘']);
+});
+
+test('with no conversation today the sheet stays empty and the first question opens a new session', async () => {
+  const { api, calls } = fakeApi([{ status: 'completed', result: result() }], { sessions: [today(51, 3)] });
+  const conversation = chat.createChatConversation({ kind: 'home' }, deps(api));
+  await conversation.restore();
+  assert.deepEqual(plain(conversation.snapshot().turns), []);
+  await conversation.ask('판타지 애니 찾아줘');
+  assert.deepEqual(calls.map(call => call[0]), ['topics', 'list', 'topics', 'session', 'send', 'job']);
+});
+
+test('after midnight the server lists no conversation, so the next open shows an empty sheet', async () => {
+  const sessions = [today(41, 3)];
+  const { api } = fakeApi([], { sessions, history: { 41: [asked(1, '어제 질문'), replied(2, { status: 'completed', result: result() })] } });
+  const conversation = chat.createChatConversation({ kind: 'detail', topicId: 2, contentId: 3 }, deps(api));
+  await conversation.restore();
+  assert.deepEqual(shown(conversation.snapshot().turns), ['어제 질문', 'answered']);
+  sessions.length = 0; // 자정: 대화가 끝나 목록에서 빠진다
+  await conversation.restore();
+  assert.deepEqual(plain(conversation.snapshot().turns), []);
+});
+
+test('an answer still being made when the page reloaded is followed to the end', async () => {
+  const { api, calls } = fakeApi([{ status: 'processing' }, { status: 'completed', result: result({ content: '이어서 받은 답' }) }], {
+    sessions: [today(50)], history: { 50: [asked(1, '방금 한 질문'), replied(2, { status: 'processing' })] },
+  });
+  const conversation = chat.createChatConversation({ kind: 'home' }, deps(api));
+  const busy = [];
+  conversation.subscribe(() => busy.push(conversation.snapshot().busy));
+  await conversation.restore();
+  assert.deepEqual(calls.slice(-2), [['job', 2], ['job', 2]]);
+  const { turns } = conversation.snapshot();
+  assert.deepEqual(shown(turns), ['방금 한 질문', 'answered']);
+  assert.equal(turns[1].answer.text, '이어서 받은 답');
+  assert.ok(busy.includes(true)); assert.equal(conversation.snapshot().busy, false);
+});
+
+test('an answer stuck in the middle becomes a late answer that can be asked again', async () => {
+  const { api, calls } = fakeApi([], { sessions: [today(50)], history: { 50: [
+    asked(1, '멈춘 질문'), replied(2, { status: 'processing' }), asked(3, '다음 질문'), replied(4, { status: 'completed', result: result() })] } });
+  const conversation = chat.createChatConversation({ kind: 'home' }, deps(api));
+  await conversation.restore();
+  const { turns } = conversation.snapshot();
+  assert.deepEqual(shown(turns), ['멈춘 질문', 'error', '다음 질문', 'answered']);
+  assert.equal(turns[1].message, '답이 너무 늦어. 다시 물어봐 줘.'); assert.equal(turns[1].question, '멈춘 질문');
+  assert.ok(!calls.some(call => call[0] === 'job'), 'only the last answer is followed');
+});
+
+test('restoring waits for a pending answer, and questions wait for restoring', async () => {
+  let release;
+  const { api, calls } = fakeApi([]);
+  api.getChatJob = () => new Promise(resolve => { release = resolve; });
+  const conversation = chat.createChatConversation({ kind: 'detail', topicId: 2, contentId: 3 }, deps(api));
+  const asking = conversation.ask('첫 질문');
+  await new Promise(resolve => setTimeout(resolve, 0));
+  await conversation.restore();
+  assert.ok(!calls.some(call => call[0] === 'list'), 'no restore while an answer is on its way');
+  release({ status: 'completed', result: result() });
+  await asking;
+
+  let listed;
+  api.listChatSessions = () => new Promise(resolve => { listed = resolve; });
+  const restoring = conversation.restore();
+  assert.equal(conversation.snapshot().loading, true);
+  await conversation.ask('불러오는 중 질문');
+  assert.equal(calls.filter(call => call[0] === 'send').length, 1, 'no question is sent while restoring');
+  listed({ items: [] });
+  await restoring;
+  assert.equal(conversation.snapshot().loading, false);
+});
+
+test('a failed restore keeps the screen as it was and questions still work', async () => {
+  const { api } = fakeApi([{ status: 'completed', result: result() }, { status: 'completed', result: result() }],
+    { sessions: new TypeError('Failed to fetch') });
+  const conversation = chat.createChatConversation({ kind: 'detail', topicId: 2, contentId: 3 }, deps(api));
+  await conversation.ask('먼저 한 질문');
+  await conversation.restore();
+  assert.deepEqual(shown(conversation.snapshot().turns), ['먼저 한 질문', 'answered']);
+  assert.equal(conversation.snapshot().loading, false);
+  await conversation.ask('그다음 질문');
+  assert.deepEqual(shown(conversation.snapshot().turns).slice(-2), ['그다음 질문', 'answered']);
+});
+
+test('the sheet restores today on every open and keeps examples and sending off while it loads', () => {
+  const sheet = fs.readFileSync(path.join(root, 'components/pivot/chat-sheet.tsx'), 'utf8');
+  assert.match(sheet, /useEffect\(\(\) => \{ void conversation\.restore\(\); \}, \[conversation\]\);/);
+  assert.match(sheet, /snapshot\.loading \? null : <ul className=\{styles\.examples\}/);
+  assert.match(sheet, /disabled=\{!draft\.trim\(\) \|\| snapshot\.busy \|\| snapshot\.loading\}/);
 });
 
 test('the sheet opens like the design: handle, centred title, examples and input, no notice before a question', () => {
