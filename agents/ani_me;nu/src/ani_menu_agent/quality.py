@@ -1059,13 +1059,11 @@ def check_detail_body(package: ContentPackage) -> list[QualityIssue]:
     if not package.detail_body:
         return []
     issues: list[QualityIssue] = []
-    from ani_menu_agent.period_copy import bulletin_terms
-    minimum = 1 if bulletin_terms(package) else 180
-    if not minimum <= len(package.detail_body.strip()) <= 3000:
+    if not 180 <= len(package.detail_body.strip()) <= 3000:
         issues.append(
             _issue(
                 "DETAIL_BODY_LENGTH",
-                f"자세히 보기 글은 {minimum}~3000자 범위여야 합니다.",
+                "자세히 보기 글은 180~3000자 범위여야 합니다.",
 
             )
         )

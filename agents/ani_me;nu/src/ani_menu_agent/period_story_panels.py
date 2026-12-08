@@ -40,7 +40,7 @@ def image_caption(package: ContentPackage, image: ImageAsset) -> str:
     return unicodedata.normalize("NFKC", caption)
 
 
-def _episode_numbers(text: str) -> set[Decimal]:
+def episode_numbers(text: str) -> set[Decimal]:
     return {Decimal(next(filter(None, match))) for match in _EPISODE.findall(text)}
 
 
@@ -67,7 +67,7 @@ def mismatched_episode_art(package: ContentPackage, image: ImageAsset) -> bool:
     article = _article_source(package, image)
     title = unicodedata.normalize("NFKC", article.title) if article else ""
     caption = image_caption(package, image)
-    for numbers in (_episode_numbers, season_numbers):
+    for numbers in (episode_numbers, season_numbers):
         announced = numbers(topic) or numbers(title)
         if len(announced) == 1 and (numbers(caption) | numbers(title)) - announced:
             return True
@@ -95,14 +95,14 @@ def is_episode_article_still(package: ContentPackage, image: ImageAsset) -> bool
     title = unicodedata.normalize("NFKC", article.title)
     if not (_EPISODE.search(title) or _PV.search(title)):
         return False
-    article_episodes = _episode_numbers(title)
-    topic_episodes = _episode_numbers(unicodedata.normalize("NFKC", package.topic))
+    article_episodes = episode_numbers(title)
+    topic_episodes = episode_numbers(unicodedata.normalize("NFKC", package.topic))
     if len(article_episodes | topic_episodes) > 1 or mismatched_episode_art(package, image):
         return False
     caption = image_caption(package, image)
     if not _STILL.search(caption):
         return False
-    episodes = _episode_numbers(caption)
+    episodes = episode_numbers(caption)
     return not episodes or episodes == (article_episodes or topic_episodes)
 
 

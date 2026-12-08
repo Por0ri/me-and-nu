@@ -163,7 +163,7 @@ _register(
 )
 _register(
     ("EPISODE_NOTICE_EVIDENCE_MISSING",),
-    "같은 회차의 RSS 원문에서 공개 알림과 판본 등 독자에게 전할 서로 다른 내용을 수집하세요.",
+    "회차·판본만 있는 공개 단신은 보류합니다. 같은 회차의 예고·줄거리·제작진 발언 등 둘째 장에서 소개할 근거를 보충하세요.",
     check="code", severity="blocker", owner="crawler", on_fail="return_to_crawler",
 )
 _register(

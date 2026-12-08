@@ -20,6 +20,7 @@ from ani_menu_agent.image_selection import (
 )
 from ani_menu_agent.layout_engine import build_cards, reflow_for_composition
 from ani_menu_agent.models import ContentPackage, CopyCard, QualityIssue
+from ani_menu_agent.period_copy import episode_evidence_missing
 from ani_menu_agent.policy import POLICY
 from ani_menu_agent.quality import check_copy, check_sources
 from ani_menu_agent.review_rules import make_issue
@@ -198,6 +199,10 @@ def rights_preflight(state: ContentState) -> ContentState:
     package = ContentPackage.model_validate(state["package"])
     minimum_cards = POLICY.minimum_cards_for(package.content_type)
     if state.get("allow_llm", False):
+        if episode_evidence_missing(package):
+            issue = make_issue(code="EPISODE_NOTICE_EVIDENCE_MISSING")
+            return {"trace": append_trace(state, "rights_preflight"), "status": "needs_crawler_update",
+                    "package": package.model_dump(mode="json"), "qa_report": [issue.model_dump(mode="json")]}
         try:
             eligible_source_ids = validate_generation_sources(
                 [source.model_dump(mode="json") for source in package.sources],

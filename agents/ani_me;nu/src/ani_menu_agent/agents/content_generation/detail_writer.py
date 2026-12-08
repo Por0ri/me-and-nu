@@ -12,14 +12,13 @@ from ani_menu_agent.agents.common import append_trace
 from ani_menu_agent.config import get_settings
 from ani_menu_agent.generation import _clean_reader_facing_text, estimate_gpt_6_luna_cost
 from ani_menu_agent.models import (
-    ContentKind,
     ContentPackage,
     DetailArticleDraft,
     UsageRecord,
 )
 from ani_menu_agent.prompts import BRAND_CONTEXT, TERM_TRANSLATION_POLICY
 from ani_menu_agent.goods_publication import goods_reference_labels
-from ani_menu_agent.period_copy import authoring_policy, bulletin_terms, compose_episode_bulletin, reported_terms
+from ani_menu_agent.period_copy import authoring_policy, episode_evidence_missing, reported_terms
 from ani_menu_agent.review_rules import make_issue, prompt_rules
 from ani_menu_agent.state import ContentState
 from ani_menu_agent.work_catalog import load_work_catalog
@@ -134,12 +133,10 @@ def write_detail_body(state: ContentState) -> ContentState:
             "status": state.get("status", "detail_body_skipped_offline"),
         }
 
-    if bulletin_terms(package) and (bulletin := compose_episode_bulletin(package, load_work_catalog())):
-        package.detail_body = bulletin.detail
-        package.detail_fact_ids = [bulletin.fact_id]
-        package.detail_source_ids = [bulletin.source_id]
-        return {"trace": append_trace(state, "detail_writer"), "package": package.model_dump(mode="json"),
-                "status": "detail_body_generated"}
+    if episode_evidence_missing(package):
+        issue = make_issue(code="EPISODE_NOTICE_EVIDENCE_MISSING")
+        return {"trace": append_trace(state, "detail_writer"), "status": "needs_crawler_update",
+                "qa_report": [issue.model_dump(mode="json")]}
 
     settings = get_settings()
     if not settings.openai_api_key:
@@ -159,7 +156,7 @@ def write_detail_body(state: ContentState) -> ContentState:
     terms = reported_terms(package)
     episode_quotes = {}
     for term in terms:
-        if term["term"] in {"episode_release", "episode_edition"}:
+        if term["term"] in {"episode_release", "episode_edition", "episode_detail"}:
             episode_quotes.setdefault(term["fact_id"], []).append(term["excerpt"])
     source_ids = {source.id for source in package.sources}
     fact_payload = []

@@ -445,6 +445,7 @@ class SourcePageCapture(BaseModel):
     completed_screening: dict[str, str] | None = None
     source_article_text: str | None = None
     main_text: str = ""
+    episode_synopsis: str = ""
     text: str
     image_urls: list[HttpUrl]
     image_alt_text: dict[str, str] = Field(default_factory=dict)
@@ -944,6 +945,16 @@ def _approved_hosts(source: Source) -> set[str]:
         (urlparse(str(source.url)).hostname or "").lower().rstrip("."),
         *[host.lower().rstrip(".") for host in source.allowed_asset_hosts],
     }
+
+
+def _episode_synopsis(soup: BeautifulSoup) -> str:
+    blocks = soup.select(
+        "[itemtype$='/TVEpisode'] [itemprop='description'], "
+        "main .story-text, main .story_text, article .story-text, main .synopsis, "
+        ".storyDetail .storyDetail__text"
+    )
+    texts = {block.get_text(" ", strip=True) for block in blocks}
+    return texts.pop() if len(texts) == 1 else ""
 
 
 def _page_title(soup: BeautifulSoup) -> str:
@@ -2142,6 +2153,7 @@ def collect_official_page(
         ),
         source_article_text=source_article_text,
         main_text=main_text[:2_000],
+        episode_synopsis=_episode_synopsis(original_soup)[:2000] if source.role == "primary" and content_type == "news" else "",
         text=extracted[:excerpt_limit],
         image_urls=unique_images,
         image_alt_text={
