@@ -673,6 +673,11 @@ for name in ('runtime.env', 'plan.json'):
         self.assertEqual(result.returncode, 0, result.stderr)
 
 
+def worker_row(digit, service, working_dir, *, status="exited", oneoff="False", project=scheduler.PROJECT):
+    return {"id": digit * 64, "status": status, "project": project, "service": service,
+            "oneoff": oneoff, "working_dir": working_dir}
+
+
 class MixedScheduleTests(unittest.TestCase):
     """Exercise the real host orchestration with simulated container responses."""
     supervisor = ScheduleTests.supervisor
@@ -691,6 +696,9 @@ class MixedScheduleTests(unittest.TestCase):
         self.rag_started = False
         self.foreign_before = False
         self.after_mismatch = None
+        self.project_containers = []
+        self.prune_failure = False
+        self.rag_working_dir = None
 
     def mixed(self, *, enabled=False, feed_valid_days=7):
         (self.release / "rag").mkdir(exist_ok=True)
@@ -718,7 +726,7 @@ class MixedScheduleTests(unittest.TestCase):
             "command": ["server", "--token=NEVER_LOG_OTHER_SERVICE_SECRET"]}
         rag = {"id": "c" * 64, "name": "/menu-daily-generation-rag-worker-1", "running": True,
             "image": "sha256:" + "a" * 64, "project": scheduler.PROJECT, "service": "rag-worker",
-            "working_dir": str(self.release), "entrypoint": None,
+            "working_dir": getattr(self, "rag_working_dir", None) or str(self.release), "entrypoint": None,
             "command": ["celery", "-A", "menu_worker.rag_app:app", "worker", "--concurrency=1",
                         "--queues=content.rag_generate", "--hostname=rag@scheduled", "--loglevel=INFO"]}
         rows = [main]
@@ -780,6 +788,22 @@ class MixedScheduleTests(unittest.TestCase):
             if stage.endswith("-list"):
                 return scheduler.CommandResult(0, "\n".join(row["id"] for row in rows))
             return scheduler.CommandResult(0, "\n".join(json.dumps(row) for row in rows))
+        if stage.startswith("worker-prune-"):
+            self.calls.append((stage, args))
+            self.assertEqual(args[:3], ["docker", "--context", "default"])
+            containers = getattr(self, "project_containers", [])
+            if stage.endswith("-list"):
+                self.assertEqual(args[3:], ["ps", "-a", "-q", "--no-trunc", "--filter",
+                                            "label=com.docker.compose.project=" + scheduler.PROJECT])
+                return scheduler.CommandResult(0, "\n".join(row["id"] for row in containers))
+            if stage.endswith("-inspect"):
+                self.assertEqual(args[3:6], ["inspect", "--format", scheduler.WORKER_INSPECT])
+                return scheduler.CommandResult(0, "\n".join(json.dumps(row) for row in containers))
+            self.assertEqual(args[3], "rm")
+            if getattr(self, "prune_failure", False):
+                return scheduler.CommandResult(1, "", "synthetic")
+            self.project_containers = [row for row in containers if row["id"] not in args[4:]]
+            return scheduler.CommandResult(0, "")
         if stage == "rag-import":
             self.calls.append((stage, args))
             if self.crash == stage:
@@ -808,6 +832,12 @@ class MixedScheduleTests(unittest.TestCase):
             self.decorate_child()
         if stage == "worker-start" and output.returncode == 0:
             self.rag_started = True
+            # Compose restarts a stopped container whose config is unchanged,
+            # keeping the labels of the release directory that created it.
+            reused = [row for row in getattr(self, "project_containers", []) if row["project"] == scheduler.PROJECT
+                      and row["service"] == "rag-worker" and row["oneoff"] == "False"
+                      and row["status"] in {"created", "exited"}]
+            self.rag_working_dir = reused[0]["working_dir"] if reused else None
         if stage == "worker-stop" and output.returncode == 0:
             self.rag_started = False
         if stage == "import" and output.returncode == 0:
@@ -847,14 +877,14 @@ class MixedScheduleTests(unittest.TestCase):
         self.mixed(enabled=True)
         report = self.supervisor().run(apply=True)
         self.assertEqual((report["attempts"], report["successes"]), (20, 20))
-        self.assertEqual([stage for stage, _ in self.calls if not stage.startswith("rag-consumers-")],
+        self.assertEqual([stage for stage, _ in self.calls if not stage.startswith(("rag-consumers-", "worker-prune-"))],
             ["plan", "preflight", "worker-start", "generate", "broker-empty", "worker-stop", "import", "rag-import"])
         for stage in ("worker-start", "worker-stop"):
             self.assertEqual(dict(self.calls)[stage][-2:], ["generation-worker", "rag-worker"])
         self.assertIn(scheduler.MIXED_BROKER_CHECK, dict(self.calls)["broker-empty"])
         self.assertEqual((self.entry()["period_imported"], self.entry()["rag_imported"], self.entry()["imported"]), (12, 8, 20))
         self.assertTrue(all(str(self.release / scheduler.RAG_COMPOSE[1]) in args
-            for stage, args in self.calls if not stage.startswith("rag-consumers-")))
+            for stage, args in self.calls if not stage.startswith(("rag-consumers-", "worker-prune-"))))
         rag_args = dict(self.calls)["rag-import"]
         self.assertIn("--reviewed-policy-sha256", rag_args)
         self.assertIn("--feed-valid-until", rag_args)
@@ -1107,6 +1137,52 @@ class MixedScheduleTests(unittest.TestCase):
                          {"started": False, "rag_consumers": 0, "verified": True})
         self.assertEqual(scheduler.read_json(directory / "rag-consumers-after.log"),
                          {"started": True, "rag_consumers": 1, "verified": True})
+
+    def test_stopped_worker_from_previous_release_is_removed_before_start(self):
+        self.mixed(enabled=True)
+        old = str(self.root / "old-release")
+        self.project_containers = [
+            worker_row("1", "rag-worker", old),
+            worker_row("2", "generation-worker", old, status="created"),
+            worker_row("3", "generation-worker", str(self.release)),
+            worker_row("4", "generation-worker", old, status="running"),
+            worker_row("5", "rag-worker", old, oneoff="True"),
+            worker_row("6", "rag-worker", old, project="menu-rag-prepared"),
+        ]
+        report = self.supervisor().run(apply=True)
+        self.assertEqual(report["status"], "complete")
+        stages = [stage for stage, _ in self.calls]
+        self.assertLess(stages.index("rag-consumers-before-inspect"), stages.index("worker-prune-remove"))
+        self.assertLess(stages.index("worker-prune-remove"), stages.index("worker-start"))
+        self.assertEqual(dict(self.calls)["worker-prune-remove"][3:], ["rm", "1" * 64, "2" * 64])
+        self.assertEqual([row["id"][0] for row in self.project_containers], ["3", "4", "5", "6"])
+        directory = self.state / self.entry()["directory"]
+        self.assertEqual(scheduler.read_json(directory / "worker-prune.log"), {"removed": 2, "stale_not_stopped": 1})
+        self.assertEqual(scheduler.read_json(directory / "rag-consumers-after.log"),
+                         {"started": True, "rag_consumers": 1, "verified": True})
+
+    def test_without_pruning_compose_reuse_blocks_the_day_as_on_2026_12_08(self):
+        self.mixed(enabled=True)
+        self.project_containers = [worker_row("1", "rag-worker", str(self.root / "old-release"))]
+        with patch.object(scheduler.Supervisor, "prune_stale_workers", lambda supervisor, entry: None):
+            with self.assertRaisesRegex(scheduler.ScheduleError, "rag_queue_consumer_ownership_mismatch"):
+                self.supervisor().run(apply=True)
+        self.assertEqual(self.entry()["phase"], "blocked")
+        self.assertEqual(scheduler.read_json(self.state / self.entry()["directory"] / "rag-consumers-after.log"),
+                         {"started": True, "rag_consumers": 1, "verified": False})
+
+    def test_failed_removal_keeps_the_unstarted_day_prepared_for_the_next_timer(self):
+        self.mixed(enabled=True)
+        self.project_containers = [worker_row("1", "rag-worker", str(self.root / "old-release"))]
+        self.prune_failure = True
+        with self.assertRaisesRegex(scheduler.ActivationPreflightError, "stale_worker_remove_failed"):
+            self.supervisor().run(apply=True)
+        self.assertEqual(self.entry()["phase"], "prepared")
+        self.assertNotIn("worker-start", [stage for stage, _ in self.calls])
+        self.prune_failure = False
+        report = self.supervisor().run(apply=True)
+        self.assertEqual(report["status"], "complete")
+        self.assertEqual(self.project_containers, [])
 
 
 if __name__ == "__main__":

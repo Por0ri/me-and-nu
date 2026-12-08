@@ -57,6 +57,13 @@ RAG_INSPECT = ('{"id":{{json .Id}},"name":{{json .Name}},"running":{{json .State
     '"service":{{json (index .Config.Labels "com.docker.compose.service")}},'
     '"working_dir":{{json (index .Config.Labels "com.docker.compose.project.working_dir")}},'
     '"entrypoint":{{json .Config.Entrypoint}},"command":{{json .Config.Cmd}}}')
+WORKER_SERVICES = ("generation-worker", "rag-worker")
+# Labels and state only: no Env, Cmd or mounts are read for removal decisions.
+WORKER_INSPECT = ('{"id":{{json .Id}},"status":{{json .State.Status}},'
+    '"project":{{json (index .Config.Labels "com.docker.compose.project")}},'
+    '"service":{{json (index .Config.Labels "com.docker.compose.service")}},'
+    '"oneoff":{{json (index .Config.Labels "com.docker.compose.oneoff")}},'
+    '"working_dir":{{json (index .Config.Labels "com.docker.compose.project.working_dir")}}}')
 TARGET = {"host": "postgres", "port": 5432, "database": "me_nu_checking",
           "username": "me_nu_checking", "schema": "public", "environment": "production"}
 BROKER_CHECK = (
@@ -158,6 +165,13 @@ class ActivationPreflightError(ScheduleError):
 def require(value, code):
     if not value:
         raise ScheduleError(code)
+
+
+def inventory_environment():
+    # Docker inventory commands never inherit schedule, database or provider settings.
+    return {key: value for key, value in os.environ.items()
+        if not key.startswith(("DOCKER_", "COMPOSE_", "DAILY_", "ANIME_", "CONTENT_JOB_", "MAIN_POSTGRES_", "RAG_"))
+        and key not in {"OPENAI_API_KEY", "LLM_KEY", "DATABASE_URL"}}
 
 
 def digest(value):
@@ -399,9 +413,7 @@ class Supervisor:
         self.artifacts(entry)
         expected = self.rag_worker_image()
         suffix = "after" if started else "before"
-        environment = {key: value for key, value in os.environ.items()
-            if not key.startswith(("DOCKER_", "COMPOSE_", "DAILY_", "ANIME_", "CONTENT_JOB_", "MAIN_POSTGRES_", "RAG_"))
-            and key not in {"OPENAI_API_KEY", "LLM_KEY", "DATABASE_URL"}}
+        environment = inventory_environment()
         def inspect_command(stage, args):
             try:
                 return self.runner(stage, args, cwd=self.release, environment=environment, timeout=30)
@@ -449,6 +461,46 @@ class Supervisor:
         atomic_bytes(self.host(entry["directory"] + "/rag-consumers-" + suffix + ".log"),
             json.dumps({"started": started, "rag_consumers": len(candidates), "verified": bool(valid)}, sort_keys=True).encode())
         require(valid, "rag_queue_consumer_ownership_mismatch")
+
+    def prune_stale_workers(self, entry):
+        """Remove stopped Worker containers that an earlier release directory created.
+
+        Compose restarts a stopped container whose service config is unchanged,
+        so after a release switch it keeps the old working_dir label and fails
+        the after-start consumer guard. Only stopped project Worker services are
+        removed; running containers stay with the consumer guard and Compose.
+        """
+        environment = inventory_environment()
+        def docker(stage, args):
+            try:
+                return self.runner(stage, ["docker", "--context", "default", *args], cwd=self.release,
+                                   environment=environment, timeout=60)
+            except (OSError, subprocess.TimeoutExpired):
+                raise ScheduleError("stale_worker_inventory_unavailable") from None
+        listed = docker("worker-prune-list",
+                        ["ps", "-a", "-q", "--no-trunc", "--filter", "label=com.docker.compose.project=" + PROJECT])
+        require(listed.returncode == 0, "stale_worker_inventory_unavailable")
+        ids = listed.stdout.split()
+        require(len(ids) == len(set(ids)) and all(re.fullmatch(r"[0-9a-f]{64}", item) for item in ids),
+                "stale_worker_inventory_invalid")
+        rows = []
+        if ids:
+            inspected = docker("worker-prune-inspect", ["inspect", "--format", WORKER_INSPECT, *ids])
+            require(inspected.returncode == 0, "stale_worker_inventory_unavailable")
+            try:
+                rows = [json.loads(line) for line in inspected.stdout.splitlines() if line.strip()]
+            except (ValueError, TypeError):
+                raise ScheduleError("stale_worker_inventory_invalid") from None
+            require(len(rows) == len(ids) and all(isinstance(row, dict) for row in rows)
+                    and {row.get("id") for row in rows} == set(ids), "stale_worker_inventory_changed")
+        stale = [row for row in rows if row.get("project") == PROJECT and row.get("service") in WORKER_SERVICES
+                 and row.get("oneoff") == "False" and row.get("working_dir") != str(self.release)]
+        stopped = [row["id"] for row in stale if row.get("status") in {"created", "exited"}]
+        if stopped:
+            # Plain rm (never -f) refuses a container that started in between.
+            require(docker("worker-prune-remove", ["rm", *stopped]).returncode == 0, "stale_worker_remove_failed")
+        atomic_bytes(self.host(entry["directory"] + "/worker-prune.log"),
+            json.dumps({"removed": len(stopped), "stale_not_stopped": len(stale) - len(stopped)}, sort_keys=True).encode())
 
     def rag_import_policy(self, entry, plan):
         return {"schema_version": 1, "purpose": "rag_pending_import", "policy_date": entry["date"],
@@ -847,13 +899,15 @@ class Supervisor:
                 if recovery_window_open and self.rag:
                     try:
                         self.consumer_guard(entry, started=False)
+                        self.prune_stale_workers(entry)
                     except ScheduleError as error:
                         if (unstarted_preflight_verified and recovery is None and entry["phase"] == "prepared"
                                 and not child_path.exists()):
                             # No worker-start or generation stage has been
                             # attempted for this unchanged prepared day. A
-                            # foreign consumer is an activation prerequisite,
-                            # not a failed generation needing a job receipt.
+                            # foreign consumer or an old Worker that cannot be
+                            # removed is an activation prerequisite, not a
+                            # failed generation needing a job receipt.
                             raise ActivationPreflightError(str(error)) from None
                         raise
                 # Recovered runs stay paused in the host journal until terminal.
