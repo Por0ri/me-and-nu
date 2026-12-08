@@ -43,7 +43,7 @@ def evidence_snapshot(package: ContentPackage) -> dict:
     snapshot = {"visual_keys": sorted(keys), "dates": dates}
     if package.content_type == "news":
         snapshot["episode_claims"] = [
-            term["excerpt"] for term in reported_terms(package) if term["term"] in {"episode_release", "episode_edition"}
+            term["excerpt"] for term in reported_terms(package) if term["term"] in {"episode_detail"}
         ]
     return snapshot
 

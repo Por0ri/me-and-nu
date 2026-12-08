@@ -56,6 +56,7 @@ from ani_menu_agent.models import (
     SourceEvidence,
     WorkMatchEvidence,
 )
+from ani_menu_agent.period_copy import episode_evidence_missing
 from ani_menu_agent.period_schedule import attach_source_schedule, event_report_capture, primary_source_schedule
 from ani_menu_agent.policy import POLICY
 from ani_menu_agent.quality import run_quality_checks, score_quality
@@ -85,6 +86,7 @@ from ani_menu_agent.sources.period_images import (
     compact_image_exclusions, maker_photo_fields,
 )
 from ani_menu_agent.sources.anime_schedule import legacy_episode_key, source_item_digest
+from ani_menu_agent.sources.episode_evidence import enrich_episode_notice
 from ani_menu_agent.sources.tamashii_dates import TAMASHII_TOPIC_LISTING, is_tamashii_product_url
 from ani_menu_agent.storage import AgentRepository, ExpiredFeedContentError, discovery_candidate_fingerprint
 from ani_menu_agent.work_aliases import find_named_works
@@ -718,6 +720,7 @@ def recollect_period_evidence(
     package: ContentPackage,
     *,
     stop_requested: Callable[[], bool] = lambda: False,
+    allow_episode_fetch: bool = True,
 ) -> tuple[ContentPackage, dict]:
     """Recheck the same registered article, staging source material until the repair is accepted."""
     registry = load_source_registry()
@@ -736,10 +739,25 @@ def recollect_period_evidence(
     if source.id == "anime_schedule_rss" and primary.role == "reference":
         source = source.model_copy(update={"collection": "html", "role": "reference"})
     url = str(primary.url)
-    capture = (
-        collect_reference_page(source, url)
-        if source.collection == "api"
-        else collect_official_page(
+    old_raw = next(
+        (f for f in package.facts if f.fact_type == "source_page_capture" and primary.id in f.source_ids),
+        None,
+    )
+    # The series profile supplies pictures, never new episode facts. During a
+    # text repair use the saved RSS entry and the images already on the job.
+    saved_episode = source.id == "anime_schedule_rss" and old_raw is not None and episode_evidence_missing(package)
+    stored = {}
+    if saved_episode:
+        stored = repository.stored_episode_capture(source.id, url, primary.feed_entry_guid)
+        capture = SourcePageCapture.model_validate({
+            "image_urls": [], **stored, "source_id": source.id, "url": url, "title": primary.title,
+            "text": old_raw.statement, "published_at": primary.published_at,
+            "fetched_at": stored.get("fetched_at") or primary.checked_at or str(old_raw.details.get("fetched_at") or ""),
+        })
+    elif source.collection == "api":
+        capture = collect_reference_page(source, url)
+    else:
+        capture = collect_official_page(
             source,
             url,
             content_type=package.content_type,
@@ -747,17 +765,8 @@ def recollect_period_evidence(
             max_cta_detail_pages=1,
             review_ambiguous_links=False,
         )
-    )
     if str(capture.url) != url:
         raise ValueError("Recollection resolved to a different article URL")
-    old_raw = next(
-        (
-            f
-            for f in package.facts
-            if f.fact_type == "source_page_capture" and primary.id in f.source_ids
-        ),
-        None,
-    )
     if source.id == "anime_schedule_rss":
         # Episode announcements share a series URL. The profile supplies images only.
         digest = source_item_digest(primary.id, url, primary.feed_entry_guid)
@@ -803,7 +812,7 @@ def recollect_period_evidence(
     completed_report = package.content_type in {"event", "news"} and _is_event_report_capture(capture)
     if report_from_event_source and not completed_report and "news" not in supported:
         raise ValueError("The recollected article no longer supports the event report")
-    payload = capture.model_dump(mode="json")
+    payload = {**stored, **capture.model_dump(mode="json")}
     if completed_report:
         package.content_type = "news"
         payload = event_report_capture(payload)
@@ -868,8 +877,15 @@ def recollect_period_evidence(
     )
     package.facts = [f for f in package.facts if f.id != refreshed_fact.id] + [refreshed_fact]
     attach_source_schedule(package, dates)
-    payload["images"] = _page_image_rows(capture, source, 20)
-    package.images = _captured_image_assets(payload, source, package.menu_work_ids)
+    if not saved_episode:
+        payload["images"] = _page_image_rows(capture, source, 20)
+        package.images = _captured_image_assets(payload, source, package.menu_work_ids)
+    if episode_evidence_missing(package):
+        lookup = enrich_episode_notice(package, repository, registry.sources,
+                                       stop_requested=stop_requested, allow_fetch=allow_episode_fetch)
+        payload["episode_lookup"] = lookup
+        if episode_evidence_missing(package):
+            return package, payload
     if stop_requested():
         raise InterruptedError("Crawler stop requested")
     if package.content_type != "goods":

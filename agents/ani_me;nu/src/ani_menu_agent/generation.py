@@ -24,7 +24,7 @@ from ani_menu_agent.models import (
     UsageRecord,
 )
 from ani_menu_agent.policy import POLICY
-from ani_menu_agent.period_copy import authoring_policy, bulletin_terms, compose_episode_bulletin, reported_terms
+from ani_menu_agent.period_copy import authoring_policy, episode_evidence_missing, reported_terms
 from ani_menu_agent.prompts import COPY_WRITER
 from ani_menu_agent.source_policy import (
     supported_content_types_for_sources,
@@ -181,25 +181,26 @@ def generate_copy_deck(
 ) -> GenerationResult:
     if requested_content_type:
         package.content_type = requested_content_type
+    if episode_evidence_missing(package):
+        raise ValueError("EPISODE_NOTICE_EVIDENCE_MISSING")
     attach_menu_work_ids(package)
-    bulletin = compose_episode_bulletin(package, load_work_catalog()) if bulletin_terms(package) else None
     settings = get_settings()
-    if not bulletin and not settings.openai_api_key:
+    if not settings.openai_api_key:
         raise RuntimeError("OPENAI_API_KEY 또는 LLM_KEY가 필요합니다.")
     repository = AgentRepository()
     package.prior_image_fingerprints = repository.prior_cover_image_fingerprints(
         exclude_request_id=package.request_id,
     )
-    editorial_images = copy_image_pool(package, limit=2 if bulletin else POLICY.max_cards)
+    editorial_images = copy_image_pool(package, limit=POLICY.max_cards)
     source_supported_types = supported_content_types_for_sources(package)
     available_content_types = [
         item
         for item in repository.active_content_types()
         if item["code"] in source_supported_types
     ]
-    if required_type := (requested_content_type or ("news" if bulletin else None)):
+    if requested_content_type:
         available_content_types = [
-            item for item in available_content_types if item["code"] == required_type
+            item for item in available_content_types if item["code"] == requested_content_type
         ]
     if not available_content_types:
         raise ValueError(
@@ -207,19 +208,6 @@ def generate_copy_deck(
             "유형-출처 연결을 검증하세요."
         )
 
-    if bulletin:
-        cover, ending = editorial_images
-        deck = CopyDeck(
-            content_type="news", editorial_angle="새 회차 공개 소식과 이번에 공개된 판본",
-            cover_mode="declarative", ending_mode="declarative",
-            cards=[
-                CopyCard(page=1, role="cover", title_lines=[bulletin.title, f"{bulletin.episode_label} 떴어!"],
-                         image_id=cover.id, fact_ids=[bulletin.fact_id], menu_work_ids=package.menu_work_ids),
-                CopyCard(page=2, role="ending", eyebrow="공개 판본", title_lines=["이번에 나온 건 원어판이야"],
-                         image_id=ending.id, fact_ids=[bulletin.fact_id], menu_work_ids=package.menu_work_ids),
-            ],
-        )
-        return GenerationResult(deck=deck, usage=UsageRecord(model="source_composition", stage="copy_writer"))
     source_facts = [fact.model_dump(mode="json") for fact in package.facts]
     humor_ideas = (
         [fact.model_dump(mode="json") for fact in package.facts]

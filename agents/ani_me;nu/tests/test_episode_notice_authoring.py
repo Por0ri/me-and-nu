@@ -9,8 +9,12 @@ from ani_menu_agent.agents.content_generation import detail_writer, graph
 from ani_menu_agent.agents.reviewer import agent as reviewer
 from ani_menu_agent.models import ContentPackage
 from ani_menu_agent.period_copy import episode_evidence_missing, reported_terms
-from ani_menu_agent.quality import check_detail_body
+from ani_menu_agent.nodes import rights_preflight
+from ani_menu_agent.period_repair import evidence_snapshot
 from ani_menu_agent.sources.page_collector import SourcePageCapture
+from ani_menu_agent.sources import episode_evidence as recovery
+from ani_menu_agent.sources.models import Source
+from ani_menu_agent.storage import AgentRepository
 
 SERIES = "Tensei Kizoku, Kantei Skill de Nariagaru 3rd Season"
 TITLE = f"Episode 9 of {SERIES} is out!"
@@ -77,6 +81,7 @@ def test_actual_writer_messages_carry_the_item_quotes_and_feed_post_time(
                 "fact_type": "creator_comment",
                 "statement": "The director discussed the score.",
                 "verified": True,
+                "details": {"feed_entry_guid": episode.sources[0].feed_entry_guid},
             }
         )
     )
@@ -120,7 +125,8 @@ def test_actual_writer_messages_carry_the_item_quotes_and_feed_post_time(
                 {"package": episode.model_dump(mode="json"), "allow_llm": True}
             )
     data = json.loads(messages[-1][1].rsplit("\n", 1)[-1])
-    notice, edition = data["reported_terms"]
+    notice, edition, detail = data["reported_terms"]
+    assert detail["fact_id"] == "extra" and detail["term"] == "episode_detail"
     assert notice["excerpt"] == TITLE and edition["excerpt"] == SUMMARY
     assert edition["edition"] == "original_language" and notice["fact_id"] == "episode-item"
     assert notice["feed_posted_at"] == POSTED
@@ -182,11 +188,14 @@ def test_recollection_reads_the_exact_episode_from_a_refreshed_listing(
         source_id=source.id,
         url=URL,
         title=TITLE,
-        summary=SUMMARY,
+        summary=SUMMARY + "\nSynopsis: The scouts meet their missing captain.",
         published_at=POSTED,
         feed_entry_guid=source.feed_entry_guid if same_item else f"{SERIES} Episode 10",
     )
     repo = SimpleNamespace(
+        stored_episode_capture=lambda *_: {},
+        indexed_episode_page=lambda *_: ("0" * 64, {}),
+        episode_source_records=lambda *_: [],
         load_discovery_candidate=lambda _: item,
         _supplement_same_work_official_images=lambda pkg, **_: pkg.images,
         prior_cover_image_fingerprints=lambda **_: [],
@@ -230,58 +239,49 @@ def test_real_reader_note_and_repeated_title_are_returned_but_missing_platform_i
         "3기 9화 원어판 공개 알림이 올라왔어. 국내 방영 일정은 아직 발표되지 않았어."
     )
     episode.cards[1].body_sentences = ["이번에 공개 소식이 올라온 건 9화 원어판이야."]
-    assert reviewer._reported_term_issues(episode) == []
+    assert [issue.code for issue in reviewer._reported_term_issues(episode)] == ["EPISODE_NOTICE_EVIDENCE_MISSING"]
 
 
-def test_sparse_notice_writes_only_release_edition_and_labelled_feed_time(episode, monkeypatch):
-    def no_authoring(*_a, **_kw):
-        pytest.fail("The two-line bulletin does not need a model")
+def test_release_and_edition_are_held_before_images_or_authoring(episode, monkeypatch):
+    def unexpected(*args, **kwargs):
+        pytest.fail("A sparse notice should be returned before image selection or paid writing")
 
-    for module in (generation, detail_writer):
-        monkeypatch.setattr(module, "ChatOpenAI", no_authoring)
-    monkeypatch.setattr(generation, "attach_menu_work_ids", lambda pkg: None)
-    monkeypatch.setattr(
-        generation,
-        "AgentRepository",
-        lambda: SimpleNamespace(
-            prior_cover_image_fingerprints=lambda **kw: ["old-cover"],
-            active_content_types=lambda: [{"code": "news"}],
-        ),
-    )
+    monkeypatch.setattr(graph, "copy_writer", unexpected)
+    monkeypatch.setattr(graph, "write_detail_body", unexpected)
+    monkeypatch.setattr("ani_menu_agent.nodes.copy_image_pool", unexpected)
+    state = {"package": episode.model_dump(mode="json"), "allow_llm": True}
+    for result in (rights_preflight(state), graph.build_content_generation_agent().invoke(state)):
+        assert result["status"] == "needs_crawler_update"
+        assert result["qa_report"][0]["code"] == "EPISODE_NOTICE_EVIDENCE_MISSING"
+    assert evidence_snapshot(episode)["episode_claims"] == []
 
-    def pick_images(pkg, *, limit):
-        assert pkg.prior_image_fingerprints == ["old-cover"] and limit == 2
-        return pkg.images[:2]
 
-    monkeypatch.setattr(generation, "copy_image_pool", pick_images)
-    deck = generation.generate_copy_deck(episode, requested_content_type="news")
-    assert deck.usage.total_tokens == 0
-    assert [c.title_lines for c in deck.deck.cards] == [
-        ["전생 귀족, 감정 스킬로 성공하다", "3기 9화 떴어!"],
-        ["이번에 나온 건 원어판이야"],
-    ]
-    assert {c.image_id for c in deck.deck.cards} == {i.id for i in episode.images[:2]}
-    for base, card in zip(episode.cards[:2], deck.deck.cards, strict=True):
-        base.title_lines, base.body_sentences, base.fact_ids = (
-            card.title_lines,
-            card.body_sentences,
-            card.fact_ids,
-        )
+def test_release_metadata_and_other_episodes_do_not_reopen_a_held_notice(episode):
+    source = episode.sources[0]
+    episode.sources.insert(0, source.model_copy(update={"id": "art-source", "title": "Poster"}))
+    extra = episode.facts[0].model_copy(update={
+        "id": "preview", "verified": True, "fact_type": "episode_preview",
+        "statement": "The captain confronts the scouts.", "details": {"feed_entry_guid": "Episode 8"},
+    })
+    episode.facts.append(extra)
+    assert episode_evidence_missing(episode)
+    extra.details["feed_entry_guid"] = source.feed_entry_guid
+    assert not episode_evidence_missing(episode)
+    assert evidence_snapshot(episode)["episode_claims"] == [extra.statement]
+    extra.fact_type = "release_date"
+    assert episode_evidence_missing(episode)
+
+
+def test_second_card_must_actually_use_the_episode_detail(episode):
+    episode.facts[0].statement += "\nSynopsis: The scouts meet their missing captain."
     episode.cards = episode.cards[:2]
-    package = ContentPackage.model_validate(
-        detail_writer.write_detail_body(
-            {"package": episode.model_dump(mode="json"), "allow_llm": True}
-        )["package"]
-    )
-    assert package.detail_body == (
-        "〈전생 귀족, 감정 스킬로 성공하다〉 3기 9화, 원어판으로 나왔어. "
-        "공개 알림이 올라온 건 한국 시간으로 2026년 11월 23일 0시야."
-    )
-    assert package.detail_source_ids == ["anime_schedule_rss"] and package.detail_fact_ids == [
-        "episode-item"
-    ]
-    assert not {i.code for i in check_detail_body(package)}
-    assert reviewer._reported_term_issues(package) == []
+    card = episode.cards[1]
+    card.title_lines = ["이번에 나온 건 원어판이야"]
+    card.body_sentences = []
+    card.fact_ids = [episode.facts[0].id]
+    assert any(issue.code == "CARD_REDUNDANT" for issue in reviewer._reported_term_issues(episode))
+    card.title_lines = ["정찰대 앞에 다시 나타난 대장"]
+    assert not reviewer._reported_term_issues(episode)
 
 
 def test_reviewer_catches_repeated_attribution_missing_content_inventory_and_inferred_language(
@@ -299,3 +299,112 @@ def test_reviewer_catches_repeated_attribution_missing_content_inventory_and_inf
         ("EDITORIAL_NOTE_IN_READER_COPY", None),
         ("COPY_UNGROUNDED", 2),
     } <= issues
+
+
+@pytest.fixture
+def official_episode(episode):
+    source = Source(id="studio_news", name="Studio", url="https://studio.example/news/", category="official_news",
+                    role="primary", collection="html", status="active", region="JP", content_types=["news"],
+                    work_title_original="転生貴族、鑑定スキルで成り上がる")
+    page = dict(source_id=source.id, url="https://studio.example/news/ep9", title=f"{SERIES} Episode 9 preview",
+                menu_work_ids=[667], fetched_at=POSTED, text="Synopsis: The returning scouts find the bridge deserted.",
+                image_urls=["https://studio.example/ep9.jpg"],
+                image_alt_text={"https://studio.example/ep9.jpg": "Episode 9 preview still"},
+                image_asset_kinds={"https://studio.example/ep9.jpg": "scene_still"})
+    return source, page
+
+
+def test_cached_official_episode_reenters_generation_with_citations_and_matching_still(episode, official_episode, monkeypatch):
+    source, page = official_episode
+    repo = AgentRepository()
+    repo.persist_page_capture(page, source.region)
+    from ani_menu_agent.sources.registry import load_source_registry
+    episode_feed = next(s for s in load_source_registry().sources if s.id == "anime_schedule_rss")
+    monkeypatch.setattr(cli, "load_source_registry", lambda: SimpleNamespace(sources=[episode_feed, source]))
+    monkeypatch.setattr(cli, "immediate_news_action_expiry", lambda _: {"status": "not_applicable"})
+    monkeypatch.setattr(cli, "_add_same_work_catalog_images", lambda *_: 0)
+    monkeypatch.setattr(repo, "_supplement_same_work_official_images", lambda pkg, **_: pkg.images)
+    monkeypatch.setattr(cli, "curate_source_images", lambda *_a, **_kw: None)
+    monkeypatch.setattr(cli, "collect_official_page", lambda *_a, **_kw: pytest.fail("Unnecessary profile refetch"))
+    result, capture = cli.recollect_period_evidence(repo, episode)
+    assert capture["episode_lookup"]["outcome"] == "stored_page"
+    assert capture["episode_lookup"]["official_page_reads"] == 0
+    assert not episode_evidence_missing(result)
+    fact = result.facts[-1]
+    assert fact.source_ids == [source.id] and not fact.verified
+    assert fact.details["source_url"] == page["url"] and fact.details["anilist_id"] == 185756
+    assert result.images[-1].related_fact_ids == [fact.id] and result.images[-1].menu_work_ids == [667]
+    assert reported_terms(result)[-1]["publisher"] == source.name
+
+
+@pytest.mark.parametrize("change", [
+    {"title": f"{SERIES} Episode 8 preview"},
+    {"title": SERIES.replace("3rd", "2nd") + " Episode 9 preview"},
+    {"title": f"{SERIES} Episodes 9–10 preview"},
+    {"title": f"{SERIES} 通算 第9話"},
+    {"url": "https://wrong.example/news/ep9"},
+    {"menu_work_ids": [19]},
+    {"text": "The official episode preview has been released."},
+    {"text": "Episode 8\nSynopsis: The returning scouts find the bridge deserted."},
+])
+def test_unrelated_or_unusable_pages_keep_notice_held(episode, official_episode, change):
+    source, page = official_episode
+    repo = SimpleNamespace(indexed_episode_page=lambda _: ("0"*64, {}),
+                           episode_source_records=lambda *_: [dict(page, **change)])
+    result = recovery.enrich_episode_notice(episode, repo, [source], stop_requested=lambda: False, allow_fetch=False)
+    assert result["outcome"] == "no_matching_evidence" and episode_evidence_missing(episode)
+
+
+def test_listing_link_is_only_a_lead_and_fetches_are_bounded(episode, official_episode, monkeypatch):
+    source, page = official_episode
+    repo = AgentRepository()
+    second_run = episode.model_copy(deep=True)
+    monkeypatch.setattr(recovery.page_collector, "_get_html", lambda *_: (
+        '<a href="https://other.example/ep9">Episode 9</a><a href="/news/ep9">Episode 9 preview</a>',
+        str(source.url)))
+    def get_page(_source, url, **kwargs):
+        assert url == page["url"] and not kwargs["expand_related_pages"]
+        return SourcePageCapture.model_validate(page)
+    monkeypatch.setattr(recovery.page_collector, "collect_official_page", get_page)
+    stats = recovery.enrich_episode_notice(episode, repo, [source], stop_requested=lambda: False)
+    assert stats["official_page_reads"] == 2 and stats["outcome"] == "fetched_page"
+    cached = recovery.enrich_episode_notice(second_run, repo, [source], stop_requested=lambda: False)
+    assert cached["official_page_reads"] == 0 and cached["outcome"] == "stored_page"
+
+
+def test_new_official_capture_wakes_only_matching_parked_job_once():
+    repo = AgentRepository()
+    page = dict(source_id="frieren_official", url="https://frieren-anime.jp/news/test/",
+                title="葬送のフリーレン 第2期 第9話", text="あらすじ：旅の途中、フリーレンたちは見覚えのある村に立ち寄る。",
+                menu_work_ids=[43], fetched_at=POSTED, image_urls=[])
+    key = "official-episode:182255:9"
+    wait = f"{key}:{'0'*64}"
+    job = repo.enqueue_pipeline_job(lane="time_sensitive", stage="crawl", idempotency_key="period-repair:test",
+                                    request_id="test", payload={"content_type": "news"})
+    def park(reason):
+        claimed = repo.claim_pipeline_job(stage="crawl", worker_id="worker")
+        assert claimed and claimed.job_id == job.job_id
+        repo.finish_pipeline_job(job.job_id, worker_id="worker", status="cancelled", error=reason)
+    park(wait)
+    repo.persist_page_capture(dict(page, title=page["title"].replace("9", "8")), "JP")
+    repo.schedule_period_repair("news")
+    assert repo.claim_pipeline_job(stage="crawl", worker_id="worker") is None
+    repo.persist_page_capture(page, "JP")
+    repo.schedule_period_repair("news")
+    version, saved = repo.indexed_episode_page(key)
+    assert saved["url"] == page["url"] and version != "0"*64
+    park(f"{key}:{version}")
+    repo.persist_page_capture(page, "JP")
+    repo.schedule_period_repair("news")
+    assert repo.claim_pipeline_job(stage="crawl", worker_id="worker") is None
+
+
+def test_numbering_and_season_aliases_are_unambiguous():
+    assert recovery._key("Ao no Hako 2nd Season") == recovery._key("Ao no Hako Season 2")
+    assert recovery._key("Ranma ½ (2024) 3rd Season") != recovery._key("Ranma ½")
+    from decimal import Decimal
+    headline = "#09 断頭台のアウラ - STORY｜アニメ『葬送のフリーレン』公式サイト"
+    assert recovery._matching_page(headline, ["葬送のフリーレン"], {1}, Decimal(9),
+                                   url="https://frieren-anime.jp/story/1st/ep09/", first_season=True)
+    assert not recovery._matching_page(headline, ["葬送のフリーレン"], {1}, Decimal(9),
+                                       url="https://frieren-anime.jp/story/2nd/ep09/", first_season=True)

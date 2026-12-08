@@ -26,7 +26,7 @@ from ani_menu_agent.models import (
     QualityIssue,
     UsageRecord,
 )
-from ani_menu_agent.period_copy import bulletin_terms, denied_reported_terms, reported_terms
+from ani_menu_agent.period_copy import bulletin_terms, denied_reported_terms, episode_evidence_missing, reported_terms
 from ani_menu_agent.policy import POLICY
 from ani_menu_agent.quality import (
     selected_placeholder_issues,
@@ -82,10 +82,10 @@ def _writing_note_issue(page: int | None) -> dict:
 
 
 def _reported_term_issues(package: ContentPackage) -> list[QualityIssue]:
+    issues = [make_issue(code="EPISODE_NOTICE_EVIDENCE_MISSING")] if episode_evidence_missing(package) else []
     terms = reported_terms(package)
     if not terms:
-        return []
-    issues = []
+        return issues
     compact_bulletin = bool(bulletin_terms(package))
     sections = [(card.page, ". ".join([card.eyebrow, card.plain_title, *card.body_sentences]))
                 for card in package.cards]
@@ -117,6 +117,15 @@ def _reported_term_issues(package: ContentPackage) -> list[QualityIssue]:
                                    f"원문의 발표 조건을 한국어로 소개하고 현재 재고·진행 여부는 추정하지 마세요. {evidence}",
             ))
     edition = next((t for t in terms if t["term"] == "episode_edition"), None)
+    detail_ids = {term["fact_id"] for term in terms if term["term"] == "episode_detail"}
+    inside = [card for card in package.cards if card.page > 1]
+    if detail_ids and inside:
+        edition_only = re.compile(r"(?:이번에\s*(?:나온|공개된)\s*(?:건|것은)\s*)?원어판(?:이야|으로\s*(?:나왔어|공개됐어)|\s*공개)?[.!！\s]*")
+        if not any(detail_ids.intersection(card.fact_ids) and not edition_only.fullmatch(
+            " ".join([card.plain_title, *card.body_sentences]).strip()
+        ) for card in inside):
+            issues.append(make_issue(code="CARD_REDUNDANT", page=inside[0].page,
+                                     message="표지 다음 장에 이번 회차의 예고·줄거리 등 별도 근거를 연결하고 소개하세요."))
     if edition and len(sections) >= 2:
         title_recaps = [page for page, text in sections if "페이지 제목" in text and
                         re.search(r"\d+(?:\.\d+)?\s*화.{0,20}공개|공개.{0,20}\d+\s*화", text)
@@ -124,7 +133,7 @@ def _reported_term_issues(package: ContentPackage) -> list[QualityIssue]:
         for page in title_recaps[1:]:
             issues.append(make_issue(
                 code="CARD_REDUNDANT", page=page,
-                message=f"앞 카드와 같은 회차 공개 문구를 반복합니다. RSS가 알린 판본을 설명하세요: {edition['excerpt']}",
+                message="앞 카드와 같은 회차 공개 문구를 반복합니다. 같은 회차의 예고·줄거리 등 별도 근거를 사용하세요.",
             ))
     return issues
 

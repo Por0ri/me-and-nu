@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import threading
 import time
 import uuid
@@ -489,8 +490,11 @@ def _process_period_repair(
     if stop_requested():
         raise InterruptedError("Crawler stop requested")
     package, capture = recollect_period_evidence(
-        repository, original, stop_requested=stop_requested
+        repository, original, stop_requested=stop_requested, allow_episode_fetch=job.attempts <= 2
     )
+    if lookup := capture.get("episode_lookup"):
+        logging.getLogger(__name__).info("episode_lookup request_id=%s attempt=%s result=%s official_page_reads=%s",
+                                         job.request_id, job.attempts, lookup["outcome"], lookup["official_page_reads"])
     if stop_requested():
         raise InterruptedError("Crawler stop requested")
     observations = compact_image_exclusions(capture)
@@ -499,6 +503,10 @@ def _process_period_repair(
             job, worker_id, observations.get("image_exclusions", [])
         )
     if not has_repaired_evidence(package, baseline, issues):
+        if lookup and lookup.get("wait_key") and lookup["outcome"] == "no_matching_evidence":
+            if lookup.get("temporary_error") and job.attempts < 2:
+                return "retry", "official_episode_source_unavailable"
+            return "cancelled", lookup["wait_key"]
         return "retry", "no_new_usable_evidence"
     duplicate = repository.find_duplicate_content(package, exclude_returned_request=True)
     if duplicate:

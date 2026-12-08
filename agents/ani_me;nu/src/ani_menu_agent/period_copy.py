@@ -1,7 +1,6 @@
 """Reader-facing terms reported by the source of an event or goods story."""
 
 import re
-from dataclasses import dataclass
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -40,8 +39,10 @@ _UNKNOWN_TERM = re.compile(
 
 EPISODE_NEWS_POLICY = (
     "An episode_release is an attributed AnimeSchedule raw-feed announcement. Report the named "
-    "season and episode in Korean. For the second card, explain the edition the release notice "
-    "actually covers using episode_edition, instead of repeating the headline. If included, "
+    "season, episode and confirmed edition together on the cover. Use the next card for a "
+    "sourced detail specific to this episode, such as its preview, premise or creator comment. "
+    "Use the detail article to explain that point without spoilers. Include a viewing link only "
+    "if the supplied official link leads to this episode. If included, "
     "feed_posted_at is when the RSS notice appeared; label it as the feed posting time in the "
     "detail article. It is not an exact broadcast time. A brief of about 180–260 Korean characters "
     "is enough for a brief with additional factual material. The existing footer credits AnimeSchedule. "
@@ -95,25 +96,39 @@ def _episode_terms(package: ContentPackage) -> list[dict]:
             if edition_quote:
                 terms.append({"term": "episode_edition", "edition": "original_language",
                               "excerpt": edition_quote, **origin})
+            # Only the RSS entry supplies episode text. A series profile may supply art.
+            notice_only = {headline.casefold(), native.casefold(), "", "tba", "tbd", "미정"}
+            for line in lines[1:]:
+                match = re.fullmatch(r"(?:Episode synopsis|Synopsis|Episode preview|あらすじ|회차 줄거리)\s*[:：]\s*(.+)", line, re.I)
+                if match and match[1].strip().casefold() not in notice_only:
+                    terms.append({"term": "episode_detail", "excerpt": line, **origin})
+            cited_sources = {item.id: item for item in package.sources}
+            for other in package.facts:
+                attributed = any(
+                    src.is_official and src.role == "primary" and str(src.url) == other.details.get("source_url")
+                    for src in package.sources if src.id in other.source_ids
+                ) and (other.details.get("verification_status") == "official_episode_excerpt"
+                       and other.details.get("source_quote") == other.statement)
+                if (source.feed_entry_guid and other.details.get("feed_entry_guid") == source.feed_entry_guid
+                        and (other.verified or attributed) and other.source_ids and set(other.source_ids) <= cited_sources.keys()
+                        and other.fact_type in {"episode_synopsis", "episode_preview", "creator_comment"}
+                        and other.statement.strip().casefold() not in notice_only):
+                    terms.append({"term": "episode_detail", "excerpt": other.statement,
+                                  **origin, "publisher": cited_sources[other.source_ids[0]].publisher,
+                                  "source_url": str(cited_sources[other.source_ids[0]].url),
+                                  "fact_id": other.id, "source_ids": other.source_ids, "verified": other.verified})
             return terms
     return []
 
 
 def episode_evidence_missing(package: ContentPackage) -> bool:
     """Catch episode-only packages which would merely repeat a profile/episode title across cards."""
-    if package.content_type != "news" or {source.id for source in package.sources} != {"anime_schedule_rss"}:
+    if package.content_type != "news" or not any(
+        source.id == "anime_schedule_rss" and (index == 0 or source.title == package.topic)
+        for index, source in enumerate(package.sources)
+    ):
         return False
-    terms = _episode_terms(package)
-    if not terms:
-        return True
-    if any(term["term"] == "episode_edition" for term in terms):
-        return False
-    notice = terms[0]
-    return not any(
-        fact.verified and fact.fact_type != "source_page_capture" and "anime_schedule_rss" in fact.source_ids
-        and notice["feed_entry_guid"] and fact.details.get("feed_entry_guid") == notice["feed_entry_guid"]
-        and fact.statement.strip() != notice["excerpt"] for fact in package.facts
-    )
+    return not any(term["term"] == "episode_detail" for term in _episode_terms(package))
 
 
 def authoring_policy(package: ContentPackage, terms: list[dict]) -> str:
@@ -130,48 +145,12 @@ def authoring_policy(package: ContentPackage, terms: list[dict]) -> str:
 
 
 def bulletin_terms(package: ContentPackage) -> list[dict]:
-    """Only the two-line raw episode notice qualifies for deterministic short copy."""
+    """Identify the two-line raw notice when reviewing copy that already exists."""
     if package.content_type != "news" or len(package.sources) != 1 or len(package.facts) != 1:
         return []
     terms = _episode_terms(package)
     lines = [line.strip() for line in package.facts[0].statement.splitlines() if line.strip()]
     return terms if len(terms) == 2 and lines == [t["excerpt"] for t in terms] else []
-
-
-@dataclass(frozen=True)
-class EpisodeBulletin:
-    title: str
-    episode_label: str
-    detail: str
-    fact_id: str
-    source_id: str
-
-
-def compose_episode_bulletin(package: ContentPackage, work_rows: list[dict]) -> EpisodeBulletin | None:
-    terms = bulletin_terms(package)
-    if not terms or len(package.menu_work_ids) != 1:
-        return None
-    notice = terms[0]
-    row = next((work for work in work_rows if int(work["menu_work_id"]) == package.menu_work_ids[0]), {})
-    title = str(row.get("title_ko") or "").strip()
-    if not title:
-        return None
-    series = notice["series"]
-    suffix = re.search(r"\s+(?:(\d+)(?:st|nd|rd|th)\s+Season|Season\s+(\d+))$", series, re.I)
-    base = series[:suffix.start()] if suffix else series
-    aliases = {str(row.get(key) or "").strip().casefold()
-               for key in ("title_ko", "title_romaji", "title_english", "title_native")}
-    if not {series.casefold(), base.casefold()}.intersection(aliases):
-        return None
-    season = (suffix[1] or suffix[2]) if suffix else None
-    season_label = f"{season}기 " if season and not title.endswith(f"{season}기") else ""
-    label = f"{season_label}{notice['episode']}화"
-    detail = f"〈{title}〉 {label}, 원어판으로 나왔어."
-    if posted := notice.get("feed_posted_at_kst"):
-        stamp = datetime.fromisoformat(posted)
-        clock = f"{stamp.hour}시 {stamp.minute}분이야" if stamp.minute else f"{stamp.hour}시야"
-        detail += f" 공개 알림이 올라온 건 한국 시간으로 {stamp.year}년 {stamp.month}월 {stamp.day}일 {clock}."
-    return EpisodeBulletin(title, label, detail, notice["fact_id"], notice["source_ids"][0])
 
 
 def reported_terms(package: ContentPackage) -> list[dict]:

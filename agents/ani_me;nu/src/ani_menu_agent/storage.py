@@ -531,6 +531,18 @@ class AgentRepository:
             if self.dialect == "postgresql" else "json_set(j.payload_json, '$.content_type', ?)"
         )
         with self.connect() as db:
+            if content_type == "news":
+                # A parked job records the version it actually saw. A capture that
+                # arrives during the lease is therefore visible on the next scan.
+                db.execute(
+                    "UPDATE pipeline_jobs SET status='retry', attempts=2, available_at=?, updated_at=? "
+                    "WHERE stage='crawl' AND lane='time_sensitive' AND status='cancelled' "
+                    "AND last_error LIKE ? AND EXISTS (SELECT 1 FROM agent_records a "
+                    "WHERE a.agent_type='information' AND a.record_id=substr(pipeline_jobs.last_error,1,"
+                    "length(pipeline_jobs.last_error)-65) AND a.record_kind='episode_evidence_notice' "
+                    "AND a.status<>substr(pipeline_jobs.last_error,length(pipeline_jobs.last_error)-63))",
+                    (now, now, "official-episode:%"),
+                )
             db.execute(
                 "INSERT INTO pipeline_jobs (job_id,lane,stage,idempotency_key,request_id,status,"
                 "payload_json,attempts,available_at,created_at,updated_at) "
@@ -2516,6 +2528,63 @@ class AgentRepository:
             ).fetchall()
         return [json.loads(row["payload_json"]) for row in rows]
 
+    def indexed_episode_page(self, key: str) -> tuple[str, dict]:
+        with self.connect() as connection:
+            row = connection.execute(
+                "SELECT n.status, n.payload_json AS snapshot, p.payload_json AS page FROM agent_records n LEFT JOIN agent_records p "
+                "ON p.agent_type=n.agent_type AND p.record_id=n.request_id AND p.record_kind='official_page_capture' "
+                "WHERE n.agent_type='information' AND n.record_id=? AND n.record_kind='episode_evidence_notice'",
+                (key,),
+            ).fetchone()
+        return (row["status"], json.loads(row["page"] or row["snapshot"])) if row else ("0" * 64, {})
+
+    def record_episode_evidence(self, key, version, row, *, page_record_id=None, connection=None):
+        # Normal captures already have a full record. For a page read on demand
+        # retain just the quote, identifying metadata and image provenance.
+        snapshot = {} if page_record_id else {k: row[k] for k in (
+            "title", "source_id", "url", "menu_work_ids", "fetched_at", "episode_synopsis",
+            "image_urls", "image_alt_text", "image_source_pages", "image_asset_kinds", "image_exclusions"
+        ) if k in row}
+        now = _utc_now()
+        with nullcontext(connection) if connection is not None else self.connect() as db:
+            db.execute(
+                "INSERT INTO agent_records (agent_type,record_id,record_kind,request_id,topic,region,"
+                "expires_at,status,payload_json,created_at,updated_at) "
+                "VALUES ('information',?,'episode_evidence_notice',?,?,?,?,?,?,?,?) "
+                "ON CONFLICT(agent_type,record_id) DO UPDATE SET request_id=excluded.request_id,"
+                "status=excluded.status,payload_json=excluded.payload_json,expires_at=excluded.expires_at,"
+                "updated_at=excluded.updated_at",
+                (key, page_record_id or key, row["title"], row.get("region") or "global",
+                 (now + timedelta(days=POLICY.default_event_retention_days)).isoformat(), version,
+                 json.dumps(snapshot, ensure_ascii=False), now.isoformat(), now.isoformat()),
+            )
+
+    def stored_episode_capture(self, source_id: str, url: str, guid: str | None) -> dict:
+        digest = source_item_digest(source_id, url, guid)
+        with self.connect() as connection:
+            row = connection.execute(
+                "SELECT payload_json FROM agent_records WHERE agent_type='information' AND record_id=?",
+                (f"page:{digest[:16]}",),
+            ).fetchone()
+        return json.loads(row["payload_json"]) if row else {}
+
+    def episode_source_records(self, titles: list[str], kind: str) -> list[dict]:
+        """Look up saved episode pages or leads by catalog title, without loading the full crawl."""
+        if not titles or kind not in {"official_page_capture", "discovery_candidate"}:
+            return []
+        patterns = [
+            "%" + title.lower().replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%"
+            for title in titles
+        ]
+        matches = " OR ".join("LOWER(topic) LIKE ? ESCAPE '!'" for _ in patterns)
+        with self.connect() as connection:
+            rows = connection.execute(
+                f"SELECT payload_json FROM agent_records WHERE record_kind=? AND ({matches}) "
+                "AND status NOT IN ('rejected','expired') ORDER BY updated_at DESC, record_id LIMIT 60",
+                (kind, *patterns),
+            ).fetchall()
+        return [json.loads(row["payload_json"]) for row in rows]
+
     def persist_source_candidate(self, candidate: dict[str, Any]) -> None:
         """Save a new-site lead separately from individual article candidates."""
         now = _utc_now().isoformat()
@@ -2653,6 +2722,11 @@ class AgentRepository:
                     "source_schedule" in capture, "source_schedule" in capture,
                 ),
             )
+            from ani_menu_agent.sources.episode_evidence import official_episode_signal
+
+            if signal := official_episode_signal(capture):
+                key, version = signal
+                self.record_episode_evidence(key, version, capture, page_record_id=record_id, connection=connection)
             if self.dialect == "sqlite":
                 erd_capture = dict(capture)
                 erd_capture["record_id"] = record_id
