@@ -55,7 +55,7 @@ export const POLL_INTERVAL_MS = 800;
 export const ANSWER_TIMEOUT_MS = 40_000;
 // 대화 창 맨 위 안내 두 줄 (2026-12-04 사용자 문구, 줄바꿈 그대로 보임). 서버 세션 응답의 aiNotice 는 옛 문구라 화면에서는 이 글을 쓴다.
 // 둘째 줄대로 대화는 한국 시각 자정에 끝나서 다음 날에는 다시 불러오지 않는다 (2026-12-07).
-// 서버에 남은 내용을 지우는 작업 · 개인정보 처리방침 (챗봇 대화 30일 보관) 수정은 따로 남아 있다.
+// 서버에 남은 글은 매시 7분 45초 정리 작업이 비운다 (backend/app/services/chat_purge_service.py). 개인정보 처리방침 (챗봇 대화 30일 보관) 수정은 따로 남아 있다.
 export const DEFAULT_AI_NOTICE = "AI 답변에는 부정확한 정보가 포함될 수 있으니 출처를 확인해주세요.\n대화 기록은 매일 자정에 삭제돼요.";
 
 class ChatTimeout extends Error {}
