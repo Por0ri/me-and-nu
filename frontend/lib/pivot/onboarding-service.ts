@@ -33,8 +33,9 @@ export function nicknameRuleBreaks(typed: string): { length: boolean; characters
 
 export const NICKNAME_TAKEN_MESSAGE = "중복된 닉네임입니다";
 /** 욕설 · 선정적인 말 (2026-11-25, 서버 app/core/profanity 가 reason "banned" 로 알려 준다) 이나
- *  운영자 · me;nu 로 오해할 낱말 (2026-12-06, isReservedNickname 으로 화면이 먼저 막고 서버도 banned) 이 든 닉네임 */
-export const NICKNAME_BANNED_MESSAGE = "사용할 수 없는 단어가 들어 있어요. 다른 닉네임을 써 주세요.";
+ *  운영자 · me;nu 로 오해할 낱말 (2026-12-06, isReservedNickname 으로 화면이 먼저 막고 서버도 banned) 이 든 닉네임.
+ *  휴대폰 폭에서 어중간하게 잘려서 문장마다 줄을 바꾼다 (2026-12-08, 닉네임 오류 줄은 white-space: pre-line) */
+export const NICKNAME_BANNED_MESSAGE = "사용할 수 없는 단어가 들어 있어요.\n다른 닉네임을 써 주세요.";
 
 /** 운영정책 제5조: 운영자 · 운영진 · me;nu 를 떠올리게 하는 닉네임은 못 쓴다 (2026-12-06 사용자 결정). 이 낱말이 들어 있으면 막는다
  *  ('운영' 하나로 운영자 · 운영진 · 운영팀이 다 걸린다, 보통 낱말인 '메뉴' 는 넣지 않는다). 서버 backend/app/schemas/onboarding.py 의

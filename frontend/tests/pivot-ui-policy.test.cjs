@@ -184,7 +184,7 @@ test('Nickname screen blocks words that pass for the operator or me;nu at once, 
   for (const nickname of ['운영자','미뉴','미뉴운영자','MENU']) {
     for (const checkNickname of [undefined,async()=>({available:true,reason:null})]) {
       const html=screen({profile:{nickname},checkNickname});
-      assert.match(html,/role="alert">사용할 수 없는 단어가 들어 있어요\. 다른 닉네임을 써 주세요\.</,nickname);
+      assert.match(html,/role="alert">사용할 수 없는 단어가 들어 있어요\.\n다른 닉네임을 써 주세요\.</,nickname);
       assert.match(html,/aria-invalid="true"/,nickname);
       assert.match(html,/disabled=""[^>]*>시작하기/,nickname);
       assert.doesNotMatch(html,/profileRuleBroken/,nickname);   // the 2~20 rule itself is kept

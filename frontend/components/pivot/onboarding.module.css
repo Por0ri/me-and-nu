@@ -143,6 +143,8 @@
 .profileField .profileRuleBroken { color: #ff0000; }
 .profileBody .fieldError { margin-top: 12px; color: #ff0000; font-size: 14px; line-height: 20px; }
 .fieldError:empty { display: none; }
+/* 닉네임 안내는 문구 속 줄바꿈 글자에서 줄을 바꾼다: 휴대폰 폭에서 문장이 어중간하게 잘렸다 (2026-12-08). 온보딩 · 프로필 수정 공용 */
+.fieldError { white-space: pre-line; }
 /* Q1 (2026-11 design): lilac pill search, outlined chips in one sideways-scrolling row.
    검색칸 · 칩 · 결과 줄은 최종 시안 (1748:8970 · 1748:8990 · 1748:9019, 취향 수정 3082:27753 도 같음) 을 재서 맞춤: 검색칸 높이 41px,
    돋보기 17px 는 왼쪽 16px, 지우기 18px 는 오른쪽 끝에서 12px, '검색 결과' 14px, 결과 줄 30px (고른 줄 34px) · 사이 12px, 동그라미 16px. */

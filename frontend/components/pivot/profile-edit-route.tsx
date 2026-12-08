@@ -62,7 +62,7 @@ export function ProfileEditRoute() {
       // Someone took the name after the check, or the server's rule failed: the same red line as onboarding.
       setMessage(reason instanceof ApiError && reason.code === "NICKNAME_TAKEN" ? NICKNAME_TAKEN_MESSAGE
         : isBannedNicknameError(reason) ? NICKNAME_BANNED_MESSAGE
-        : reason instanceof ApiError && reason.status === 422 ? NICKNAME_RULE : "닉네임을 저장하지 못했어요. 잠시 후 다시 시도해주세요.");
+        : reason instanceof ApiError && reason.status === 422 ? NICKNAME_RULE : "닉네임을 저장하지 못했어요.\n잠시 후 다시 시도해주세요.");
     } finally {
       if (mounted.current) setSaving(false);
     }

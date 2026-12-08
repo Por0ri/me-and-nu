@@ -303,7 +303,7 @@ test('A changed anime Topic invalidates the earlier catalog selection before pos
 });
 
 test('A nickname with banned words gets its own message, from the check and from a save the server turned away (2026-11-25)', () => {
-  assert.equal(service.NICKNAME_BANNED_MESSAGE, '사용할 수 없는 단어가 들어 있어요. 다른 닉네임을 써 주세요.');
+  assert.equal(service.NICKNAME_BANNED_MESSAGE, '사용할 수 없는 단어가 들어 있어요.\n다른 닉네임을 써 주세요.');
   // 서버 (app/schemas/onboarding.py NICKNAME_BANNED) 가 저장을 막을 때의 모양: 422 VALIDATION_ERROR, nickname 칸 문구
   const banned = new ApiError('입력값을 확인해 주세요.', 422, 'VALIDATION_ERROR',
     [{ field: 'nickname', code: 'VALIDATION_ERROR', message: 'Value error, 사용할 수 없는 단어가 들어 있어요. 다른 닉네임을 써 주세요.' }]);
@@ -318,4 +318,13 @@ test('A nickname with banned words gets its own message, from the check and from
   assert.match(field, /ready: valid && \(skip \|\| checked\?\.nickname === typed\) && !reason/);
   for (const screen of ['components/pivot/onboarding-profile.tsx', 'components/pivot/profile-edit-screen.tsx'])
     assert.match(fs.readFileSync(path.join(__dirname, '..', screen), 'utf8'), /status\.problem \|\| message/, screen);
+});
+
+test('Nickname error lines break after each sentence, so a phone no longer cuts them midway (2026-12-08)', () => {
+  // 온보딩 · 프로필 수정 공용 칸 아래 빨간 줄: 문구 속 줄바꿈 글자가 화면에서도 줄을 바꾼다
+  const css = fs.readFileSync(path.join(__dirname, '..', 'components/pivot/onboarding.module.css'), 'utf8');
+  assert.match(css, /^\.fieldError \{[^}]*white-space: pre-line;/m, 'the line break shows on screen');
+  assert.equal(service.NICKNAME_BANNED_MESSAGE.split('\n').length, 2);
+  const route = fs.readFileSync(path.join(__dirname, '..', 'components/pivot/profile-edit-route.tsx'), 'utf8');
+  assert.match(route, /"닉네임을 저장하지 못했어요\.\\n잠시 후 다시 시도해주세요\."/, 'the save failure line too');
 });
