@@ -461,24 +461,41 @@ def _prompt(materials: list, anchor_content_id: int | None, facts: list[dictiona
     return "\n\n".join(parts)
 
 
+def _log_answer_failure(job_id: int, error: Exception, *, stage: str) -> None:
+    # Tracebacks may include chained provider errors or SQL parameters. Keep
+    # the job identifier and safe diagnostics, never the exception or its text.
+    provider_error = error if isinstance(error, llm.LlmUnavailable) else None
+    logger.error(
+        "chat answer failed: job=%s stage=%s error_type=%s reason=%s http_status=%s",
+        job_id, stage, type(error).__name__,
+        provider_error.reason if provider_error else "unexpected",
+        provider_error.status_code if provider_error else None,
+    )
+
+
 async def generate_answer(job_id: int) -> None:
     """백그라운드에서 답을 만든다. 요청과 다른 자체 DB 세션을 쓴다."""
     from app.db.session import AsyncSessionLocal
 
-    async with AsyncSessionLocal() as db:
-        job = await db.get(ChatMessage, job_id)
-        if job is None:
-            return
-        spent: list[dict] = []  # OpenAI 사용량. 답을 못 만들어도 OpenAI 가 응답했으면 비용은 나갔다
-        try:
-            await _fill_answer(db, job, spent)
-        except Exception:  # 어떤 실패든 사용자에게는 실패 상태로 알린다.
-            logger.exception("chat answer failed: job=%s", job_id)
-            await db.rollback()
+    try:
+        async with AsyncSessionLocal() as db:
             job = await db.get(ChatMessage, job_id)
-            if job is not None:
-                _set_notices(job, [{"code": FAILED, "message": "답변 생성에 실패했습니다."}], spent)
-                await db.commit()
+            if job is None:
+                return
+            spent: list[dict] = []  # OpenAI 사용량. 답을 못 만들어도 OpenAI 가 응답했으면 비용은 나갔다
+            try:
+                await _fill_answer(db, job, spent)
+            except Exception as error:  # 어떤 실패든 사용자에게는 실패 상태로 알린다.
+                _log_answer_failure(job_id, error, stage="generation")
+                await db.rollback()
+                job = await db.get(ChatMessage, job_id)
+                if job is not None:
+                    _set_notices(job, [{"code": FAILED, "message": "답변 생성에 실패했습니다."}], spent)
+                    await db.commit()
+    except Exception as error:
+        # Session setup/cleanup and failed-state persistence can fail too. Do
+        # not let their raw exception chains escape to the ASGI background log.
+        _log_answer_failure(job_id, error, stage="persistence")
 
 
 def _set_notices(job: ChatMessage, notices: list[dict], spent: list[dict]) -> None:

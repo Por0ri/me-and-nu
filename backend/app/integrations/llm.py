@@ -17,6 +17,16 @@ MAX_OUTPUT_TOKENS = 2000
 class LlmUnavailable(Exception):
     """키가 없거나 호출이 실패해 답을 만들지 못함."""
 
+    def __init__(self, reason: str, *, status_code: int | None = None):
+        # Only diagnostic categories may cross the provider boundary. Error
+        # bodies, request URLs and exception messages can contain credentials.
+        self.reason = reason if reason in {
+            "not_configured", "timeout", "transport", "http_status",
+            "invalid_response", "invalid_json",
+        } else "unavailable"
+        self.status_code = status_code if type(status_code) is int and 100 <= status_code <= 599 else None
+        super().__init__(f"LLM unavailable: {self.reason} (HTTP {self.status_code})")
+
 
 def _output_text(payload: dict) -> str:
     for item in payload.get("output", []):
@@ -54,7 +64,7 @@ async def ask_json(
     spent 를 주면 이번 호출의 사용량을 넣는다. 답이 깨져 실패해도 비용은 나갔으니 답을 읽기 전에 넣는다.
     """
     if not settings.llm_key:
-        raise LlmUnavailable("LLM_KEY is not configured")
+        raise LlmUnavailable("not_configured")
     started = time.perf_counter()
     try:
         async with httpx.AsyncClient(timeout=timeout) as client:
@@ -70,15 +80,28 @@ async def ask_json(
                     "max_output_tokens": MAX_OUTPUT_TOKENS,
                 },
             )
-    except httpx.HTTPError as exc:
-        raise LlmUnavailable(str(exc)) from exc
+    except httpx.TimeoutException:
+        raise LlmUnavailable("timeout") from None
+    except httpx.HTTPError:
+        raise LlmUnavailable("transport") from None
     if response.is_error:
-        raise LlmUnavailable(f"HTTP {response.status_code}: {response.text[:300]}")
-    payload = response.json()
+        raise LlmUnavailable("http_status", status_code=response.status_code)
+    try:
+        payload = response.json()
+    except ValueError:
+        raise LlmUnavailable("invalid_response") from None
+    if not isinstance(payload, dict):
+        raise LlmUnavailable("invalid_response")
     if spent is not None:
         spent.append(_usage(payload, time.perf_counter() - started))
-    text = _output_text(payload).strip()
     try:
-        return json.loads(text)
-    except json.JSONDecodeError as exc:
-        raise LlmUnavailable("LLM did not return JSON") from exc
+        text = _output_text(payload).strip()
+    except (AttributeError, TypeError):
+        raise LlmUnavailable("invalid_response") from None
+    try:
+        answer = json.loads(text)
+    except (ValueError, TypeError):
+        raise LlmUnavailable("invalid_json") from None
+    if not isinstance(answer, dict):
+        raise LlmUnavailable("invalid_response")
+    return answer
