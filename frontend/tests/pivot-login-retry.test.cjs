@@ -6,13 +6,14 @@ const assert = require('node:assert/strict');
 const ts = require('typescript');
 
 // Exercise the real login component's event handlers and effect cleanup with stable hook state.
-function loginHarness() {
+function loginHarness({localAllowed = false, status = 'ready'} = {}) {
   const slots = [];
   const effects = [];
   const cleanups = [];
   const listeners = new Map();
   const starts = [];
   let cursor = 0;
+  let refreshes = 0;
   const react = {
     useState(initial) {
       const index = cursor++;
@@ -40,7 +41,9 @@ function loginHarness() {
       isRestorationSession: () => false,
       async startSnsLogin(provider) { starts.push(provider); },
     },
-    './pivot-session': {usePivotSession: () => ({state:{status:'ready',session:null},refresh(){}})},
+    '@/lib/pivot/local-login': {canUseLocalPasswordLogin: () => localAllowed},
+    './local-password-login': {LocalPasswordLogin:'local-password-form'},
+    './pivot-session': {usePivotSession: () => ({state:{status,session:null},refresh(){refreshes++;}})},
     './account-restoration-screen': {AccountRestorationScreen:'section'},
     './pivot-ui': {PivotAsset:'img', PivotBrand:'div', PivotFrame:'main', PrimaryButton:'button'},
     './pivot.module.css': {default:{kakao:'kakao',naver:'naver'},__esModule:true},
@@ -70,7 +73,17 @@ function loginHarness() {
     }
     return null;
   }
-  return {render,button,starts,
+  function localForm(view) {
+    if (!view || typeof view !== 'object') return null;
+    if (view.type === 'local-password-form') return view;
+    for (const child of [view.props?.children].flat(Infinity)) {
+      const match = localForm(child);
+      if (match) return match;
+    }
+    return null;
+  }
+  return {render,button,starts,localForm,
+    get refreshes() {return refreshes;},
     pageshow(persisted) {listeners.get('pageshow')?.forEach(callback => callback({persisted}));},
     unmount() {cleanups.forEach(cleanup => cleanup?.());},
     listenerCount() {return listeners.get('pageshow')?.size ?? 0;},
@@ -103,5 +116,38 @@ test('An ordinary pageshow does not release a pending login lock', async () => {
   assert.equal(app.button(pending, 'naver').props.disabled, true);
   await app.button(pending, 'naver').props.onClick();
   assert.deepEqual(app.starts, ['kakao']);
+  app.unmount();
+});
+
+test('an allowed local environment selects the password form and refreshes session after success', () => {
+  const app = loginHarness({localAllowed:true});
+  app.render();
+  const view = app.render();
+  const form = app.localForm(view);
+  assert.ok(form);
+  assert.equal(app.button(view, 'kakao'), null);
+  assert.equal(app.button(view, 'naver'), null);
+  form.props.onSuccess();
+  assert.equal(app.refreshes, 1);
+  assert.deepEqual(app.starts, []);
+  app.unmount();
+});
+
+test('preview and demo modes never expose the real local password form', () => {
+  for (const props of [{preview:true}, {onDemoContinue(){}}]) {
+    const app = loginHarness({localAllowed:true});
+    app.render(props);
+    const view = app.render(props);
+    assert.equal(app.localForm(view), null);
+    assert.ok(app.button(view, 'kakao'));
+    assert.deepEqual(app.starts, []);
+    app.unmount();
+  }
+});
+
+test('local password form waits for session bootstrap before allowing a submission', () => {
+  const app = loginHarness({localAllowed:true,status:'loading'});
+  app.render();
+  assert.equal(app.localForm(app.render()).props.disabled, true);
   app.unmount();
 });

@@ -2,7 +2,7 @@
 
 > 오픈 베타 서버 운영은 종료되었습니다. 팀원 포트폴리오에 사용할 수 있는 [운영 이력·비식별 화면·기여 작성 양식](docs/portfolio/README.md)을 저장소에 보존합니다.
 
-팀원용 1~2단계 실행은 [혼합형 로컬 실행 안내](local/README.md)를 따릅니다. 기존 DB를 보존하면서 전용 DB·Redis와 기본 데이터를 준비하는 경로입니다. 아래에는 이전 수동 실행 절차를 보존했습니다.
+팀원용 로컬 실행은 [혼합형 로컬 실행 안내](local/README.md)를 따릅니다. 기존 DB를 보존하면서 전용 DB·Redis, 기본 데이터와 로컬 로그인 화면을 준비하는 경로입니다. 아래에는 이전 수동 실행 절차를 보존했습니다.
 
 Next.js, FastAPI, PostgreSQL, Redis 기반 로컬 V1 테스트 프로젝트입니다. 공개 API의 기본 경로는 `/api/v1`이며 응답 JSON은 camelCase를 사용합니다. 일반 인증은 서버 세션과 HttpOnly 쿠키, 변경 요청은 `X-CSRF-Token`을 사용합니다. `SESSION_BACKEND=redis`이면 세션을 Redis에 저장하며 사용자 데이터는 PostgreSQL에 유지합니다. 로컬 Swagger 테스트용 로그인 우회도 제공합니다.
 

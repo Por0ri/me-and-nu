@@ -124,6 +124,29 @@ test('consent terms and privacy rows open the new modals; other items keep the s
   assert.doesNotMatch(consent, /<PolicyDialog/);
 });
 
+test('team-local-v1 consent rows show the API policy text and sample notice instead of bundled service policies', () => {
+  for (const type of ['terms', 'privacy', 'marketing']) {
+    const policy = { type, policyVersion: 'team-local-v1', required: type !== 'marketing', text: `로컬 ${type} API 본문 <b>표시 확인</b>` };
+    const markup = html(h(ConsentPolicyDialog, { policy, onClose() {} }));
+    assert.match(markup, new RegExp(`버전 team-local-v1 · ${policy.required ? '필수' : '선택'}`));
+    assert.match(markup, /테스트 환경 안내이며, 실제 서비스의 법적 정책 문서가 아니에요\./);
+    assert.ok(visibleText(markup).includes(policy.text));
+    assert.match(markup, /&lt;b&gt;표시 확인&lt;\/b&gt;/);
+    assert.doesNotMatch(markup, /data-policy-modal=|버전 v1\.2|버전 v0\.3|<b>표시 확인<\/b>/);
+  }
+});
+
+test('other sample policy versions keep the existing bundled consent modals', () => {
+  for (const policyVersion of ['demo-v1', 'fixture-v1', 'team-local-v2']) {
+    for (const type of ['terms', 'privacy']) {
+      const policy = { type, policyVersion, required: true, text: '기존 데모 API 본문' };
+      const markup = html(h(ConsentPolicyDialog, { policy, onClose() {} }));
+      assert.match(markup, new RegExp(`data-policy-modal="${type}"`));
+      assert.doesNotMatch(markup, /기존 데모 API 본문|테스트 환경 안내이며/);
+    }
+  }
+});
+
 test('My Page opens the same modals in Service and Demo without loading server policy text', () => {
   for (const demo of [false, true]) {
     const terms = html(h(MyPagePolicyDialog, { type: 'terms', demo, onClose() {} }));
