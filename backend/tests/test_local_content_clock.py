@@ -22,6 +22,7 @@ from test_fe_integration_seed import memory_db  # noqa: F401
 
 
 SNAPSHOT = datetime(2000, 11, 17, tzinfo=timezone.utc)
+ROUTING_KEYS = ("PGHOSTADDR", "PGSERVICE", "PGSERVICEFILE")
 LOCAL_CONFIG = {
     "database_url": "postgresql+psycopg://test:synthetic-clock-password@127.0.0.1/test_archive",
     "menu_deployment_env": "local",
@@ -34,6 +35,8 @@ LOCAL_CONFIG = {
 def isolated_settings(monkeypatch):
     for name in Settings.model_fields:
         monkeypatch.delenv(name.upper(), raising=False)
+        monkeypatch.delenv(name, raising=False)
+    for name in ROUTING_KEYS:
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(settings, "local_content_as_of", None)
 
@@ -62,6 +65,48 @@ def test_clock_is_opt_in_and_reads_environment(monkeypatch):
     config = Settings(_env_file=None, **{k: v for k, v in LOCAL_CONFIG.items() if k != "local_content_as_of"})
     assert config.local_content_as_of == SNAPSHOT
     assert config.local_content_as_of.tzinfo is timezone.utc
+
+
+@pytest.mark.parametrize("name", ROUTING_KEYS)
+@pytest.mark.parametrize("value", ["", "synthetic-private-route"])
+def test_snapshot_startup_rejects_ambient_routing_without_exposing_values(monkeypatch, name, value):
+    monkeypatch.setenv(name, value)
+    with pytest.raises(ValidationError) as error:
+        Settings(_env_file=None, **LOCAL_CONFIG)
+    message = str(error.value)
+    assert "LOCAL_CONTENT_AS_OF" in message and name in message
+    assert "synthetic-private-route" not in message
+    assert "synthetic-clock-password" not in message
+
+
+@pytest.mark.parametrize("name", ROUTING_KEYS)
+@pytest.mark.parametrize("value", ["", "synthetic-private-route"])
+def test_snapshot_helper_rechecks_new_ambient_routing(monkeypatch, name, value):
+    config = Settings(_env_file=None, **LOCAL_CONFIG)
+    assert local_content_as_of(config) == SNAPSHOT
+    enable_snapshot(monkeypatch)
+    monkeypatch.setenv(name, value)
+    for read_snapshot in (lambda: local_content_as_of(config), carousel_repository.public_content_condition):
+        with pytest.raises(ValueError) as error:
+            read_snapshot()
+        message = str(error.value)
+        assert "LOCAL_CONTENT_AS_OF" in message and name in message
+        assert "synthetic-private-route" not in message
+        assert "synthetic-clock-password" not in message
+
+
+@pytest.mark.parametrize("name", ROUTING_KEYS)
+@pytest.mark.parametrize("value", [None, "", "   "])
+def test_blank_snapshot_ignores_ambient_routing(monkeypatch, name, value):
+    monkeypatch.setenv(name, "synthetic-private-route")
+    config = Settings(_env_file=None, **(LOCAL_CONFIG | {"local_content_as_of": value}))
+    assert config.local_content_as_of is None
+    assert local_content_as_of(config) is None
+    assert local_content_as_of() is None
+    default_config = Settings(_env_file=None, **{
+        key: item for key, item in LOCAL_CONFIG.items() if key != "local_content_as_of"
+    })
+    assert local_content_as_of(default_config) is None
 
 
 @pytest.mark.parametrize("value", [

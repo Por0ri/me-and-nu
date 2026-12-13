@@ -1,6 +1,7 @@
 """Optional historical visibility clock, bounded to a local test database."""
 
 from datetime import datetime, timezone
+import os
 
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
@@ -25,7 +26,7 @@ def local_content_as_of(config=None) -> datetime | None:
 
     Archive imports use this same value as their validation/import moment.
     Authentication, sessions and other runtime deadlines must use real time.
-    Recheck the boundary on use, including callers that mutate Settings in memory.
+    Recheck the boundary on use, including mutated Settings or libpq environment.
     """
     if config is None:
         from app.core.config import settings
@@ -34,6 +35,11 @@ def local_content_as_of(config=None) -> datetime | None:
     moment = getattr(config, "local_content_as_of", None)
     if moment is None:
         return None
+    if any(name in os.environ for name in ("PGHOSTADDR", "PGSERVICE", "PGSERVICEFILE")):
+        raise ValueError(
+            "LOCAL_CONTENT_AS_OF requires PGHOSTADDR, PGSERVICE and PGSERVICEFILE to be unset; "
+            "ambient libpq routing is refused"
+        )
     if not isinstance(moment, datetime) or moment.tzinfo is None or moment.utcoffset() is None:
         raise ValueError("LOCAL_CONTENT_AS_OF requires a timezone-aware ISO 8601 datetime")
     if (getattr(config, "menu_deployment_env", "") != "local"
