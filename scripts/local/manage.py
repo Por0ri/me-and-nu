@@ -519,6 +519,15 @@ def init_db(root: Path, config: dict[str, str]) -> None:
                 config=config, label="Local team seed", show_output=True)
 
 
+def seed_debate_demo(root: Path, config: dict[str, str], *, apply: bool = False) -> None:
+    arguments = [str(backend_python(root)), "-m", "app.seeds.debate_demo",
+                 "--expected-database", config["LOCAL_POSTGRES_DB"]]
+    if apply:
+        arguments.append("--apply")
+    run_checked(arguments, cwd=root / "backend", env=child_environment(config), config=config,
+                label="Local debate demo seed", timeout=60, show_output=True)
+
+
 def port_open(port: int) -> bool:
     try:
         with socket.create_connection(("127.0.0.1", port), timeout=0.5):
@@ -548,6 +557,9 @@ def parser() -> argparse.ArgumentParser:
     setup_parser = commands.add_parser("setup", help="Create missing local settings; preserve existing files")
     setup_parser.add_argument("--install", action="store_true",
                               help="Explicitly create .venv and install backend/frontend dependencies")
+    debate_parser = commands.add_parser("seed-debate-demo", help="Preview three optional local debate fixtures")
+    debate_parser.add_argument("--apply", action="store_true",
+                               help="Add missing demo rooms; default is read-only and existing rooms are preserved")
     for command, help_text in (
         ("configure-oauth", "Explicitly switch existing local auth/callback settings to Kakao OAuth; preserve keys and data"),
         ("check", "Check versions and settings without requiring OAuth keys or starting services"),
@@ -601,6 +613,8 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"{name} localhost:{config[key]}: {state}")
         elif arguments.command == "init-db":
             init_db(ROOT, config)
+        elif arguments.command == "seed-debate-demo":
+            seed_debate_demo(ROOT, config, apply=arguments.apply)
         elif arguments.command == "api":
             api_environment = oauth_api_environment(ROOT, config)
             foreground([str(backend_python(ROOT)), str(ROOT / "backend" / "scripts" / "run_local_api.py"),

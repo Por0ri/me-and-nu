@@ -143,6 +143,48 @@ class LocalManageTests(unittest.TestCase):
             self.assertNotIn("TEAM_LOCAL_PASSWORD", manage.child_environment(values))
             self.assertEqual(manage.child_environment(values)["LLM_KEY"], "")
 
+    def test_debate_seed_cli_requires_explicit_apply_and_uses_maintenance_environment(self):
+        for apply in (False, True):
+            with self.subTest(apply=apply), tempfile.TemporaryDirectory() as directory, \
+                    patch.dict(os.environ, {}, clear=True), patch.object(manage, "check_tools"), \
+                    redirect_stdout(io.StringIO()):
+                root = Path(directory)
+                manage.setup(root, install=False)
+                values = manage.load_config(root)
+                private = root / "backend/.env"
+                with private.open("a", encoding="utf-8") as stream:
+                    stream.write("LOCAL_CONTENT_AS_OF=2026-11-17T00:00:00Z\n")
+                argv = ["seed-debate-demo"] + (["--apply"] if apply else [])
+                with patch.object(manage, "ROOT", root), patch.object(manage, "load_config", return_value=values), \
+                        patch.object(manage, "backend_python", return_value=Path("fake-python")), \
+                        patch.object(manage, "run_checked", return_value="") as run:
+                    self.assertEqual(manage.main(argv), 0)
+                run.assert_called_once()
+                self.assertEqual(run.call_args.args[0], ["fake-python", "-m", "app.seeds.debate_demo",
+                                                       "--expected-database", values["LOCAL_POSTGRES_DB"]]
+                                 + (["--apply"] if apply else []))
+                self.assertEqual(run.call_args.kwargs["cwd"], root / "backend")
+                environment = run.call_args.kwargs["env"]
+                for key in ("KAKAO_OAUTH_ENABLED", "NAVER_OAUTH_ENABLED", "DEBATE_ENABLED"):
+                    self.assertEqual(environment[key], "false")
+                for key in (*manage.OAUTH_KEYS, "LOCAL_CONTENT_AS_OF", "LLM_KEY"):
+                    self.assertEqual(environment[key], "")
+                self.assertNotIn(values["LOCAL_POSTGRES_PASSWORD"], " ".join(run.call_args.args[0]))
+
+    def test_debate_seed_cli_rejects_mismatched_backend_before_subprocess(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {}, clear=True), \
+                patch.object(manage, "check_tools"), redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            root = Path(directory)
+            manage.setup(root, install=False)
+            values = manage.load_config(root)
+            private = root / "backend/.env"
+            private.write_text(private.read_text(encoding="utf-8").replace("/me_nu_team_test", "/me_nu"),
+                               encoding="utf-8")
+            with patch.object(manage, "ROOT", root), patch.object(manage, "load_config", return_value=values), \
+                    patch.object(manage, "run_checked") as run:
+                self.assertEqual(manage.main(["seed-debate-demo", "--apply"]), 2)
+                run.assert_not_called()
+
     def test_remote_docker_context_refused_even_with_local_docker_host(self):
         with patch.dict(os.environ, {"DOCKER_HOST": "npipe:////./pipe/local", "DOCKER_CONTEXT": "remote"}, clear=True), \
                 patch.object(manage, "executable", return_value="docker"), \
