@@ -1,0 +1,148 @@
+# 혼합형 로컬 실행 — 기존 화면과 Kakao OAuth
+
+PostgreSQL·Redis는 Docker에서, FastAPI·Next.js는 PC에서 실행합니다. 기존 서비스의 화면, 테이블 설계, Alembic 이력과 Kakao OAuth 흐름을 사용합니다. 팀원은 fork에서 실행 환경을 준비하고 자신의 OAuth 설정으로 로그인할 수 있습니다.
+
+이 가이드는 로컬 실행과 보존 콘텐츠 재현을 위한 것입니다. 삭제된 운영 인스턴스나 운영 DB 전체를 복구하는 절차는 아닙니다.
+
+## 기존 자료 보존
+
+- 기본 대상은 별도의 `me_nu_team_test` DB입니다. 원본 `me_nu` DB에는 초기화나 마이그레이션을 실행하지 않습니다.
+- 구형 DB는 자동 업그레이드하지 않습니다. 원본 로컬 DB에 남은 콘텐츠 51개와 나머지 테이블은 별도로 보존합니다. 해당 DB와 개인 백업은 fork에 자동 포함되지 않습니다.
+- 초기화 도구에는 DB·볼륨 삭제와 reset 명령이 없습니다. `stop`은 데이터를 남긴 채 컨테이너만 중지합니다.
+- 기본 데이터는 추가 방식입니다. 기존 작품·태그 값을 바꾸거나 연결을 삭제해야 한다면 적용을 중단합니다.
+- `init-db`는 계정을 생성하거나 기존 계정·비밀번호·동의·온보딩 상태를 변경하지 않습니다. 이전 로컬 구성으로 만든 계정과 `TEAM_LOCAL_PASSWORD`도 보존합니다.
+
+개인 DB 백업·내보내기·운영 로그는 저장소 루트의 `out/`, `backup/`, `backups/` 아래에 보관합니다. 이 경로와 덤프·백업 확장자는 [공용 `.gitignore`](../.gitignore)로 제외되어 fork에도 같은 규칙이 적용됩니다. 일반 `.sql` 파일은 제외하지 않으므로 SQL 형식 백업도 위 전용 경로에 보관하세요. 검토한 공개 콘텐츠 팩과 마이그레이션 파일은 계속 저장소에 포함합니다.
+
+예전 revision `e7a4c2d9b812` 이후 첫 마이그레이션에는 `user_account.signup_channel` 삭제가 있습니다. 원본에 바로 적용하지 말고 스키마와 데이터 보존 범위를 먼저 검토해야 합니다. 아래 도구는 빈 전용 DB 또는 정확한 서비스 revision만 허용합니다.
+
+## 구성과 준비 도구
+
+| 구성 | 실행 방식 | 기본 주소/포트 |
+| --- | --- | --- |
+| PostgreSQL + pgvector | `compose.local.yaml` | `127.0.0.1:55433` |
+| Redis | `compose.local.yaml` | `127.0.0.1:56379` |
+| FastAPI | `backend/.venv` | `http://localhost:8000` |
+| Next.js | PC의 Node.js | `http://localhost:3000` |
+
+Docker의 Linux 컨테이너·Compose v2, Python 3.13, Node.js/npm이 필요합니다. 검증한 설치 환경은 Windows, Python 3.13.7, Node.js 25.1.0입니다. 버전 파일과 `backend/requirements-local.txt`, `frontend/package-lock.json`을 함께 제공합니다.
+
+DB·Redis 포트는 기존 개발 환경과 충돌하지 않도록 분리했습니다. 포트를 바꿀 때는 `local/.env`와 관련 API·프론트 설정을 함께 맞추세요. 프론트와 API의 브라우저 호스트명은 모두 `localhost`로 통일합니다.
+
+## 설정 파일
+
+| 파일 | 역할 |
+| --- | --- |
+| `local/.env` | 전용 Compose 프로젝트·DB 이름·포트·로컬 비밀번호 |
+| `backend/.env` | API·세션·OAuth 키·선택적 콘텐츠 기준 시각 |
+| `frontend/.env.local` | 프론트의 로컬 API 주소·모드 |
+
+`setup`은 없는 파일만 만듭니다. 기존 값이 예상 구성과 다르면 덮어쓰지 않고 중단합니다. 실제 설정 파일은 Git에서 제외되며, 키·비밀번호·DB 덤프를 저장소에 추가하지 않습니다. OAuth 키는 `backend/.env` 또는 명시한 프로세스 환경변수에서만 읽고 프론트나 Compose에 전달하지 않습니다.
+
+기본값은 Redis 세션과 Kakao OAuth 활성화, 개발용 가입·비밀번호 로그인 API 및 인증 우회 비활성화입니다. 별도 Worker·스케줄러, LLM·TMDB·정보 사전·유료 생성·토론은 이 도구가 시작하지 않습니다.
+
+## 시작 순서
+
+저장소 루트에서 실행합니다.
+
+~~~powershell
+python scripts/local/manage.py setup --install
+python scripts/local/manage.py check
+python scripts/local/manage.py up
+python scripts/local/manage.py init-db
+~~~
+
+`setup --install`은 없는 설정 파일을 만들고 Python 가상환경과 프론트 의존성을 설치합니다. 이미 설치했다면 `setup`만 실행합니다. 최초 설치에는 인터넷이 필요할 수 있습니다.
+
+`check`까지의 설정 점검과 `up`, `init-db`는 OAuth 키 없이도 가능합니다. `up`은 DB·Redis만 시작합니다. `init-db`는 DB를 검사하고 서비스 revision `81b3b359a9c6`을 명시해 적용한 뒤 `--catalog-only`로 카탈로그와 로컬 약관을 준비합니다. 이때 OAuth와 콘텐츠 기준 시각은 실행 프로세스에서 비활성화됩니다.
+
+이전 비밀번호 로그인용 로컬 설정을 이미 만들었다면 다음 명령으로 인증 방식과 localhost 복귀 주소를 명시적으로 전환합니다.
+
+~~~powershell
+python scripts/local/manage.py configure-oauth
+python scripts/local/manage.py check
+~~~
+
+이 명령은 관리 대상 인증·주소 항목만 갱신하고 기존 provider 키, DB·Redis 주소, 로컬 비밀번호와 추가 설정을 보존합니다. DB 주소 등 관련 없는 설정이 맞지 않으면 변경 전에 중단합니다. 파일을 삭제하고 `setup`을 다시 실행할 필요는 없습니다.
+
+## Kakao OAuth 설정과 로그인
+
+1. `backend/.env`의 `KAKAO_CLIENT_ID`에 REST API 키, `KAKAO_CLIENT_SECRET`에 Client Secret을 넣습니다. 값이 없으면 `api` 명령은 필요한 키 이름만 안내하고 실행을 중단합니다.
+2. 사용하는 Kakao 앱에 다음 Redirect URI가 등록되어 있어야 합니다. API 포트를 바꿨다면 등록 주소와 로컬 설정을 함께 바꿉니다.
+
+   ~~~text
+   http://localhost:8000/api/v1/auth/login/kakao/callback
+   ~~~
+
+3. API와 프론트를 각각 별도 터미널에서 실행합니다.
+
+   ~~~powershell
+   python scripts/local/manage.py api
+   ~~~
+
+   ~~~powershell
+   python scripts/local/manage.py frontend
+   ~~~
+
+4. [기존 서비스 로그인 화면](http://localhost:3000/pivot/login)을 열고 카카오 로그인을 선택합니다. 신규 회원은 동의·온보딩으로, 완료한 회원은 홈으로 이동하는 기존 흐름을 사용합니다.
+
+백엔드 기본값은 `OAUTH_PUBLIC_API_ORIGIN=http://localhost:8000`, `OAUTH_FRONTEND_ORIGIN=http://localhost:3000`이며 프론트 주소를 CORS에도 포함합니다. API 키를 프론트의 `NEXT_PUBLIC_` 변수나 URL에 넣지 않습니다.
+
+로컬 전용 비밀번호 입력 화면은 제공하지 않습니다. 기존 카카오·네이버 구현과 서비스 화면을 사용하며, 네이버는 선택적으로 `backend/.env`에 `NAVER_OAUTH_ENABLED=true`와 `NAVER_CLIENT_ID`, `NAVER_CLIENT_SECRET`을 설정할 때 활성화합니다. 네이버 콜백 경로는 `/api/v1/auth/login/naver/callback`입니다.
+
+로그인에 성공하려면 공급자 앱·키·콜백 등록과 실제 사용자 인증이 모두 필요합니다. API 시작이나 인가 URL 생성만으로 실제 로그인 완료를 확인했다고 판단하지 않습니다. 과거 OAuth 구현·검증 이력은 [OAuth 설정 기록](../docs/OAUTH_T02_1_SETUP.md)에 보존되어 있습니다.
+
+API는 한 프로세스로 실행하며 Windows의 PostgreSQL 비동기 연결에 맞는 이벤트 루프를 사용합니다. API 코드나 환경 설정을 바꾸면 `Ctrl+C`로 종료하고 다시 실행합니다. Next.js는 개발 서버의 변경 반영을 사용합니다.
+
+## 준비되는 기본 데이터
+
+- 로컬 테스트 약관 4종
+- 활성 애니메이션 Topic·Subtopic
+- 저장소의 작품 2,633개(활성 1,899개)
+- 온보딩 장르·소재 35개와 작품 연결 11,875개
+
+계정·관리자 권한·동의·온보딩 완료 상태는 자동으로 만들거나 부여하지 않습니다. 로컬 약관은 개발 검증 자료입니다. 이전 실행에서 만든 계정이 있어도 `init-db`는 그대로 둡니다.
+
+## 보존 콘텐츠를 과거 기준 시각으로 보기
+
+보존 팩 [main-beta-2026-11-16](content-archive/main-beta-2026-11-16/)은 당시 승인된 콘텐츠 3개와 이미지 8장을 출처·해시와 함께 보존합니다. 원본 DB의 모든 콘텐츠나 회원 데이터를 내보낸 팩은 아닙니다. 과거 공개 콘텐츠를 로컬에서 재현하는 자료이며 현재 운영 중이라는 증거로 표현하지 않습니다. 이미지와 출처 자료의 이용 조건도 그대로 적용되며, 이 팩이 새로운 자유 재배포 허가를 부여하지 않습니다.
+
+아카이브는 원본 본문·PNG·피드 유효 기한을 보존합니다. 로컬에 추가되는 `published_at`은 팩의 재현 기준 시각으로 새로 부여하며, 운영 DB의 원래 발행 시각을 복구한 값이 아닙니다. 해당 기준 시각에서 과거 콘텐츠를 조회하려면 `backend/.env`에 다음 설정을 선택적으로 추가합니다.
+
+~~~dotenv
+LOCAL_CONTENT_AS_OF=2026-11-17T00:00:00Z
+~~~
+
+위 값은 2026-11-17 오전 9시 한국 시각입니다. 시간대를 포함한 ISO 8601 날짜·시각을 사용합니다. 날짜만 쓰거나 시간대를 생략할 수 없습니다. 빈 값 또는 미설정이면 현재 시각으로 조회합니다.
+
+이 설정은 로컬 배포·루프백 PostgreSQL·전용 테스트 DB에서만 허용되며, 공개 콘텐츠의 발행 시각과 피드 유효 기간 판단에만 적용합니다. DB 연결 경로를 바꿀 수 있는 `PGHOSTADDR`, `PGSERVICE`, `PGSERVICEFILE` 환경변수가 있으면 API를 직접 실행해도 과거 시점 설정을 거부합니다. OAuth·세션·사용자·토론의 시간은 현재 시각을 유지합니다. 프론트와 Compose에는 전달하지 않습니다.
+
+DB 준비 후 보존 팩을 먼저 읽기 전용으로 확인하고, 출력된 계획을 검토한 뒤 추가합니다. 저장소 루트의 PowerShell 기준입니다.
+
+~~~powershell
+backend/.venv/Scripts/python.exe scripts/local/import_archive.py --expected-database me_nu_team_test
+backend/.venv/Scripts/python.exe scripts/local/import_archive.py --expected-database me_nu_team_test --apply
+~~~
+
+기본 실행은 dry run입니다. 가져오기와 API의 `LOCAL_CONTENT_AS_OF`는 팩의 manifest 기준 시각과 같아야 합니다. 기존 콘텐츠·원본 DB는 삭제하거나 덮어쓰지 않습니다. API 환경을 바꾼 뒤에는 API를 다시 시작합니다. 보존 팩을 추가하지 않은 새 DB의 피드가 비어 있는 것은 정상입니다.
+
+## 확인과 종료
+
+~~~powershell
+python scripts/local/manage.py status
+python scripts/local/manage.py stop
+~~~
+
+API·프론트는 각각 실행한 터미널에서 `Ctrl+C`로 종료합니다. `stop`은 이 로컬 Compose 프로젝트의 DB·Redis만 중지하고 볼륨을 유지합니다. 재시작은 `up` 뒤 API·프론트를 다시 실행합니다.
+
+API의 `/health/db` 응답만으로 데이터 준비 완료를 판단하지 않습니다. `init-db`의 revision·추가 건수와 반복 실행 결과, 보존 팩의 dry run·해시 검증, 실제 로그인과 화면 조회를 각각 확인합니다. 새 PC에서는 이 가이드의 명령을 처음부터 검증해야 합니다.
+
+## 검증 범위
+
+Windows의 별도 전용 DB에서 빈 DB 마이그레이션, 기본 카탈로그 추가와 반복 실행, DB·Redis 연결, API·프론트 응답을 확인했습니다. 원본 `me_nu` DB는 이 실행 대상에서 제외했습니다. 실행 도우미 단위 테스트 24개는 OAuth 키 분리, 기존 설정 보존, 준비 작업의 OAuth·콘텐츠 기준 시각 비활성화, API 전용 전달과 DB 대상 보호를 검사합니다.
+
+2026-12-13 후속 검증에서는 `init-db` 재실행 결과 추가·변경 0건과 계정 미변경을 확인했습니다. 원본 DB의 테이블 30개·콘텐츠 51개도 보존 확인을 마쳤습니다. 브라우저에서 기존 서비스의 카카오 버튼으로 실제 Kakao 로그인 화면까지 이동했습니다. 이후 사용자가 직접 인증했으며, 별도의 읽기 전용 DB 점검에서 Kakao 계정 1개와 해당 계정의 온보딩 완료 저장을 확인했습니다. 사용자 인증 전 과정을 자동화해 관찰한 결과는 아닙니다.
+
+다른 OS의 전체 설치와 fork 사용자의 공급자 인증은 각 환경에서 확인해야 합니다. 운영 DB 전체 복구, 추천 모델·정보 사전 실행과 유료 생성은 이 가이드의 검증 범위에 포함되지 않습니다.
+
+2026-12-13 로컬 검증에서 보존 팩 3개와 PNG 8장을 전용 DB에 추가했습니다. 기존 테스트 계정으로 피드·상세·이미지 조회 함수를 읽기 전용으로 호출해 원문·만료일·승인 기록·PNG 바이트 일치를 확인했고, 반복 적재는 생성·리뷰 변경·작품 연결 추가가 모두 0건이었습니다. 기준 시각을 해제하면 당시 현재 날짜 기준으로 1개만 공개되어, 과거 콘텐츠 조회 설정의 적용도 확인했습니다. 기존 계정 2개는 보존했고 원본 DB의 30개 테이블과 콘텐츠 51개는 보관 당시 해시와 일치했습니다.

@@ -1,0 +1,12 @@
+{
+  "records": [
+    {
+      "digest": "ab42c10a12afe81adc963bc346e93198be40d32494310a2d609ba239bc1ec959",
+      "decision": "approved",
+      "comment": "User-authorized beta rollout. Source quotes confirm metallic version, December 2026 release month and 500 yen; two PNGs reviewed. Original LLM approval retained. Operator copy edit removes unsupported palm-size and gold-color suggestions from two text fields with explicit correction evidence. Original bundle and PNG bytes preserved; no regeneration or additional LLM review.",
+      "reviewedBy": "Codex-assisted beta release",
+      "reviewedAt": "2026-11-16T05:57:27.9832214Z"
+    }
+  ],
+  "schemaVersion": 1
+}

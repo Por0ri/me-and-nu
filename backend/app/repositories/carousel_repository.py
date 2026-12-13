@@ -1,31 +1,16 @@
 """Public carousel projections, keeping PNG bytes out of ordinary reads."""
 
 from sqlalchemy import and_, false, func, or_, select
-from sqlalchemy.engine import make_url
-from sqlalchemy.exc import ArgumentError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.carousel_preview import checking_preview_database
+from app.core.local_content_clock import local_content_as_of, local_test_database
 from app.models import Content, ContentSource
 from app.models.content_slide import ContentSlide
 
 
 CAROUSEL_METHOD = "carousel_import_v1"
 NO_DEADLINE_POLICY = "no_deadline_v1"
-
-
-def local_test_database(database_url: str) -> str | None:
-    """Recognize a bounded loopback test target, never a URL override/tunnel host."""
-    try:
-        url = make_url(database_url)
-    except (ArgumentError, TypeError, ValueError):
-        return None
-    name = url.database or ""
-    if (url.get_backend_name() != "postgresql"
-            or url.host not in {"localhost", "127.0.0.1", "::1"} or url.query
-            or not (name.startswith("test_") or name.endswith(("_test", "_e2e")))):
-        return None
-    return name
 
 
 def _carousel_review_condition():
@@ -67,8 +52,8 @@ def public_content_condition():
     test service or the opted-in Checking stack. Imported carousels require
     2..10 contiguous slides and a future expiry or an explicitly accepted
     no-deadline import. Unmarked historical NULL deadlines stay closed.
-    A publication time in the future
-    keeps any content closed until that moment.
+    A publication time in the future keeps any content closed until that moment.
+    Only an isolated local archive may opt into a historical visibility clock.
     PNG decoding and hash verification are the import boundary's job.
     """
     count = (
@@ -82,11 +67,13 @@ def public_content_condition():
         .correlate(Content).scalar_subquery()
     )
     imported = func.coalesce(Content.ai_judgment_basis["method"].as_string(), "") == CAROUSEL_METHOD
+    snapshot = local_content_as_of()
+    visibility_time = func.now() if snapshot is None else snapshot
     return and_(
         Content.status == "active",
         Content.deleted_at.is_(None),
-        or_(Content.feed_valid_until.is_(None), Content.feed_valid_until > func.now()),
-        or_(Content.published_at.is_(None), Content.published_at <= func.now()),
+        or_(Content.feed_valid_until.is_(None), Content.feed_valid_until > visibility_time),
+        or_(Content.published_at.is_(None), Content.published_at <= visibility_time),
         or_(
             ~imported,
             and_(

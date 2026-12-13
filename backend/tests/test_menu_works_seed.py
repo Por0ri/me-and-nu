@@ -289,6 +289,22 @@ async def test_carousel_links_keep_package_order_and_report_unknown_works(engine
 CHIPS_HEADER = "kind,code,anilist_name,category,works_pct,display_name,name_check,show,sort_order"
 
 
+@pytest.mark.asyncio
+async def test_carousel_link_scope_leaves_other_contents_unchanged(engine):
+    with Session(engine) as session, session.begin():
+        add_entity(session, 1)
+        selected = add_content(session, [1])
+        unrelated = add_content(session, [1])
+    with Session(engine) as session, session.begin():
+        empty = await link_carousel_works(AsyncAdapter(session), content_ids=[])
+        assert empty["links_added"] == 0
+        assert links(session) == []
+        result = await link_carousel_works(AsyncAdapter(session), content_ids=[selected])
+        assert result["links_added"] == 1
+        assert links(session) == [(selected, "1", 1, "carousel")]
+        assert unrelated not in {row[0] for row in links(session)}
+
+
 @pytest.fixture
 def chip_files(tmp_path):
     chips = write_csv(tmp_path / "chips.csv", CHIPS_HEADER, [

@@ -1,0 +1,4 @@
+# Byte-for-byte preserved packages, approvals and rendered images.
+# Basename patterns apply recursively, including Windows autocrlf checkouts.
+*.json -text
+*.png -text

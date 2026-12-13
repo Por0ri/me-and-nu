@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "records": [
+    {
+      "digest": "dd24be876dd939f3a9729d9fe5f58c8d4546af2d8ccdecd3d8fa35e50a3a22d4",
+      "decision": "approved",
+      "reviewedBy": "Codex-assisted beta release",
+      "reviewedAt": "2026-11-16T05:38:32.0661624Z",
+      "comment": "User-authorized beta rollout. Independent LLM pass; source facts, Korean copy and 3 PNGs checked. Publication copy only shortens feed expiry to source-backed preorder deadline 2026-11-23 23:59 KST; original sealed generation is preserved. Low-resolution image remains an acknowledged nonblocking quality warning."
+    }
+  ]
+}

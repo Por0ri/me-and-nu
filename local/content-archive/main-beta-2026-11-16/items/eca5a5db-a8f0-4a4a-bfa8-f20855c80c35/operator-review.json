@@ -1,0 +1,12 @@
+{
+  "records": [
+    {
+      "reviewedBy": "Codex-assisted beta release",
+      "comment": "User-authorized beta rollout. Source quotes, future release and preorder dates, separate single/set prices and 3 PNGs reviewed. Independent LLM pass 72, no hard blockers. Low resolution and protected phrase wrap are acknowledged quality warnings. Generic franchise cover and product photo ordering are accepted for this beta; no regeneration or evidence changes.",
+      "reviewedAt": "2026-11-16T05:54:20.1867036Z",
+      "decision": "approved",
+      "digest": "abe5cdb53476b77e94a0f21119558ad02447b4a1749262a3fa4f3c44ad954e45"
+    }
+  ],
+  "schemaVersion": 1
+}
