@@ -117,13 +117,15 @@ class LocalManageTests(unittest.TestCase):
             first, migration, seed = [call.args[0] for call in run.call_args_list]
             self.assertIn("db_preflight.py", " ".join(first))
             self.assertEqual(migration[-3:], ["alembic", "upgrade", "81b3b359a9c6"])
-            self.assertEqual(seed[-4:], ["app.seeds.team_local", "--expected-database", "me_nu_team_test", "--apply"])
+            self.assertEqual(seed[-5:], ["app.seeds.team_local", "--expected-database", "me_nu_team_test", "--apply", "--catalog-only"])
             for call in run.call_args_list:
                 arguments = " ".join(call.args[0])
                 self.assertNotIn(values["LOCAL_POSTGRES_PASSWORD"], arguments)
                 self.assertNotIn(values["TEAM_LOCAL_PASSWORD"], arguments)
                 self.assertNotIn("postgresql://", arguments)
-            self.assertEqual(run.call_args_list[-1].kwargs["env"]["TEAM_LOCAL_PASSWORD"], values["TEAM_LOCAL_PASSWORD"])
+            self.assertNotIn("TEAM_LOCAL_PASSWORD", run.call_args_list[-1].kwargs["env"])
+            self.assertEqual(run.call_args_list[-1].kwargs["env"]["KAKAO_OAUTH_ENABLED"], "false")
+            self.assertEqual(run.call_args_list[-1].kwargs["env"]["NAVER_OAUTH_ENABLED"], "false")
 
     def test_frontend_process_does_not_receive_backend_credentials(self):
         values = config()
@@ -168,6 +170,172 @@ class LocalManageTests(unittest.TestCase):
             environment = manage.child_environment(config(), scope)
             self.assertEqual(environment["PYTHONIOENCODING"], "utf-8")
             self.assertEqual(environment["PYTHONUTF8"], "1")
+
+    def test_new_settings_use_kakao_and_disable_password_endpoints(self):
+        backend, frontend = manage.expected_settings(config())
+        self.assertEqual(backend["KAKAO_OAUTH_ENABLED"], "true")
+        self.assertEqual(backend["NAVER_OAUTH_ENABLED"], "false")
+        self.assertEqual(backend["ENABLE_DEV_API"], "false")
+        self.assertEqual(backend["ENABLE_DEV_AUTH_BYPASS"], "false")
+        self.assertEqual(backend["OAUTH_FRONTEND_ORIGIN"], "http://localhost:3000")
+        self.assertEqual(backend["OAUTH_PUBLIC_API_ORIGIN"], "http://localhost:8000")
+        self.assertEqual(frontend["NEXT_PUBLIC_ENABLE_LOCAL_DEMO_LOGIN"], "false")
+
+    def test_keyless_setup_and_maintenance_are_allowed_but_api_is_blocked(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {}, clear=True), \
+                patch.object(manage, "check_tools"), redirect_stdout(io.StringIO()):
+            root = Path(directory)
+            manage.setup(root, install=False)
+            values = manage.load_config(root)
+            manage.validate_settings(root, values)
+            manage.validate_environment(values)
+            environment = manage.child_environment(values)
+            self.assertEqual(environment["KAKAO_OAUTH_ENABLED"], "false")
+            self.assertEqual(environment["NAVER_OAUTH_ENABLED"], "false")
+            self.assertTrue(all(environment[key] == "" for key in manage.OAUTH_KEYS))
+            with self.assertRaises(manage.LocalError) as error:
+                manage.oauth_api_environment(root, values)
+            self.assertIn("KAKAO_CLIENT_ID", str(error.exception))
+            self.assertIn("KAKAO_CLIENT_SECRET", str(error.exception))
+            self.assertNotIn(values["LOCAL_POSTGRES_PASSWORD"], str(error.exception))
+
+    def test_private_provider_values_reach_only_api_with_explicit_process_precedence(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {}, clear=True), \
+                patch.object(manage, "check_tools"), redirect_stdout(io.StringIO()):
+            root = Path(directory)
+            manage.setup(root, install=False)
+            values = manage.load_config(root)
+            private = root / "backend/.env"
+            text = private.read_text(encoding="utf-8").replace("KAKAO_CLIENT_ID=\n", "KAKAO_CLIENT_ID=file-fixture-id\n")
+            text = text.replace("KAKAO_CLIENT_SECRET=\n", "KAKAO_CLIENT_SECRET=file-fixture-secret\n")
+            private.write_text(text, encoding="utf-8")
+            with patch.dict(os.environ, {"KAKAO_CLIENT_ID": "process-fixture-id",
+                                         "KAKAO_CLIENT_SECRET": "process-fixture-secret"}):
+                api = manage.oauth_api_environment(root, values)
+                self.assertEqual(api["KAKAO_CLIENT_ID"], "process-fixture-id")
+                self.assertEqual(api["KAKAO_CLIENT_SECRET"], "process-fixture-secret")
+                self.assertEqual(api["KAKAO_OAUTH_ENABLED"], "true")
+                self.assertEqual(api["ENABLE_DEV_API"], "false")
+                for scope in ("frontend", "compose"):
+                    environment = manage.child_environment(values, scope)
+                    self.assertTrue(all(key not in environment for key in manage.OAUTH_KEYS))
+                maintenance = manage.child_environment(values)
+                self.assertTrue(all(maintenance[key] == "" for key in manage.OAUTH_KEYS))
+            self.assertEqual(manage.oauth_api_environment(root, values)["KAKAO_CLIENT_SECRET"],
+                             "file-fixture-secret")
+
+    def test_optional_naver_requires_its_own_keys_only_when_enabled(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {}, clear=True), \
+                patch.object(manage, "check_tools"), redirect_stdout(io.StringIO()):
+            root = Path(directory)
+            manage.setup(root, install=False)
+            values = manage.load_config(root)
+            kakao = {"KAKAO_CLIENT_ID": "fixture-kakao-id", "KAKAO_CLIENT_SECRET": "fixture-kakao-secret"}
+            with patch.dict(os.environ, kakao):
+                self.assertEqual(manage.oauth_api_environment(root, values)["NAVER_OAUTH_ENABLED"], "false")
+                with patch.dict(os.environ, {"NAVER_OAUTH_ENABLED": "true"}):
+                    manage.validate_environment(values)
+                    with self.assertRaises(manage.LocalError) as error:
+                        manage.oauth_api_environment(root, values)
+                    self.assertIn("NAVER_CLIENT_ID", str(error.exception))
+                    self.assertIn("NAVER_CLIENT_SECRET", str(error.exception))
+                    self.assertNotIn(kakao["KAKAO_CLIENT_SECRET"], str(error.exception))
+                    with patch.dict(os.environ, {"NAVER_CLIENT_ID": "fixture-naver-id",
+                                                 "NAVER_CLIENT_SECRET": "fixture-naver-secret"}):
+                        self.assertEqual(manage.oauth_api_environment(root, values)["NAVER_OAUTH_ENABLED"], "true")
+
+    def test_public_provider_credentials_are_rejected_and_not_forwarded(self):
+        values = config()
+        private = {"NEXT_PUBLIC_KAKAO_CLIENT_SECRET": "must-not-be-public",
+                   "kakao_client_secret": "lowercase-secret"}
+        with patch.dict(os.environ, private, clear=True):
+            with self.assertRaises(manage.LocalError) as error:
+                manage.validate_environment(values)
+            self.assertNotIn("must-not-be-public", str(error.exception))
+            for scope in ("frontend", "compose"):
+                environment = manage.child_environment(values, scope)
+                self.assertNotIn("NEXT_PUBLIC_KAKAO_CLIENT_SECRET", environment)
+                self.assertNotIn("kakao_client_secret", environment)
+
+    def test_configure_oauth_preserves_provider_lines_local_passwords_and_extra_settings(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {}, clear=True), \
+                patch.object(manage, "check_tools"), redirect_stdout(io.StringIO()) as output:
+            root = Path(directory)
+            manage.setup(root, install=False)
+            values = manage.load_config(root)
+            local_before = (root / "local/.env").read_bytes()
+            private = root / "backend/.env"
+            text = private.read_text(encoding="utf-8").replace("ENABLE_DEV_API=false", "ENABLE_DEV_API=true")
+            text = text.replace("KAKAO_OAUTH_ENABLED=true", "KAKAO_OAUTH_ENABLED=false")
+            text = text.replace("KAKAO_CLIENT_ID=\n", 'KAKAO_CLIENT_ID="fixture-private-id"\n')
+            text = text.replace("KAKAO_CLIENT_SECRET=\n", 'KAKAO_CLIENT_SECRET="fixture-private-secret"\n')
+            text += "OTHER_SETTING='preserve exactly'\n"
+            private.write_bytes(text.replace("\n", "\r\n").encode("utf-8"))
+            with self.assertRaises(manage.LocalError):
+                manage.validate_settings(root, values)
+            manage.configure_oauth(root, values)
+            manage.validate_settings(root, values)
+            after = private.read_bytes()
+            self.assertIn(b'KAKAO_CLIENT_ID="fixture-private-id"\r\n', after)
+            self.assertIn(b'KAKAO_CLIENT_SECRET="fixture-private-secret"\r\n', after)
+            self.assertIn(b"OTHER_SETTING='preserve exactly'\r\n", after)
+            self.assertEqual((root / "local/.env").read_bytes(), local_before)
+            self.assertNotIn("fixture-private-secret", output.getvalue())
+            self.assertEqual(list((root / "backend").glob(".env.oauth-*.tmp")), [])
+
+    def test_configure_oauth_refuses_database_mismatch_before_any_write(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {}, clear=True), \
+                patch.object(manage, "check_tools"), redirect_stdout(io.StringIO()):
+            root = Path(directory)
+            manage.setup(root, install=False)
+            values = manage.load_config(root)
+            private = root / "backend/.env"
+            text = private.read_text(encoding="utf-8").replace("/me_nu_team_test", "/me_nu")
+            private.write_text(text, encoding="utf-8")
+            before = private.read_bytes()
+            with self.assertRaises(manage.LocalError):
+                manage.configure_oauth(root, values)
+            self.assertEqual(private.read_bytes(), before)
+
+    def test_content_snapshot_setting_reaches_only_api_and_preserves_preparation(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {}, clear=True), \
+                patch.object(manage, "check_tools"), redirect_stdout(io.StringIO()):
+            root = Path(directory)
+            manage.setup(root, install=False)
+            values = manage.load_config(root)
+            private = root / "backend/.env"
+            with private.open("a", encoding="utf-8") as stream:
+                stream.write("LOCAL_CONTENT_AS_OF=2026-11-16T12:00:00+09:00\n")
+            keys = {"KAKAO_CLIENT_ID": "fixture-id", "KAKAO_CLIENT_SECRET": "fixture-secret"}
+            with patch.dict(os.environ, keys):
+                api = manage.oauth_api_environment(root, values)
+                self.assertEqual(api["LOCAL_CONTENT_AS_OF"], "2026-11-16T12:00:00+09:00")
+                with patch.dict(os.environ, {"LOCAL_CONTENT_AS_OF": "2026-11-17T00:00:00Z",
+                                             "NEXT_PUBLIC_LOCAL_CONTENT_AS_OF": "must-not-leak"}):
+                    self.assertEqual(manage.oauth_api_environment(root, values)["LOCAL_CONTENT_AS_OF"],
+                                     "2026-11-17T00:00:00Z")
+                    for scope in ("frontend", "compose"):
+                        environment = manage.child_environment(values, scope)
+                        self.assertNotIn("LOCAL_CONTENT_AS_OF", environment)
+                        self.assertNotIn("NEXT_PUBLIC_LOCAL_CONTENT_AS_OF", environment)
+                    self.assertEqual(manage.child_environment(values)["LOCAL_CONTENT_AS_OF"], "")
+                    with self.assertRaises(manage.LocalError):
+                        manage.validate_environment(values)
+            manage.configure_oauth(root, values)
+            self.assertEqual(manage.read_env(private)["LOCAL_CONTENT_AS_OF"],
+                             "2026-11-16T12:00:00+09:00")
+
+    def test_content_snapshot_is_rejected_in_frontend_settings(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {}, clear=True), \
+                patch.object(manage, "check_tools"), redirect_stdout(io.StringIO()):
+            root = Path(directory)
+            manage.setup(root, install=False)
+            values = manage.load_config(root)
+            public = root / "frontend/.env.local"
+            with public.open("a", encoding="utf-8") as stream:
+                stream.write("NEXT_PUBLIC_LOCAL_CONTENT_AS_OF=2026-11-16T12:00:00+09:00\n")
+            with self.assertRaises(manage.LocalError):
+                manage.validate_settings(root, values)
 
     def test_no_reset_or_volume_delete_command(self):
         with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):

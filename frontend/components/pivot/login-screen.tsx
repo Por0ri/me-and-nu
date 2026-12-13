@@ -2,9 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { isRestorationSession, oauthErrorMessage, startSnsLogin, type SnsProvider } from "@/lib/pivot/services";
-import { canUseLocalPasswordLogin } from "@/lib/pivot/local-login";
 import { usePivotSession } from "./pivot-session";
-import { LocalPasswordLogin } from "./local-password-login";
 import { AccountRestorationScreen } from "./account-restoration-screen";
 import { PivotAsset, PivotBrand, PivotFrame, PrimaryButton } from "./pivot-ui";
 import styles from "./pivot.module.css";
@@ -13,12 +11,10 @@ export function LoginScreen({ preview = false, onDemoContinue }: { preview?: boo
   const demo = onDemoContinue !== undefined;
   const { state, refresh, restoreAccount, returnToLogin } = usePivotSession();
   const [message, setMessage] = useState("");
-  const [localLogin, setLocalLogin] = useState(false);
   const [pendingProvider, setPendingProvider] = useState<SnsProvider | null>(null);
   const loginPending = useRef(false);
   const loginRequest = useRef<AbortController | null>(null);
   const checkingSession = !preview && !demo && state.status === "loading";
-  useEffect(() => { setLocalLogin(!preview && !demo && canUseLocalPasswordLogin()); }, [preview, demo]);
   useEffect(() => {
     if (!preview && !demo) setMessage(oauthErrorMessage(new URLSearchParams(window.location.search).get("error")));
   }, [preview, demo]);
@@ -63,15 +59,14 @@ export function LoginScreen({ preview = false, onDemoContinue }: { preview?: boo
   }
   const sessionNotice = !preview && !demo && state.session?.sessionState === "active"
     ? "로그인을 확인했어요. 홈으로 이동하고 있어요."
-    : !preview && !demo && (!localLogin || state.status === "error") ? state.message : "";
+    : !preview && !demo ? state.message : "";
   return <PivotFrame chrome={preview}>
-    <section className={`${styles.loginIntro} ${localLogin ? styles.localLoginIntro : ""}`} aria-labelledby="login-heading">
+    <section className={styles.loginIntro} aria-labelledby="login-heading">
       <PivotBrand screen="login" />
       <h1 id="login-heading" tabIndex={-1}>당신의 취향에<br />딱 맞는 정보를 만나보세요</h1>
       <div className={styles.loginMascot}><PivotAsset screen="login" name="imgImage36" width={169} height={205.183} /></div>
     </section>
     <div className={styles.loginActions}>
-      {localLogin ? <LocalPasswordLogin disabled={checkingSession} onSuccess={refresh} /> : <>
       <div className={styles.bubble} aria-hidden="true"><span>SNS로 간편하게 시작하기</span><PivotAsset screen="login" name="imgPolygon3" width={10.392} height={6} /></div>
       <button type="button" className={styles.kakao} onClick={() => login("kakao")} disabled={checkingSession || pendingProvider !== null} aria-busy={pendingProvider === "kakao"} aria-describedby="login-feedback">
         <span className={styles.kakaoBackground} aria-hidden="true"><PivotAsset screen="login" name="imgRoundedRectangle2" width={327} height={40} /></span>
@@ -80,7 +75,6 @@ export function LoginScreen({ preview = false, onDemoContinue }: { preview?: boo
       <button type="button" className={styles.naver} onClick={() => login("naver")} disabled={checkingSession || pendingProvider !== null} aria-busy={pendingProvider === "naver"} aria-describedby="login-feedback">
         <span className={styles.naverCrop}><PivotAsset screen="login" name="img2" /></span>네이버 로그인
       </button>
-      </>}
       <div id="login-feedback" className={styles.loginFeedback} role="status" aria-live="polite">{pendingProvider ? "로그인 화면으로 이동하고 있어요." : checkingSession ? "로그인 상태를 확인하고 있어요." : message || sessionNotice}</div>
       {onDemoContinue && <div className={styles.demoEntry}>
         <p id="demo-entry-notice">SNS 버튼으로 실제 로그인하지 않습니다.<br />로그인 없이 화면 흐름을 시연할 수 있어요.</p>

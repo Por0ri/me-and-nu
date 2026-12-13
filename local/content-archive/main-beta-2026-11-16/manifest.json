@@ -1,0 +1,107 @@
+{
+  "schemaVersion": 1,
+  "archiveId": "main-beta-2026-11-16",
+  "contentAsOf": "2026-11-17T00:00:00Z",
+  "provenance": "Preserved approved beta release artifacts; not a complete production database backup.",
+  "entries": [
+    {
+      "id": "74821959-f5bc-474a-85b7-f72e93dc28d9-release",
+      "bundle": "items/74821959-f5bc-474a-85b7-f72e93dc28d9-release/bundle.json",
+      "review": "items/74821959-f5bc-474a-85b7-f72e93dc28d9-release/operator-review.json",
+      "digests": [
+        "dd24be876dd939f3a9729d9fe5f58c8d4546af2d8ccdecd3d8fa35e50a3a22d4"
+      ],
+      "source": "beta-open-2026-11-16/generated/74821959-f5bc-474a-85b7-f72e93dc28d9-release"
+    },
+    {
+      "id": "b0666dc9-5866-4a6e-a163-fc31a005c166-release",
+      "bundle": "items/b0666dc9-5866-4a6e-a163-fc31a005c166-release/bundle.json",
+      "review": "items/b0666dc9-5866-4a6e-a163-fc31a005c166-release/operator-review.json",
+      "digests": [
+        "ab42c10a12afe81adc963bc346e93198be40d32494310a2d609ba239bc1ec959"
+      ],
+      "source": "beta-open-2026-11-16/generated/b0666dc9-5866-4a6e-a163-fc31a005c166-release"
+    },
+    {
+      "id": "eca5a5db-a8f0-4a4a-bfa8-f20855c80c35",
+      "bundle": "items/eca5a5db-a8f0-4a4a-bfa8-f20855c80c35/bundle.json",
+      "review": "items/eca5a5db-a8f0-4a4a-bfa8-f20855c80c35/operator-review.json",
+      "digests": [
+        "abe5cdb53476b77e94a0f21119558ad02447b4a1749262a3fa4f3c44ad954e45"
+      ],
+      "source": "beta-open-2026-11-16/generated/eca5a5db-a8f0-4a4a-bfa8-f20855c80c35"
+    }
+  ],
+  "files": [
+    {
+      "path": "items/74821959-f5bc-474a-85b7-f72e93dc28d9-release/bundle.json",
+      "bytes": 26223,
+      "sha256": "23cf1590d70fe58cfb1a358021938e3ac81c7701bf48e79ec6984cd6ed8785a5"
+    },
+    {
+      "path": "items/74821959-f5bc-474a-85b7-f72e93dc28d9-release/operator-review.json",
+      "bytes": 618,
+      "sha256": "74c5a7000c2872446620e771b9278b60bbc29d1ccde35a4666a59fbc54529ef5"
+    },
+    {
+      "path": "items/74821959-f5bc-474a-85b7-f72e93dc28d9-release/cards/card_01.png",
+      "bytes": 949942,
+      "sha256": "0885c8d512f10c413fc7d56649dd3eb6c346854f26d3c37b35af5aa489e7d9c2"
+    },
+    {
+      "path": "items/74821959-f5bc-474a-85b7-f72e93dc28d9-release/cards/card_02.png",
+      "bytes": 852960,
+      "sha256": "9e643539e18ee3df08370fd1fab4b6e849ff0933c1b74bc3e61cbfa60d86f8a5"
+    },
+    {
+      "path": "items/74821959-f5bc-474a-85b7-f72e93dc28d9-release/cards/card_03.png",
+      "bytes": 1002006,
+      "sha256": "f647944d1b9a0dfecb7686e7679ae4305ee24890c7d2778362343187d2b6aa16"
+    },
+    {
+      "path": "items/b0666dc9-5866-4a6e-a163-fc31a005c166-release/bundle.json",
+      "bytes": 22481,
+      "sha256": "95675729c8b1f1673c0796b6f4a08f81bf4e661f8a5a6e1324804bf73039f763"
+    },
+    {
+      "path": "items/b0666dc9-5866-4a6e-a163-fc31a005c166-release/operator-review.json",
+      "bytes": 682,
+      "sha256": "06c5de1c2258d9641cfcea637ac76c0bd62d40cfd1e25401f21efa80c9b220f5"
+    },
+    {
+      "path": "items/b0666dc9-5866-4a6e-a163-fc31a005c166-release/cards/card_01.png",
+      "bytes": 2387159,
+      "sha256": "131805609e2d1d553a448802df0300c1a19ca064d20b9beeebc347fb48251c45"
+    },
+    {
+      "path": "items/b0666dc9-5866-4a6e-a163-fc31a005c166-release/cards/card_02.png",
+      "bytes": 820843,
+      "sha256": "fcc777ecb4d8e89785297f778167c5dab654025974525dcfeb7d1a0f3d93cfa5"
+    },
+    {
+      "path": "items/eca5a5db-a8f0-4a4a-bfa8-f20855c80c35/bundle.json",
+      "bytes": 26633,
+      "sha256": "730a1f47330d82b6890a5c44674d9c7ba341765993753d4639db82a31cf1fbac"
+    },
+    {
+      "path": "items/eca5a5db-a8f0-4a4a-bfa8-f20855c80c35/operator-review.json",
+      "bytes": 668,
+      "sha256": "991ed556e32d06471008c8f78f13982de25058a27daf94dee9bac48b2508a4b4"
+    },
+    {
+      "path": "items/eca5a5db-a8f0-4a4a-bfa8-f20855c80c35/cards/card_01.png",
+      "bytes": 2387159,
+      "sha256": "131805609e2d1d553a448802df0300c1a19ca064d20b9beeebc347fb48251c45"
+    },
+    {
+      "path": "items/eca5a5db-a8f0-4a4a-bfa8-f20855c80c35/cards/card_02.png",
+      "bytes": 2318457,
+      "sha256": "bfc99bbd201d9258cbc785fb8863109d867a5dc44c147faef877045034bd92c3"
+    },
+    {
+      "path": "items/eca5a5db-a8f0-4a4a-bfa8-f20855c80c35/cards/card_03.png",
+      "bytes": 2727635,
+      "sha256": "6c59e40b3700649eeaf6f706999ae57b41d425b7bb66e16ac619338ad0c6dd56"
+    }
+  ]
+}

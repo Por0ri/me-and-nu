@@ -164,6 +164,33 @@ async def test_requires_password_before_any_writes(engine, catalog):
 
 
 @pytest.mark.asyncio
+async def test_catalog_only_needs_no_password_and_does_not_create_accounts(engine, catalog):
+    with Session(engine) as session, session.begin():
+        report = await seed.seed_team_local(AsyncAdapter(session), **catalog, password=None,
+                                           apply=True, catalog_only=True)
+        assert report["accounts_created"] == 0
+        assert report["account"] == "not_touched"
+        assert report["works"]["created"] == 2
+        assert counts(session)["user_account"] == 0
+
+
+@pytest.mark.asyncio
+async def test_catalog_only_preserves_existing_accounts_even_when_not_demo_compatible(engine, catalog):
+    with Session(engine) as session, session.begin():
+        await seed.seed_team_local(AsyncAdapter(session), **catalog, password=PASSWORD, apply=True)
+        user = session.scalar(select(UserAccount))
+        user.account_status = "suspended"
+        original_hash = user.hashed_password
+    with Session(engine) as session, session.begin():
+        report = await seed.seed_team_local(AsyncAdapter(session), **catalog, password=None,
+                                           apply=True, catalog_only=True)
+        user = session.scalar(select(UserAccount))
+        assert user.account_status == "suspended" and user.hashed_password == original_hash
+        assert report["accounts_created"] == 0
+        assert counts(session)["user_account"] == 1
+
+
+@pytest.mark.asyncio
 async def test_preserves_existing_effective_policy(engine, catalog):
     with Session(engine) as session, session.begin():
         session.add(Policy(policy_type="terms", policy_version="custom-v2", title="팀 약관", content="사용자 작성 내용",

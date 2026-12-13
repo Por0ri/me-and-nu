@@ -2,7 +2,8 @@
 
 Run after the service migrations. DATABASE_URL must be explicitly present in the
 process environment; this module never loads backend/.env. Preview is read-only.
-TEAM_LOCAL_PASSWORD creates the demo account once and is never printed or reset.
+--catalog-only prepares policies/catalog without touching accounts. The legacy
+demo-account mode needs TEAM_LOCAL_PASSWORD once and never resets existing data.
 """
 
 from __future__ import annotations
@@ -79,7 +80,7 @@ def validate_new_password(password: str | None) -> None:
         raise TeamLocalError("Set TEAM_LOCAL_PASSWORD to 8–128 characters to create the demo account.")
 
 
-async def plan_base(db, *, password: str | None, now: datetime) -> dict:
+async def plan_base(db, *, password: str | None, now: datetime, catalog_only: bool = False) -> dict:
     topic = await db.scalar(select(Topic).where(Topic.topic_code == "anime"))
     if topic is not None and not topic.is_active:
         raise TeamLocalError("The existing anime topic is inactive; it will not be changed.")
@@ -113,14 +114,16 @@ async def plan_base(db, *, password: str | None, now: datetime) -> dict:
             raise TeamLocalError("Existing policies are inactive or scheduled; review them before adding test policies.")
         else:
             missing_policies.append(values)
-    users = (await db.scalars(select(UserAccount).where(func.lower(UserAccount.email) == DEMO_EMAIL))).all()
-    if len(users) > 1:
-        raise TeamLocalError("The demo email matches multiple existing accounts.")
-    user = users[0] if users else None
-    if user is None:
-        validate_new_password(password)
-    else:
-        validate_existing_account(user)
+    user = None
+    if not catalog_only:
+        users = (await db.scalars(select(UserAccount).where(func.lower(UserAccount.email) == DEMO_EMAIL))).all()
+        if len(users) > 1:
+            raise TeamLocalError("The demo email matches multiple existing accounts.")
+        user = users[0] if users else None
+        if user is None:
+            validate_new_password(password)
+        else:
+            validate_existing_account(user)
     return {"topic": topic, "subtopic": subtopic, "policies": missing_policies,
             "preserved_policies": preserved_policies, "user": user}
 
@@ -156,21 +159,22 @@ async def plan_catalog(db, *, topic: Topic | None, works: list, chips: list, wor
 
 
 async def seed_team_local(db, *, works: list, chips: list, work_chips: dict,
-                          password: str | None, apply: bool = False) -> dict:
+                          password: str | None, apply: bool = False, catalog_only: bool = False) -> dict:
     """Read the complete plan first; caller owns transaction and write locks."""
     known = {str(work.menu_work_id) for work in works}
     if set(work_chips) - known:
         raise TeamLocalError("Work-chip mappings reference works absent from the catalog.")
     now = datetime.now(timezone.utc)
-    base = await plan_base(db, password=password, now=now)
+    base = await plan_base(db, password=password, now=now, catalog_only=catalog_only)
     work_report, chip_report = await plan_catalog(
         db, topic=base["topic"], works=works, chips=chips, work_chips=work_chips,
     )
     require_additive(work_report, chip_report)
     report = {"mode": "apply" if apply else "dry_run", "topics_created": int(base["topic"] is None),
               "subtopics_created": int(base["subtopic"] is None), "policies_created": len(base["policies"]),
-              "policies_preserved": base["preserved_policies"], "accounts_created": int(base["user"] is None),
-              "account": "created" if base["user"] is None else "preserved", "works": work_report, "chips": chip_report}
+              "policies_preserved": base["preserved_policies"], "accounts_created": int(not catalog_only and base["user"] is None),
+              "account": "not_touched" if catalog_only else "created" if base["user"] is None else "preserved",
+              "works": work_report, "chips": chip_report}
     if not apply:
         return report
     topic = base["topic"]
@@ -184,7 +188,7 @@ async def seed_team_local(db, *, works: list, chips: list, work_chips: dict,
                         linked_content_count=0))
     for values in base["policies"]:
         db.add(Policy(**values, policy_version=POLICY_VERSION, is_active=True, effective_at=now))
-    if base["user"] is None:
+    if not catalog_only and base["user"] is None:
         # Same Argon2 implementation as app.core.security, without importing
         # that module's implicit .env/config singleton.
         db.add(UserAccount(email=DEMO_EMAIL, nickname="로컬 데모", auth_provider="local",
@@ -198,7 +202,7 @@ async def seed_team_local(db, *, works: list, chips: list, work_chips: dict,
 
 
 async def run(*, expected_database: str, apply: bool = False,
-              database_url: str | None = None, password: str | None = None) -> dict:
+              database_url: str | None = None, password: str | None = None, catalog_only: bool = False) -> dict:
     database_url = database_url if database_url is not None else os.environ.get("DATABASE_URL", "")
     validate_target(database_url, expected_database)
     password = password if password is not None else os.environ.get("TEAM_LOCAL_PASSWORD")
@@ -223,7 +227,7 @@ async def run(*, expected_database: str, apply: bool = False,
             if not service_schema_ready(revisions):
                 raise TeamLocalError(f"Apply service migration {SERVICE_SCHEMA_REVISION} before seeding.")
             report = await seed_team_local(db, works=works, chips=chips, work_chips=work_chips,
-                                          password=password, apply=apply)
+                                          password=password, apply=apply, catalog_only=catalog_only)
             return {"database": expected_database, **report}
     finally:
         await engine.dispose()
@@ -233,9 +237,10 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--expected-database", required=True)
     parser.add_argument("--apply", action="store_true", help="Commit additions; default is read-only preview.")
+    parser.add_argument("--catalog-only", action="store_true", help="Prepare policies and catalog without reading or creating login accounts.")
     args = parser.parse_args()
     try:
-        task = run(expected_database=args.expected_database, apply=args.apply)
+        task = run(expected_database=args.expected_database, apply=args.apply, catalog_only=args.catalog_only)
         if sys.platform == "win32":
             with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as runner:
                 report = runner.run(task)

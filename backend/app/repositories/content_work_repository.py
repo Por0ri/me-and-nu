@@ -14,18 +14,22 @@ from app.repositories.carousel_repository import CAROUSEL_METHOD
 MENU_WORK_PROVIDER = "menu_work"
 
 
-async def link_carousel_works(db) -> dict:
+async def link_carousel_works(db, *, content_ids: list[int] | None = None) -> dict:
     """Add missing carousel links; caller owns the transaction.
 
     A work number that is unknown or belongs to another Topic is reported, never
     guessed. sort_order keeps the package position, so a missing main work stays
-    visible as a gap instead of promoting a related work to main.
+    visible as a gap instead of promoting a related work to main. An explicit
+    content_ids list limits writes to those contents; an empty list does nothing.
     """
-    rows = (await db.execute(
+    statement = (
         select(Content.content_id, Content.topic_id, Draft.structure_template)
         .join(Draft, Draft.draft_id == Content.source_draft_id)
         .where(func.coalesce(Content.ai_judgment_basis["method"].as_string(), "") == CAROUSEL_METHOD)
-    )).all()
+    )
+    if content_ids is not None:
+        statement = statement.where(Content.content_id.in_(content_ids))
+    rows = (await db.execute(statement)).all()
     wanted = {
         content_id: (topic_id, (template or {}).get("menu_work_ids") or [])
         for content_id, topic_id, template in rows

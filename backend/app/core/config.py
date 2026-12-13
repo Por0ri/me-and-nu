@@ -1,9 +1,10 @@
+from datetime import datetime
 from ipaddress import ip_address
 from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
 
-from pydantic import Field, SecretStr, model_validator
+from pydantic import AwareDatetime, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -41,6 +42,8 @@ def _oauth_origin(value: str, setting_name: str) -> tuple[str, bool]:
 class Settings(BaseSettings):
     database_url: str = Field(repr=False)
     menu_deployment_env: str = ""
+    # Optional local archive visibility time; never used for auth/session clocks.
+    local_content_as_of: AwareDatetime | None = None
     checking_carousel_test_preview_enabled: bool = False
     database_echo: bool = False
     # Unset values keep SQLAlchemy's existing defaults for each deployment.
@@ -104,6 +107,27 @@ class Settings(BaseSettings):
     # Optional host-sanitized generation snapshot. Mount its directory read-only;
     # the API receives no generation DB, broker, Docker or provider credentials.
     admin_generation_snapshot_path: str | None = Field(default=None, repr=False)
+
+    @field_validator("local_content_as_of", mode="before")
+    @classmethod
+    def parse_local_content_as_of(cls, value):
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return None
+        if isinstance(value, datetime):
+            return value
+        if isinstance(value, str):
+            try:
+                return datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+            except ValueError:
+                pass
+        raise ValueError("LOCAL_CONTENT_AS_OF requires a timezone-aware ISO 8601 datetime")
+
+    @model_validator(mode="after")
+    def validate_local_content_clock(self) -> "Settings":
+        from app.core.local_content_clock import local_content_as_of
+
+        self.local_content_as_of = local_content_as_of(self)
+        return self
 
     @model_validator(mode="after")
     def validate_session_backend(self) -> "Settings":

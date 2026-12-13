@@ -26,6 +26,13 @@ DEFAULTS = {
     "LOCAL_FRONTEND_PORT": "3000",
 }
 SECRET_KEYS = ("LOCAL_POSTGRES_PASSWORD", "TEAM_LOCAL_PASSWORD")
+OAUTH_KEYS = ("KAKAO_CLIENT_ID", "KAKAO_CLIENT_SECRET", "NAVER_CLIENT_ID", "NAVER_CLIENT_SECRET")
+API_ONLY_KEYS = (*OAUTH_KEYS, "LOCAL_CONTENT_AS_OF")
+BACKEND_PRIVATE_KEYS = (*API_ONLY_KEYS, "OPENAI_API_KEY", "TMDB_API_KEY", "FIRECRAWL_API_KEY", "ADMIN_DATABASE_URL")
+OAUTH_TRANSITION_KEYS = frozenset({
+    "ENABLE_DEV_API", "ENABLE_DEV_AUTH_BYPASS", "KAKAO_OAUTH_ENABLED",
+    "OAUTH_FRONTEND_ORIGIN", "OAUTH_PUBLIC_API_ORIGIN", "FRONTEND_ORIGINS",
+})
 PORT_KEYS = tuple(key for key in DEFAULTS if key.endswith("_PORT"))
 PG_ROUTING_KEYS = (
     "PGHOST", "PGHOSTADDR", "PGPORT", "PGDATABASE", "PGUSER", "PGPASSWORD",
@@ -115,7 +122,7 @@ def expected_settings(config: dict[str, str]) -> tuple[dict[str, str], dict[str,
         "REDIS_KEY_PREFIX": config["LOCAL_PROJECT_NAME"],
         "SESSION_BACKEND": "redis",
         "FRONTEND_ORIGINS": frontend_origin,
-        "ENABLE_DEV_API": "true",
+        "ENABLE_DEV_API": "false",
         "ENABLE_DEV_AUTH_BYPASS": "false",
         "SESSION_COOKIE_NAME": config["LOCAL_PROJECT_NAME"].replace("-", "_") + "_session",
         "SESSION_COOKIE_SECURE": "false",
@@ -123,7 +130,7 @@ def expected_settings(config: dict[str, str]) -> tuple[dict[str, str], dict[str,
         "MENU_DEPLOYMENT_ENV": "local",
         "OAUTH_FRONTEND_ORIGIN": frontend_origin,
         "OAUTH_PUBLIC_API_ORIGIN": api_origin,
-        "KAKAO_OAUTH_ENABLED": "false",
+        "KAKAO_OAUTH_ENABLED": "true",
         "NAVER_OAUTH_ENABLED": "false",
         "DEBATE_ENABLED": "false",
         "LLM_KEY": "",
@@ -148,17 +155,34 @@ def validate_settings(root: Path, config: dict[str, str], *, allow_missing: bool
         if allow_missing and not path.exists():
             continue
         actual = read_env(path)
-        mismatch = sorted(key for key, value in expected.items() if actual.get(key) != value)
+        mismatch = sorted(key for key, value in expected.items()
+                          if key != "NAVER_OAUTH_ENABLED" and actual.get(key) != value)
+        if relative == "backend/.env":
+            boolean_setting("NAVER_OAUTH_ENABLED", actual.get("NAVER_OAUTH_ENABLED", "false"))
+        else:
+            forbidden = sorted(key for key in actual
+                               if key.upper().removeprefix("NEXT_PUBLIC_") in API_ONLY_KEYS)
+            if forbidden:
+                raise LocalError("API-only settings belong only in backend/.env or process environment: "
+                                 + ", ".join(forbidden))
         if mismatch:
             raise LocalError(f"{relative} does not match local/.env for: {', '.join(mismatch)}. "
-                             "Existing files were not overwritten; align the local settings explicitly.")
+                             "Existing files were not overwritten; align them explicitly or use configure-oauth for the authentication transition.")
 
 
 def validate_environment(config: dict[str, str], environ=None) -> None:
     environ = os.environ if environ is None else environ
     backend, frontend = expected_settings(config)
     expected = {**config, **backend, **frontend}
-    mismatch = sorted(key for key, value in expected.items() if key in environ and environ[key] != value)
+    mismatch = sorted(key for key, value in expected.items()
+                      if key != "NAVER_OAUTH_ENABLED" and key in environ and environ[key] != value)
+    if "NAVER_OAUTH_ENABLED" in environ:
+        boolean_setting("NAVER_OAUTH_ENABLED", environ["NAVER_OAUTH_ENABLED"])
+    public_credentials = sorted(key for key in environ if key.upper().startswith("NEXT_PUBLIC_")
+                                and key.upper().removeprefix("NEXT_PUBLIC_") in API_ONLY_KEYS)
+    if public_credentials:
+        raise LocalError("API-only settings must not use public frontend variables: "
+                         + ", ".join(public_credentials))
     routing = sorted(key for key in PG_ROUTING_KEYS if key in environ)
     if mismatch or routing:
         raise LocalError("Inherited environment conflicts with the explicit local configuration: "
@@ -166,27 +190,157 @@ def validate_environment(config: dict[str, str], environ=None) -> None:
                          + ". Remove or align these variables; values are not printed.")
 
 
+def boolean_setting(name: str, value: str) -> bool:
+    if value not in {"true", "false"}:
+        raise LocalError(f"{name} must be true or false; its value is not printed.")
+    return value == "true"
+
+
+def oauth_settings(root: Path, environ=None) -> tuple[dict[str, str], list[str]]:
+    """Read private API-only values; process variables explicitly override .env."""
+    environ = os.environ if environ is None else environ
+    file_values = read_env(root / "backend" / ".env")
+    values = {}
+    for key in OAUTH_KEYS:
+        value = environ[key] if key in environ else file_values.get(key, "")
+        if any(ord(character) < 32 or ord(character) == 127 for character in value):
+            raise LocalError(f"{key} has unsupported control characters; its value is not printed.")
+        values[key] = value.strip()
+    naver = environ.get("NAVER_OAUTH_ENABLED", file_values.get("NAVER_OAUTH_ENABLED", "false"))
+    values["KAKAO_OAUTH_ENABLED"] = "true"
+    values["NAVER_OAUTH_ENABLED"] = "true" if boolean_setting("NAVER_OAUTH_ENABLED", naver) else "false"
+    required = list(OAUTH_KEYS[:2])
+    if values["NAVER_OAUTH_ENABLED"] == "true":
+        required.extend(OAUTH_KEYS[2:])
+    missing = [key for key in required if not values[key] or values[key].upper().startswith("CHANGE_ME")]
+    return values, missing
+
+
 def child_environment(config: dict[str, str], scope: str = "backend") -> dict[str, str]:
+    """Backend here means DB/install maintenance, with external OAuth disabled.
+
+    The API uses oauth_api_environment() to enable and supply only its private
+    provider settings. Frontend and Compose never receive provider credentials.
+    """
     backend, frontend = expected_settings(config)
     result = dict(os.environ)
-    for key in set(config) | set(backend) | set(frontend):
-        result.pop(key, None)
+    private = set(BACKEND_PRIVATE_KEYS) | {"NEXT_PUBLIC_" + key for key in API_ONLY_KEYS}
+    removed = set(config) | set(backend) | set(frontend) | private
+    for key in list(result):
+        if key.upper() in removed:
+            result.pop(key)
     if scope == "frontend":
-        for key in ("KAKAO_CLIENT_ID", "KAKAO_CLIENT_SECRET", "NAVER_CLIENT_ID",
-                    "NAVER_CLIENT_SECRET", "OPENAI_API_KEY", "TMDB_API_KEY",
-                    "FIRECRAWL_API_KEY", "ADMIN_DATABASE_URL"):
-            result.pop(key, None)
         result.update(frontend)
     elif scope == "compose":
         result.update({key: value for key, value in config.items() if key != "TEAM_LOCAL_PASSWORD"})
     elif scope == "backend":
         result.update(backend)
+        result.update({key: "" for key in OAUTH_KEYS})
+        result.update({"KAKAO_OAUTH_ENABLED": "false", "NAVER_OAUTH_ENABLED": "false",
+                       "LOCAL_CONTENT_AS_OF": ""})
     else:
         raise LocalError("Unknown local process scope.")
     result["PYTHONUNBUFFERED"] = "1"
     result["PYTHONIOENCODING"] = "utf-8"
     result["PYTHONUTF8"] = "1"
     return result
+
+
+def oauth_api_environment(root: Path, config: dict[str, str]) -> dict[str, str]:
+    private, missing = oauth_settings(root)
+    if missing:
+        raise LocalError("API startup requires OAuth settings in backend/.env or process environment: "
+                         + ", ".join(missing) + ". Credential values are never printed.")
+    environment = child_environment(config)
+    environment.update(private)
+    file_values = read_env(root / "backend" / ".env")
+    # Settings validates an aware ISO datetime and the isolated local DB guard.
+    # Maintenance processes explicitly use an empty value, so a snapshot date
+    # from backend/.env never changes schema/seed preparation behavior.
+    content_as_of = os.environ.get("LOCAL_CONTENT_AS_OF", file_values.get("LOCAL_CONTENT_AS_OF", ""))
+    if any(ord(character) < 32 or ord(character) == 127 for character in content_as_of):
+        raise LocalError("LOCAL_CONTENT_AS_OF has unsupported control characters.")
+    environment["LOCAL_CONTENT_AS_OF"] = content_as_of.strip()
+    return environment
+
+
+def oauth_readiness(root: Path) -> None:
+    _, missing = oauth_settings(root)
+    if missing:
+        print("Environment preparation is available. API startup still needs: " + ", ".join(missing))
+    else:
+        print("Required API OAuth settings are present; provider values are not printed.")
+
+
+def updated_env_bytes(path: Path, updates: dict[str, str]) -> tuple[bytes, bytes]:
+    """Replace only selected setting rows; preserve unrelated private lines."""
+    old = path.read_bytes()
+    bom = b"\xef\xbb\xbf" if old.startswith(b"\xef\xbb\xbf") else b""
+    text = old.decode("utf-8-sig")
+    newline = "\r\n" if "\r\n" in text else "\n"
+    lines, seen = [], set()
+    for line in text.splitlines(keepends=True):
+        key, separator, _ = line.partition("=")
+        key = key.strip()
+        if separator and key in updates:
+            ending = "\r\n" if line.endswith("\r\n") else "\n" if line.endswith("\n") else ""
+            lines.append(f"{key}={updates[key]}{ending}")
+            seen.add(key)
+        else:
+            lines.append(line)
+    output = "".join(lines)
+    for key in updates.keys() - seen:
+        if output and not output.endswith(("\n", "\r")):
+            output += newline
+        output += f"{key}={updates[key]}{newline}"
+    return old, bom + output.encode("utf-8")
+
+
+def configure_oauth(root: Path, config: dict[str, str]) -> None:
+    """Explicitly migrate auth settings, without replacing DB routes or secrets."""
+    backend, frontend = expected_settings(config)
+    plans = []
+    for relative, expected in (("backend/.env", backend), ("frontend/.env.local", frontend)):
+        path = root / relative
+        if not path.resolve().is_relative_to(root.resolve()) or path.is_symlink():
+            raise LocalError("Refusing to update settings outside the checkout or through a symlink.")
+        actual = read_env(path)
+        if relative == "backend/.env":
+            mismatch = sorted(key for key, value in expected.items()
+                              if key not in OAUTH_TRANSITION_KEYS | {"NAVER_OAUTH_ENABLED"}
+                              and actual.get(key) != value)
+            if mismatch:
+                raise LocalError("configure-oauth cannot change database or other unrelated settings: "
+                                 + ", ".join(mismatch))
+            boolean_setting("NAVER_OAUTH_ENABLED", actual.get("NAVER_OAUTH_ENABLED", "false"))
+            updates = {key: backend[key] for key in OAUTH_TRANSITION_KEYS}
+        else:
+            forbidden = sorted(key for key in actual
+                               if key.upper().removeprefix("NEXT_PUBLIC_") in API_ONLY_KEYS)
+            if forbidden:
+                raise LocalError("Remove API-only settings from frontend settings before continuing: "
+                                 + ", ".join(forbidden))
+            updates = frontend
+        before, after = updated_env_bytes(path, updates)
+        plans.append((path, before, after))
+    validate_environment(config)
+    for path, before, after in plans:
+        if before == after:
+            continue
+        temporary = path.with_name(path.name + ".oauth-" + secrets.token_hex(8) + ".tmp")
+        try:
+            descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(descriptor, "wb") as stream:
+                stream.write(after)
+            if path.read_bytes() != before:
+                raise LocalError("A settings file changed during configure-oauth; it was not overwritten.")
+            os.replace(temporary, path)
+        finally:
+            temporary.unlink(missing_ok=True)
+    print("OAuth authentication and localhost callback settings updated explicitly.")
+    print("Provider keys, local/.env and existing database data were preserved.")
+    print("Kakao callback: http://localhost:" + config["LOCAL_API_PORT"] + "/api/v1/auth/login/kakao/callback")
+    oauth_readiness(root)
 
 
 def write_new_env(path: Path, values: dict[str, str], root: Path) -> None:
@@ -316,6 +470,7 @@ def setup(root: Path, *, install: bool) -> None:
     validate_settings(root, config, allow_missing=True)
     validate_environment(config)
     backend, frontend = expected_settings(config)
+    backend = {**backend, **{key: "" for key in OAUTH_KEYS}}
     for path, values in ((local_path, config), (root / "backend" / ".env", backend),
                          (root / "frontend" / ".env.local", frontend)):
         if not path.exists():
@@ -338,12 +493,12 @@ def setup(root: Path, *, install: bool) -> None:
                     env=child_environment(config, "frontend"), config=config,
                     label="Frontend dependency installation", show_output=True)
     print("Setup complete. No containers or application servers were started.")
+    oauth_readiness(root)
 
 
 def init_db(root: Path, config: dict[str, str]) -> None:
     interpreter = str(backend_python(root))
     env = child_environment(config)
-    env["TEAM_LOCAL_PASSWORD"] = config["TEAM_LOCAL_PASSWORD"]
     revision = schema_revision(root)
     run_checked([interpreter, str(root / "scripts" / "local" / "db_preflight.py"),
                  "--expected-database", config["LOCAL_POSTGRES_DB"], "--revision", revision],
@@ -352,7 +507,7 @@ def init_db(root: Path, config: dict[str, str]) -> None:
     run_checked([interpreter, "-m", "alembic", "upgrade", revision], cwd=root / "backend",
                 env=env, config=config, label="Explicit schema migration", show_output=True)
     run_checked([interpreter, "-m", "app.seeds.team_local", "--expected-database",
-                 config["LOCAL_POSTGRES_DB"], "--apply"], cwd=root / "backend", env=env,
+                 config["LOCAL_POSTGRES_DB"], "--apply", "--catalog-only"], cwd=root / "backend", env=env,
                 config=config, label="Local team seed", show_output=True)
 
 
@@ -386,7 +541,8 @@ def parser() -> argparse.ArgumentParser:
     setup_parser.add_argument("--install", action="store_true",
                               help="Explicitly create .venv and install backend/frontend dependencies")
     for command, help_text in (
-        ("check", "Check versions and settings without starting services"),
+        ("configure-oauth", "Explicitly switch existing local auth/callback settings to Kakao OAuth; preserve keys and data"),
+        ("check", "Check versions and settings without requiring OAuth keys or starting services"),
         ("up", "Start only local PostgreSQL and Redis containers"),
         ("init-db", "Initialize an empty dedicated test DB or seed the exact supported revision"),
         ("api", "Run the API in this terminal"),
@@ -405,6 +561,9 @@ def main(argv: list[str] | None = None) -> int:
             setup(ROOT, install=arguments.install)
             return 0
         config = load_config()
+        if arguments.command == "configure-oauth":
+            configure_oauth(ROOT, config)
+            return 0
         if arguments.command not in {"stop", "status"}:
             validate_settings(ROOT, config)
             validate_environment(config)
@@ -415,6 +574,7 @@ def main(argv: list[str] | None = None) -> int:
                 raise LocalError("frontend/node_modules is missing. Run setup --install.")
             require_local_docker()
             print("Local settings match; existing files and databases were not changed.")
+            oauth_readiness(ROOT)
         elif arguments.command in {"up", "stop", "status"}:
             command = compose_command(ROOT, config)
             if arguments.command == "up":
@@ -434,8 +594,9 @@ def main(argv: list[str] | None = None) -> int:
         elif arguments.command == "init-db":
             init_db(ROOT, config)
         elif arguments.command == "api":
+            api_environment = oauth_api_environment(ROOT, config)
             foreground([str(backend_python(ROOT)), str(ROOT / "backend" / "scripts" / "run_local_api.py"),
-                        "--port", config["LOCAL_API_PORT"]], ROOT / "backend", child_environment(config),
+                        "--port", config["LOCAL_API_PORT"]], ROOT / "backend", api_environment,
                        int(config["LOCAL_API_PORT"]), "API")
         elif arguments.command == "frontend":
             if not (ROOT / "frontend" / "node_modules").is_dir():

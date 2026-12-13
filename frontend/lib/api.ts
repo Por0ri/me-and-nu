@@ -298,10 +298,10 @@ export function getSession({ fresh, signal, shared }: Pick<RequestInit, "signal"
 export function register(input: RegisterInput): Promise<DevUser> {
   return apiRequest("/api/v1/dev/auth/register", { method: "POST", body: JSON.stringify(input) });
 }
-export async function login(input: LoginInput, { signal }: Pick<RequestInit, "signal"> = {}): Promise<LoginResponse> {
-  const result = await apiRequest<LoginResponse>("/api/v1/dev/auth/login", { method: "POST", body: JSON.stringify(input), signal });
+export async function login(input: LoginInput): Promise<LoginResponse> {
+  const result = await apiRequest<LoginResponse>("/api/v1/dev/auth/login", { method: "POST", body: JSON.stringify(input) });
   invalidateSessionToken(); // Login rotates the HttpOnly session cookie.
-  await getSession({ signal, shared: true });
+  await getSession();
   return result;
 }
 export async function logout(): Promise<void> {

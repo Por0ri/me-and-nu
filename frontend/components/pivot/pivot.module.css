@@ -118,15 +118,6 @@
 .naverCrop img { position: absolute; width: 1187.1%; height: 171.56%; left: -380.65%; top: -35.78%; max-width: none; }
 .loginFeedback, .consentFeedback { margin: 10px 0 0; color: var(--pivot-primary); text-align: center; font-size: 13px; line-height: 20px; overflow-wrap: anywhere; }
 .loginFeedback:empty, .consentFeedback:empty { display: none; }
-.loginIntro.localLoginIntro { padding-top: 40px; padding-bottom: 28px; gap: 20px; }
-.localLoginIntro .loginMascot { width: 115px; height: 145px; }
-.localLoginForm { display: flex; flex-direction: column; gap: 10px; }
-.localLoginForm h2 { margin: 0; font-size: 18px; line-height: 26px; }
-.localLoginForm p { margin: 0 0 8px; color: var(--pivot-muted); font-size: 13px; line-height: 20px; }
-.localLoginForm label { font-size: 14px; font-weight: 600; }
-.localLoginForm input { width: 100%; min-height: 44px; border: 1px solid #c7c4cc; border-radius: 8px; padding: 10px 12px; background: #fff; color: #27272a; font-size: 16px; }
-.localLoginForm input:disabled { opacity: .65; }
-.localLoginForm > button[type="submit"] { margin-top: 8px; }
 /* 계정 복구 (시안 2501:18073): 블록 사이 32 · 버튼 위 48 · 버튼과 링크 사이 24 (링크 누르는 칸이 44 라 14).
    클래스 두 개로 묶어서 시작 화면의 줄인 배치 (아래 @media) 와 상관없이 늘 이 배치를 쓴다. */
 .loginIntro.restorationIntro { gap: 32px; padding-top: clamp(48px, 14vh, 107px); padding-bottom: 0; text-align: center; color: #27272a; }
