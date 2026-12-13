@@ -1,0 +1,24 @@
+{
+  "record_type": "allowlisted_historical_release_summary",
+  "record_date_kst": "2026-12-08",
+  "date_basis": "Dated maintenance archive and associated main commit; no exact probe timestamp is asserted.",
+  "environment": "Main production",
+  "status": "pushed_and_deployed",
+  "branch": "main",
+  "commit": "c0785e643c0f2c55095a077138dad3c6f51d10ee",
+  "public_http_status": {
+    "https://api.me-nu.kr/health": 200,
+    "https://api.me-nu.kr/health/db": 200,
+    "https://api.me-nu.kr/health/redis": 200,
+    "https://api.me-nu.kr/api/v1/users/me": 401
+  },
+  "runtime_configuration_preserved": true,
+  "configuration_comparison": "passed",
+  "scope_limit": "The unauthenticated users/me response of 401 is expected access protection. These are historical point-in-time checks, not availability or real-user metrics.",
+  "source_records": [
+    {
+      "original_filename": "release-summary.json",
+      "sha256": "343eedef318d54a3b572da03eba524cabaac6c0c350d80cb048bbc557e20e0e2"
+    }
+  ]
+}

@@ -1,0 +1,85 @@
+{
+  "schema_version": 1,
+  "prepared_on_kst": "2026-12-13",
+  "description": "Public portfolio derivatives of historical deployment records; not an independent certification or a recovered service database.",
+  "original_records_modified": false,
+  "image_processing_authorized_by_user": "Deterministic cropping/opaque masking with other original pixels preserved",
+  "images": [
+    {
+      "file": "assets/2026-11-17-main-feed.png",
+      "source": {
+        "original_filename": "main-feed-verified.png",
+        "sha256": "e129a441c79f29be9816a17598f53304683f6bf722d9404001b4e4808cac749e"
+      },
+      "sha256": "82082342e51ec22c80d3c7d452cfd1144727d34dc7ef8d0d2538b2d9779a22df",
+      "source_dimensions": [
+        1920,
+        1032
+      ],
+      "output_dimensions": [
+        1920,
+        992
+      ],
+      "crop_box_source_xyxy_exclusive": [
+        0,
+        40,
+        1920,
+        1032
+      ],
+      "opaque_masks_output_xyxy_exclusive": [
+        [
+          1640,
+          0,
+          1920,
+          38
+        ]
+      ],
+      "operation": "Deterministic crop and opaque masking only. No generative editing, resizing, or reconstructed text.",
+      "metadata": "Fresh lossless PNG without EXIF, text chunks, or inherited metadata",
+      "unmasked_pixels_equal_decoded_source": true,
+      "redaction_note": "Removed browser tabs and masked browser profile/tools. Public URL and service viewport remain."
+    },
+    {
+      "file": "assets/2026-11-17-production-deployment.png",
+      "source": {
+        "original_filename": "vercel-production-ready-current.jpg",
+        "sha256": "78d9a354fccae9a8a6c2786d5011d021281e7a5f6004c6723b6142986f5cd49a"
+      },
+      "sha256": "44ef9191e4076ed357ce1eb60487c78f997653aacce03e08894cd369e7ff3b61",
+      "source_dimensions": [
+        1897,
+        890
+      ],
+      "output_dimensions": [
+        1582,
+        336
+      ],
+      "crop_box_source_xyxy_exclusive": [
+        278,
+        120,
+        1860,
+        456
+      ],
+      "opaque_masks_output_xyxy_exclusive": [
+        [
+          429,
+          64,
+          697,
+          132
+        ],
+        [
+          429,
+          182,
+          1062,
+          238
+        ]
+      ],
+      "operation": "Deterministic crop and opaque masking only. No generative editing, resizing, or reconstructed text.",
+      "metadata": "Fresh lossless PNG without EXIF, text chunks, or inherited metadata",
+      "unmasked_pixels_equal_decoded_source": true,
+      "redaction_note": "Removed account/team navigation and build logs by cropping; masked creator and account-bearing generated deployment URLs. Public domain, Ready/Production/Current status, branch and commit remain."
+    }
+  ],
+  "record_extraction": "Explicit field allowlists; no raw logs, request/response headers, account IDs, cookies, credentials, private IPs, internal paths, deployment IDs, or user totals copied.",
+  "hash_purpose": "Original hashes identify retained private sources. They do not independently prove the event date or operation. Output checksums detect later file changes."
+}

@@ -1,0 +1,26 @@
+{
+  "record_type": "allowlisted_historical_postflight",
+  "record_date_kst": "2026-12-03",
+  "date_basis": "Dated deployment report; no exact postflight timestamp is asserted.",
+  "environment": "Main production",
+  "commit": "65204992f2d1b638b792c6702ced13bd7f925979",
+  "api_healthy": true,
+  "public_http_status": {
+    "https://api.me-nu.kr/health": 200,
+    "https://www.me-nu.kr/pivot/login": 200,
+    "https://www.me-nu.kr/pivot/home": 200
+  },
+  "frontend_public_pages_have_same_deployment_id": true,
+  "new_agent_images_staged_only": true,
+  "scope_limit": "The record verifies the API and public page responses. It does not establish that all background services succeeded; evaluation failure and disabled generation scheduling were recorded separately.",
+  "source_records": [
+    {
+      "original_filename": "postflight-final.json",
+      "sha256": "23b9d073fdbc2c8b08e46039d956bcca86c5b4bd32cec6b9f4fdc4d728a01213"
+    },
+    {
+      "original_filename": "DEPLOYMENT_RESULT.md",
+      "sha256": "d256424e9c37b540cf646312c3a53639a2011e3ea11cddd90040b523d3595b45"
+    }
+  ]
+}

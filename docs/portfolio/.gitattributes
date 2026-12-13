@@ -1,0 +1,3 @@
+# Preserve archive bytes and checksums on all checkout platforms.
+* -text -filter
+assets/*.png -diff -merge
