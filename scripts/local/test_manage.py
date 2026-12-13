@@ -123,6 +123,7 @@ class LocalManageTests(unittest.TestCase):
                 self.assertNotIn(values["LOCAL_POSTGRES_PASSWORD"], arguments)
                 self.assertNotIn(values["TEAM_LOCAL_PASSWORD"], arguments)
                 self.assertNotIn("postgresql://", arguments)
+                self.assertEqual(call.kwargs["env"]["DEBATE_ENABLED"], "false")
             self.assertNotIn("TEAM_LOCAL_PASSWORD", run.call_args_list[-1].kwargs["env"])
             self.assertEqual(run.call_args_list[-1].kwargs["env"]["KAKAO_OAUTH_ENABLED"], "false")
             self.assertEqual(run.call_args_list[-1].kwargs["env"]["NAVER_OAUTH_ENABLED"], "false")
@@ -141,6 +142,48 @@ class LocalManageTests(unittest.TestCase):
             self.assertNotIn("TEAM_LOCAL_PASSWORD", frontend)
             self.assertNotIn("TEAM_LOCAL_PASSWORD", manage.child_environment(values))
             self.assertEqual(manage.child_environment(values)["LLM_KEY"], "")
+
+    def test_debate_seed_cli_requires_explicit_apply_and_uses_maintenance_environment(self):
+        for apply in (False, True):
+            with self.subTest(apply=apply), tempfile.TemporaryDirectory() as directory, \
+                    patch.dict(os.environ, {}, clear=True), patch.object(manage, "check_tools"), \
+                    redirect_stdout(io.StringIO()):
+                root = Path(directory)
+                manage.setup(root, install=False)
+                values = manage.load_config(root)
+                private = root / "backend/.env"
+                with private.open("a", encoding="utf-8") as stream:
+                    stream.write("LOCAL_CONTENT_AS_OF=2026-11-17T00:00:00Z\n")
+                argv = ["seed-debate-demo"] + (["--apply"] if apply else [])
+                with patch.object(manage, "ROOT", root), patch.object(manage, "load_config", return_value=values), \
+                        patch.object(manage, "backend_python", return_value=Path("fake-python")), \
+                        patch.object(manage, "run_checked", return_value="") as run:
+                    self.assertEqual(manage.main(argv), 0)
+                run.assert_called_once()
+                self.assertEqual(run.call_args.args[0], ["fake-python", "-m", "app.seeds.debate_demo",
+                                                       "--expected-database", values["LOCAL_POSTGRES_DB"]]
+                                 + (["--apply"] if apply else []))
+                self.assertEqual(run.call_args.kwargs["cwd"], root / "backend")
+                environment = run.call_args.kwargs["env"]
+                for key in ("KAKAO_OAUTH_ENABLED", "NAVER_OAUTH_ENABLED", "DEBATE_ENABLED"):
+                    self.assertEqual(environment[key], "false")
+                for key in (*manage.OAUTH_KEYS, "LOCAL_CONTENT_AS_OF", "LLM_KEY"):
+                    self.assertEqual(environment[key], "")
+                self.assertNotIn(values["LOCAL_POSTGRES_PASSWORD"], " ".join(run.call_args.args[0]))
+
+    def test_debate_seed_cli_rejects_mismatched_backend_before_subprocess(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {}, clear=True), \
+                patch.object(manage, "check_tools"), redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            root = Path(directory)
+            manage.setup(root, install=False)
+            values = manage.load_config(root)
+            private = root / "backend/.env"
+            private.write_text(private.read_text(encoding="utf-8").replace("/me_nu_team_test", "/me_nu"),
+                               encoding="utf-8")
+            with patch.object(manage, "ROOT", root), patch.object(manage, "load_config", return_value=values), \
+                    patch.object(manage, "run_checked") as run:
+                self.assertEqual(manage.main(["seed-debate-demo", "--apply"]), 2)
+                run.assert_not_called()
 
     def test_remote_docker_context_refused_even_with_local_docker_host(self):
         with patch.dict(os.environ, {"DOCKER_HOST": "npipe:////./pipe/local", "DOCKER_CONTEXT": "remote"}, clear=True), \
@@ -175,6 +218,7 @@ class LocalManageTests(unittest.TestCase):
         backend, frontend = manage.expected_settings(config())
         self.assertEqual(backend["KAKAO_OAUTH_ENABLED"], "true")
         self.assertEqual(backend["NAVER_OAUTH_ENABLED"], "false")
+        self.assertEqual(backend["DEBATE_ENABLED"], "true")
         self.assertEqual(backend["ENABLE_DEV_API"], "false")
         self.assertEqual(backend["ENABLE_DEV_AUTH_BYPASS"], "false")
         self.assertEqual(backend["OAUTH_FRONTEND_ORIGIN"], "http://localhost:3000")
@@ -192,6 +236,7 @@ class LocalManageTests(unittest.TestCase):
             environment = manage.child_environment(values)
             self.assertEqual(environment["KAKAO_OAUTH_ENABLED"], "false")
             self.assertEqual(environment["NAVER_OAUTH_ENABLED"], "false")
+            self.assertEqual(environment["DEBATE_ENABLED"], "false")
             self.assertTrue(all(environment[key] == "" for key in manage.OAUTH_KEYS))
             with self.assertRaises(manage.LocalError) as error:
                 manage.oauth_api_environment(root, values)
@@ -243,6 +288,107 @@ class LocalManageTests(unittest.TestCase):
                     with patch.dict(os.environ, {"NAVER_CLIENT_ID": "fixture-naver-id",
                                                  "NAVER_CLIENT_SECRET": "fixture-naver-secret"}):
                         self.assertEqual(manage.oauth_api_environment(root, values)["NAVER_OAUTH_ENABLED"], "true")
+
+    def test_existing_debate_choice_survives_setup_and_oauth_transition(self):
+        for choice in ("true", "false", None):
+            with self.subTest(choice=choice), tempfile.TemporaryDirectory() as directory, \
+                    patch.dict(os.environ, {}, clear=True), patch.object(manage, "check_tools"), \
+                    redirect_stdout(io.StringIO()):
+                root = Path(directory)
+                manage.setup(root, install=False)
+                values = manage.load_config(root)
+                private = root / "backend/.env"
+                replacement = "" if choice is None else f'DEBATE_ENABLED="{choice}"\n'
+                text = private.read_text(encoding="utf-8").replace("DEBATE_ENABLED=true\n", replacement)
+                private.write_text(text, encoding="utf-8")
+                before = private.read_bytes()
+                manage.setup(root, install=False)
+                self.assertEqual(private.read_bytes(), before)
+                private.write_text(text.replace("KAKAO_OAUTH_ENABLED=true", "KAKAO_OAUTH_ENABLED=false"),
+                                   encoding="utf-8")
+                manage.configure_oauth(root, values)
+                manage.validate_settings(root, values)
+                self.assertEqual(manage.read_env(private).get("DEBATE_ENABLED"), choice)
+                self.assertEqual(private.read_text(encoding="utf-8"), text)
+
+    def test_api_uses_debate_file_choice_and_explicit_environment_precedence(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {}, clear=True), \
+                patch.object(manage, "check_tools"), redirect_stdout(io.StringIO()):
+            root = Path(directory)
+            manage.setup(root, install=False)
+            values = manage.load_config(root)
+            private = root / "backend/.env"
+            original = private.read_text(encoding="utf-8")
+            keys = {"KAKAO_CLIENT_ID": "fixture-id", "KAKAO_CLIENT_SECRET": "fixture-secret"}
+            with patch.dict(os.environ, keys):
+                for choice in ("true", "false", None):
+                    with self.subTest(file_choice=choice):
+                        replacement = "" if choice is None else f"DEBATE_ENABLED={choice}\n"
+                        private.write_text(original.replace("DEBATE_ENABLED=true\n", replacement), encoding="utf-8")
+                        manage.validate_settings(root, values)
+                        self.assertEqual(manage.oauth_api_environment(root, values)["DEBATE_ENABLED"],
+                                         choice or "false")
+                        for override in ("true", "false"):
+                            with self.subTest(override=override), patch.dict(os.environ, {"DEBATE_ENABLED": override}):
+                                manage.validate_environment(values)
+                                api = manage.oauth_api_environment(root, values)
+                                self.assertEqual(api["DEBATE_ENABLED"], override)
+                                self.assertEqual(api["ENABLE_DEV_API"], "false")
+                                self.assertEqual(api["ENABLE_DEV_AUTH_BYPASS"], "false")
+                                for key in ("LLM_KEY", "TMDB_KEY", "DICT_DATABASE_URL"):
+                                    self.assertEqual(api[key], "")
+
+    def test_debate_does_not_reach_maintenance_frontend_or_compose(self):
+        with patch.dict(os.environ, {"DEBATE_ENABLED": "true", "NEXT_PUBLIC_DEBATE_ENABLED": "true"}, clear=True):
+            self.assertEqual(manage.child_environment(config())["DEBATE_ENABLED"], "false")
+            for scope in ("frontend", "compose"):
+                environment = manage.child_environment(config(), scope)
+                self.assertNotIn("DEBATE_ENABLED", environment)
+                self.assertNotIn("NEXT_PUBLIC_DEBATE_ENABLED", environment)
+            with self.assertRaises(manage.LocalError):
+                manage.validate_environment(config())
+
+    def test_invalid_debate_choices_are_refused_without_value_disclosure_or_file_changes(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {}, clear=True), \
+                patch.object(manage, "check_tools"), redirect_stdout(io.StringIO()):
+            root = Path(directory)
+            manage.setup(root, install=False)
+            values = manage.load_config(root)
+            private = root / "backend/.env"
+            original = private.read_text(encoding="utf-8")
+            keys = {"KAKAO_CLIENT_ID": "fixture-id", "KAKAO_CLIENT_SECRET": "fixture-secret"}
+            for invalid in ("", "TRUE", "1", "invalid-sensitive-value"):
+                with self.subTest(value=invalid):
+                    private.write_text(original.replace("DEBATE_ENABLED=true\n", f"DEBATE_ENABLED={invalid}\n"),
+                                       encoding="utf-8")
+                    before = private.read_bytes()
+                    for action in (lambda: manage.validate_settings(root, values),
+                                   lambda: manage.configure_oauth(root, values)):
+                        with self.assertRaises(manage.LocalError) as error:
+                            action()
+                        self.assertIn("DEBATE_ENABLED", str(error.exception))
+                        self.assertNotIn("invalid-sensitive-value", str(error.exception))
+                        self.assertEqual(private.read_bytes(), before)
+                    private.write_text(original, encoding="utf-8")
+                    with patch.dict(os.environ, {**keys, "DEBATE_ENABLED": invalid}):
+                        for action in (lambda: manage.validate_environment(values),
+                                       lambda: manage.oauth_api_environment(root, values)):
+                            with self.assertRaises(manage.LocalError) as error:
+                                action()
+                            self.assertIn("DEBATE_ENABLED", str(error.exception))
+                            self.assertNotIn("invalid-sensitive-value", str(error.exception))
+
+    def test_debate_setting_is_rejected_in_frontend_file(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {}, clear=True), \
+                patch.object(manage, "check_tools"), redirect_stdout(io.StringIO()):
+            root = Path(directory)
+            manage.setup(root, install=False)
+            values = manage.load_config(root)
+            public = root / "frontend/.env.local"
+            with public.open("a", encoding="utf-8") as stream:
+                stream.write("NEXT_PUBLIC_DEBATE_ENABLED=true\n")
+            with self.assertRaises(manage.LocalError):
+                manage.validate_settings(root, values)
 
     def test_public_provider_credentials_are_rejected_and_not_forwarded(self):
         values = config()
