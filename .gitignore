@@ -28,6 +28,22 @@ Thumbs.db
 
 # Archives
 *.zip
+
+# Private local backups, exports and operational artifacts (shared with forks).
+/out/
+/backup/
+/backups/
+*.dump
+*.backup
+*.bak
+*.dump.gz
+*.backup.gz
+*.dump.sql
+*.backup.sql
+*.sql.gz
+*.sql.bz2
+*.sql.xz
+
 # Agent outputs
 agent/out/
 
