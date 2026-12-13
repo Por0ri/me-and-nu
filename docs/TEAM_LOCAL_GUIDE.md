@@ -2,7 +2,7 @@
 
 오픈 베타 서버 운영은 종료되었습니다. 팀원은 이 저장소를 fork해 기존 화면과 카카오 로그인 흐름을 자신의 PC에서 실행하고, 보존된 콘텐츠와 운영 기록을 포트폴리오에 활용할 수 있습니다.
 
-이 안내는 **PR #164가 병합된 최신 `main`**, **Windows PowerShell** 기준입니다. PostgreSQL·Redis는 Docker에서, API·프론트는 PC에서 실행합니다. 별도 AWS 인스턴스나 도메인은 필요 없으며, 최초 설치와 카카오 로그인에는 인터넷 연결이 필요합니다.
+이 안내가 반영된 **최신 `main`**, **Windows PowerShell** 기준입니다. PostgreSQL·Redis는 Docker에서, API·프론트는 PC에서 실행합니다. 별도 AWS 인스턴스나 도메인은 필요 없으며, 최초 설치와 카카오 로그인에는 인터넷 연결이 필요합니다.
 
 ## 1. 준비하기
 
@@ -127,6 +127,7 @@ OAUTH_FRONTEND_ORIGIN=http://localhost:3000
 FRONTEND_ORIGINS=http://localhost:3000
 ENABLE_DEV_API=false
 ENABLE_DEV_AUTH_BYPASS=false
+DEBATE_ENABLED=true
 ```
 
 같은 키를 두 번 추가하거나 값 뒤에 주석을 붙이지 않습니다. API·프론트의 브라우저 주소는 모두 **`localhost`**로 통일합니다. 키는 `backend/.env`에만 보관하고, README·공개 채팅·커밋·프론트의 `NEXT_PUBLIC_` 변수에 넣지 않습니다. 실제 `.env` 파일은 Git에서 제외됩니다.
@@ -175,8 +176,11 @@ python scripts/local/manage.py frontend
 2. 카카오 화면에서 본인 계정으로 인증합니다.
 3. 처음 가입한 계정은 서비스 동의·온보딩을 완료합니다.
 4. 홈으로 이동해 보존 콘텐츠의 카드·상세·이미지를 확인합니다.
+5. **TALK** 메뉴에서 토론방의 실시간·주제 투표·지난 토론방과 내 활동 화면을 확인합니다.
 
 새 DB에 데모 로그인 계정은 없습니다. 네이버 버튼은 기존 디자인에 남아 있지만 이 안내의 기본 설정에서는 네이버 로그인을 활성화하지 않습니다. 로그인에 사용하는 카카오 계정 정보는 카카오 인증 화면에서 입력합니다.
+
+새 설정에서는 기존 토론 API도 활성화합니다. 이전 설정의 `DEBATE_ENABLED=false`는 자동 변경하지 않으므로 토론을 사용하려면 `backend/.env`에서 `true`로 바꾸고 API를 재시작합니다. 항목이 없던 기존 파일에는 한 번 추가합니다. 토론 데이터는 기본 제공되지 않아 빈 목록이 정상이며, 주제 개설에는 기존 규칙대로 **서로 다른 회원 10표**가 필요합니다. 토론은 현재 시각을 사용하고, 콘텐츠 조회 시점 설정의 영향을 받지 않습니다.
 
 API 상태는 [DB 연결 확인](http://localhost:8000/health/db), [API 문서](http://localhost:8000/docs)에서 확인할 수 있습니다. 연결 확인과 별도로 실제 로그인·온보딩·콘텐츠 조회까지 확인하면 실행 점검이 끝납니다. 환경 파일을 변경했다면 해당 API 또는 프론트를 종료하고 다시 실행합니다.
 
@@ -212,6 +216,7 @@ python scripts/local/manage.py up
 | 카카오 `KOE010` | 해당 REST API 키의 Client Secret 활성화 여부와 입력 값 확인 |
 | 로그인 후 세션이 유지되지 않음 | API·프론트 실행 상태와 `localhost` 통일 확인. 로그인 페이지에서 새로 시작 |
 | 홈 피드가 비어 있음 | 5단계 가져오기 성공 여부·`LOCAL_CONTENT_AS_OF` 값 확인 후 API 재시작 |
+| 토론방 안에 `Not Found` 표시 | 실행 도우미를 포함해 코드를 갱신하고 `backend/.env`의 `DEBATE_ENABLED=true` 확인 후 API 재시작. 기존 DB 초기화는 필요 없음 |
 
 카카오 오류 코드는 [사용 설정·Redirect URI 안내](https://developers.kakao.com/docs/ko/kakaologin/prerequisite)와 [Client Secret 안내](https://developers.kakao.com/docs/ko/kakaologin/utilize)를 참고합니다. 오류를 공유할 때는 키·비밀번호·쿠키·OAuth 콜백의 `code`와 `state`를 가리고 오류 문구만 전달합니다.
 

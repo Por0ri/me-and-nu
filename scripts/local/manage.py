@@ -27,7 +27,8 @@ DEFAULTS = {
 }
 SECRET_KEYS = ("LOCAL_POSTGRES_PASSWORD", "TEAM_LOCAL_PASSWORD")
 OAUTH_KEYS = ("KAKAO_CLIENT_ID", "KAKAO_CLIENT_SECRET", "NAVER_CLIENT_ID", "NAVER_CLIENT_SECRET")
-API_ONLY_KEYS = (*OAUTH_KEYS, "LOCAL_CONTENT_AS_OF")
+API_ONLY_KEYS = (*OAUTH_KEYS, "LOCAL_CONTENT_AS_OF", "DEBATE_ENABLED")
+API_SWITCH_KEYS = frozenset({"NAVER_OAUTH_ENABLED", "DEBATE_ENABLED"})
 BACKEND_PRIVATE_KEYS = (*API_ONLY_KEYS, "OPENAI_API_KEY", "TMDB_API_KEY", "FIRECRAWL_API_KEY", "ADMIN_DATABASE_URL")
 OAUTH_TRANSITION_KEYS = frozenset({
     "ENABLE_DEV_API", "ENABLE_DEV_AUTH_BYPASS", "KAKAO_OAUTH_ENABLED",
@@ -132,7 +133,7 @@ def expected_settings(config: dict[str, str]) -> tuple[dict[str, str], dict[str,
         "OAUTH_PUBLIC_API_ORIGIN": api_origin,
         "KAKAO_OAUTH_ENABLED": "true",
         "NAVER_OAUTH_ENABLED": "false",
-        "DEBATE_ENABLED": "false",
+        "DEBATE_ENABLED": "true",
         "LLM_KEY": "",
         "TMDB_KEY": "",
         "DICT_DATABASE_URL": "",
@@ -156,9 +157,10 @@ def validate_settings(root: Path, config: dict[str, str], *, allow_missing: bool
             continue
         actual = read_env(path)
         mismatch = sorted(key for key, value in expected.items()
-                          if key != "NAVER_OAUTH_ENABLED" and actual.get(key) != value)
+                          if key not in API_SWITCH_KEYS and actual.get(key) != value)
         if relative == "backend/.env":
-            boolean_setting("NAVER_OAUTH_ENABLED", actual.get("NAVER_OAUTH_ENABLED", "false"))
+            for key in API_SWITCH_KEYS:
+                boolean_setting(key, actual.get(key, "false"))
         else:
             forbidden = sorted(key for key in actual
                                if key.upper().removeprefix("NEXT_PUBLIC_") in API_ONLY_KEYS)
@@ -175,9 +177,10 @@ def validate_environment(config: dict[str, str], environ=None) -> None:
     backend, frontend = expected_settings(config)
     expected = {**config, **backend, **frontend}
     mismatch = sorted(key for key, value in expected.items()
-                      if key != "NAVER_OAUTH_ENABLED" and key in environ and environ[key] != value)
-    if "NAVER_OAUTH_ENABLED" in environ:
-        boolean_setting("NAVER_OAUTH_ENABLED", environ["NAVER_OAUTH_ENABLED"])
+                      if key not in API_SWITCH_KEYS and key in environ and environ[key] != value)
+    for key in API_SWITCH_KEYS:
+        if key in environ:
+            boolean_setting(key, environ[key])
     public_credentials = sorted(key for key in environ if key.upper().startswith("NEXT_PUBLIC_")
                                 and key.upper().removeprefix("NEXT_PUBLIC_") in API_ONLY_KEYS)
     if public_credentials:
@@ -217,7 +220,7 @@ def oauth_settings(root: Path, environ=None) -> tuple[dict[str, str], list[str]]
 
 
 def child_environment(config: dict[str, str], scope: str = "backend") -> dict[str, str]:
-    """Backend here means DB/install maintenance, with external OAuth disabled.
+    """Backend here means DB/install maintenance, with OAuth and debates disabled.
 
     The API uses oauth_api_environment() to enable and supply only its private
     provider settings. Frontend and Compose never receive provider credentials.
@@ -236,7 +239,7 @@ def child_environment(config: dict[str, str], scope: str = "backend") -> dict[st
     elif scope == "backend":
         result.update(backend)
         result.update({key: "" for key in OAUTH_KEYS})
-        result.update({"KAKAO_OAUTH_ENABLED": "false", "NAVER_OAUTH_ENABLED": "false",
+        result.update({"KAKAO_OAUTH_ENABLED": "false", "NAVER_OAUTH_ENABLED": "false", "DEBATE_ENABLED": "false",
                        "LOCAL_CONTENT_AS_OF": ""})
     else:
         raise LocalError("Unknown local process scope.")
@@ -254,6 +257,10 @@ def oauth_api_environment(root: Path, config: dict[str, str]) -> dict[str, str]:
     environment = child_environment(config)
     environment.update(private)
     file_values = read_env(root / "backend" / ".env")
+    # New settings enable debates; existing false/missing settings stay off.
+    # As with OAuth, an explicit process variable takes precedence for the API.
+    debate_enabled = os.environ.get("DEBATE_ENABLED", file_values.get("DEBATE_ENABLED", "false"))
+    environment["DEBATE_ENABLED"] = "true" if boolean_setting("DEBATE_ENABLED", debate_enabled) else "false"
     # Settings validates an aware ISO datetime and the isolated local DB guard.
     # Maintenance processes explicitly use an empty value, so a snapshot date
     # from backend/.env never changes schema/seed preparation behavior.
@@ -307,12 +314,13 @@ def configure_oauth(root: Path, config: dict[str, str]) -> None:
         actual = read_env(path)
         if relative == "backend/.env":
             mismatch = sorted(key for key, value in expected.items()
-                              if key not in OAUTH_TRANSITION_KEYS | {"NAVER_OAUTH_ENABLED"}
+                              if key not in OAUTH_TRANSITION_KEYS | API_SWITCH_KEYS
                               and actual.get(key) != value)
             if mismatch:
                 raise LocalError("configure-oauth cannot change database or other unrelated settings: "
                                  + ", ".join(mismatch))
-            boolean_setting("NAVER_OAUTH_ENABLED", actual.get("NAVER_OAUTH_ENABLED", "false"))
+            for key in API_SWITCH_KEYS:
+                boolean_setting(key, actual.get(key, "false"))
             updates = {key: backend[key] for key in OAUTH_TRANSITION_KEYS}
         else:
             forbidden = sorted(key for key in actual
