@@ -2,7 +2,7 @@
   "record_type": "allowlisted_historical_observations",
   "record_date_kst": "2026-11-17",
   "recorded_at_original": "2026-11-17T12:01:44.7182552Z",
-  "environment": "Main production; public HTTP checks also included Checking",
+  "environment": "Main production",
   "api_commit": "f08549dc8e6145cda596da5b09e815c9d9379d3d",
   "frontend": {
     "reviewed_git_sha": "ea22d98f901c634358e67fc95a8226a3d334d065",
@@ -11,32 +11,6 @@
     "alias_points_to_reviewed_deployment": true,
     "canonical_origin": "https://www.me-nu.kr",
     "api_base_url": "https://api.me-nu.kr"
-  },
-  "public_http_checks": {
-    "ok": true,
-    "request_count": 27,
-    "http_status_counts": {
-      "200": 13,
-      "303": 2,
-      "307": 2,
-      "308": 1,
-      "400": 4,
-      "401": 4,
-      "404": 1
-    },
-    "passed": [
-      "apex_www_canonical",
-      "main_and_checking_pivot_entry",
-      "main_and_checking_api_db_redis_health",
-      "cors_exact_pairs_and_cross_environment_rejection",
-      "public_policies",
-      "unauthenticated_content_and_dev_routes_protected",
-      "oauth_callback_safe_failure_without_provider_calls"
-    ],
-    "authenticated_feed_verified": false,
-    "provider_credentials_verified": false,
-    "external_oauth_calls": 0,
-    "llm_calls": 0
   },
   "separate_authenticated_ui_observation": {
     "tested_providers": [
@@ -49,15 +23,11 @@
     "observation_method": "visible_ui_only",
     "observed_at": "2026-11-17T12:01:44.7182552Z"
   },
-  "interpretation": "HTTP checks and the separate Kakao UI observation are different evidence. Expected 4xx/redirect responses are included in the successful checks. No visitor or uptime metric is claimed.",
+  "interpretation": "Only Main frontend deployment and the actual Main Kakao login, feed and logout UI observation are included. Combined multi-environment HTTP checks are excluded. No visitor or uptime metric is claimed.",
   "source_records": [
     {
       "original_filename": "main-external-observations.final.json",
       "sha256": "d1b75116d1f16c25b7f175246a643977859b74171c4658f6647bae73c3d6f885"
-    },
-    {
-      "original_filename": "main-public-final-smoke.json",
-      "sha256": "0077696c381f69052d47f279e4cdeb5b4c6f85070cc11d0b6d35fa72e7258d91"
     }
   ]
 }

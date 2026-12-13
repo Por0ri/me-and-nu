@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "prepared_on_kst": "2026-12-13",
-  "description": "Public portfolio derivatives of historical deployment records; not an independent certification or a recovered service database.",
+  "description": "Public portfolio derivatives of Main production observations only; not an independent certification or a recovered service database.",
   "original_records_modified": false,
   "image_processing_authorized_by_user": "Deterministic cropping/opaque masking with other original pixels preserved",
   "images": [
@@ -80,6 +80,6 @@
       "redaction_note": "Removed account/team navigation and build logs by cropping; masked creator and account-bearing generated deployment URLs. Public domain, Ready/Production/Current status, branch and commit remain."
     }
   ],
-  "record_extraction": "Explicit field allowlists; no raw logs, request/response headers, account IDs, cookies, credentials, private IPs, internal paths, deployment IDs, or user totals copied.",
+  "record_extraction": "Explicit Main-only field allowlists. Combined multi-environment HTTP checks are excluded. No raw logs, request/response headers, account IDs, cookies, credentials, private IPs, internal paths, deployment IDs, or user totals copied.",
   "hash_purpose": "Original hashes identify retained private sources. They do not independently prove the event date or operation. Output checksums detect later file changes."
 }
