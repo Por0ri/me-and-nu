@@ -2,7 +2,7 @@
 
 처음 실행하는 팀원은 [fork부터 카카오 로그인까지의 단계별 안내](../docs/TEAM_LOCAL_GUIDE.md)를 먼저 참고하세요. 아래 문서는 설정과 데이터 보존 정책·검증 범위를 자세히 설명합니다.
 
-PostgreSQL·Redis는 Docker에서, FastAPI·Next.js는 PC에서 실행합니다. 기존 서비스의 화면, 테이블 설계, Alembic 이력과 Kakao OAuth 흐름을 사용합니다. 팀원은 fork에서 실행 환경을 준비하고 자신의 OAuth 설정으로 로그인할 수 있습니다.
+PostgreSQL·Redis는 Docker에서, FastAPI·Next.js는 PC에서 실행합니다. 기존 서비스의 화면, 테이블 설계, Alembic 이력과 Kakao OAuth 흐름을 사용합니다. 팀원은 fork에서 실행 환경을 준비하고, Owner에게 사용을 허가받은 공용 카카오 앱의 키를 각자의 로컬 설정에 입력해 로그인합니다. 카카오 콘솔은 Owner가 관리하며 팀원의 디벨로퍼스 가입·개인 앱 생성·Editor 권한은 필요하지 않습니다.
 
 이 가이드는 로컬 실행과 보존 콘텐츠 재현을 위한 것입니다. 삭제된 운영 인스턴스나 운영 DB 전체를 복구하는 절차는 아닙니다.
 
@@ -29,7 +29,7 @@ PostgreSQL·Redis는 Docker에서, FastAPI·Next.js는 PC에서 실행합니다.
 
 Docker의 Linux 컨테이너·Compose v2, Python 3.13, Node.js/npm이 필요합니다. 검증한 설치 환경은 Windows, Python 3.13.7, Node.js 25.1.0입니다. 버전 파일과 `backend/requirements-local.txt`, `frontend/package-lock.json`을 함께 제공합니다.
 
-DB·Redis 포트는 기존 개발 환경과 충돌하지 않도록 분리했습니다. 포트를 바꿀 때는 `local/.env`와 관련 API·프론트 설정을 함께 맞추세요. 프론트와 API의 브라우저 호스트명은 모두 `localhost`로 통일합니다.
+서로 다른 PC에서는 모든 팀원이 같은 기본 포트를 사용해도 됩니다. DB·Redis 포트는 같은 PC의 기존 개발 환경과 충돌하지 않도록 분리했습니다. 포트를 바꿀 때는 `local/.env`와 관련 API·프론트 설정을 함께 맞추세요. 프론트와 API의 브라우저 호스트명은 모두 `localhost`로 통일합니다.
 
 ## 설정 파일
 
@@ -69,8 +69,8 @@ python scripts/local/manage.py check
 
 ## Kakao OAuth 설정과 로그인
 
-1. `backend/.env`의 `KAKAO_CLIENT_ID`에 REST API 키, `KAKAO_CLIENT_SECRET`에 Client Secret을 넣습니다. 값이 없으면 `api` 명령은 필요한 키 이름만 안내하고 실행을 중단합니다.
-2. 사용하는 Kakao 앱에 다음 Redirect URI가 등록되어 있어야 합니다. API 포트를 바꿨다면 등록 주소와 로컬 설정을 함께 바꿉니다.
+1. **팀원:** Owner에게 비공개로 전달받은 공용 앱의 REST API 키를 `backend/.env`의 `KAKAO_CLIENT_ID`에, 같은 키의 Client Secret을 `KAKAO_CLIENT_SECRET`에 넣습니다. 다른 사람의 `.env` 전체를 복사하지 않습니다. 값이 없으면 `api` 명령은 필요한 키 이름만 안내하고 실행을 중단합니다.
+2. **Owner가 한 번 준비:** 공용 앱의 카카오 로그인과 Client Secret을 활성화하고, 사용하는 REST API 키에 다음 Redirect URI를 등록합니다. 일반 팀원은 콘솔에 접속하거나 같은 주소를 다시 등록할 필요가 없습니다. API 포트를 바꿔야 한다면 로컬 설정을 맞추고 콜백 추가는 Owner에게 요청합니다.
 
    ~~~text
    http://localhost:8000/api/v1/auth/login/kakao/callback
@@ -86,7 +86,7 @@ python scripts/local/manage.py check
    python scripts/local/manage.py frontend
    ~~~
 
-4. [기존 서비스 로그인 화면](http://localhost:3000/pivot/login)을 열고 카카오 로그인을 선택합니다. 신규 회원은 동의·온보딩으로, 완료한 회원은 홈으로 이동하는 기존 흐름을 사용합니다.
+4. [기존 서비스 로그인 화면](http://localhost:3000/pivot/login)을 열고 **각자 본인 카카오계정**으로 로그인합니다. 새 로컬 계정은 동의·온보딩으로, 완료한 회원은 홈으로 이동합니다. 공용 카카오 앱에 이미 동의한 상태와 각자 로컬 DB의 가입 상태는 별개입니다.
 
 백엔드 기본값은 `OAUTH_PUBLIC_API_ORIGIN=http://localhost:8000`, `OAUTH_FRONTEND_ORIGIN=http://localhost:3000`이며 프론트 주소를 CORS에도 포함합니다. API 키를 프론트의 `NEXT_PUBLIC_` 변수나 URL에 넣지 않습니다.
 

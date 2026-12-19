@@ -12,7 +12,8 @@
 | Docker Desktop | 실행 상태, Linux 컨테이너, Compose v2 이상 |
 | Python | **3.13** 필수, 검증 버전 **3.13.7** |
 | Node.js·npm | 검증 버전 **Node.js 25.1.0 / npm 11.6.2** |
-| Kakao Developers 계정 | 개인 앱 또는 사용 허가를 받은 팀 앱 |
+| 본인 카카오계정 | 서비스 로그인에 사용. 카카오디벨로퍼스 가입은 필요 없음 |
+| 공용 카카오 앱 키 | Owner에게 사용 허가와 REST API 키·Client Secret을 비공개로 전달받기 |
 
 위 버전은 현재 코드의 재현을 확인한 조합입니다. macOS·Linux의 전체 설치 과정은 별도로 검증하지 않았습니다. 설치 후 새 PowerShell을 열어 확인합니다.
 
@@ -86,36 +87,40 @@ python scripts/local/manage.py init-db
 
 자동 생성되는 파일은 `local/.env`, `backend/.env`, `frontend/.env.local`입니다. 처음 실행할 때는 다음 단계에서 **`backend/.env`만 편집**하면 됩니다.
 
-## 4. 카카오 로그인 설정
+## 4. 공용 카카오 앱으로 로그인 설정
 
-### Kakao Developers에서 설정
+기본 방식은 **기존 팀 공용 `me;nu` 앱을 사용하고, 앱 소유자(Owner)가 콘솔을 관리하는 것**입니다. 팀원에게 **카카오디벨로퍼스 가입·개인 앱 생성·Editor 초대는 필요하지 않습니다.** 서비스 로그인에는 각자 본인 카카오계정을 사용합니다.
 
-팀 앱의 설정 권한이 없다면 관리자에게 아래 로그인 활성화·localhost 콜백 등록·키 확인을 요청하고, 전달받은 두 값만 `backend/.env`에 입력합니다. 사용 허가와 앱 설정을 수정할 권한은 별개입니다. [카카오 앱 멤버 권한](https://developers.kakao.com/docs/ko/app-setting/app#member).
+팀원은 아래 **‘팀원: 전달받은 키를 로컬 설정 파일에 입력’**부터 진행합니다. [공유용 텍스트 안내문](KAKAO_LOCAL_LOGIN_GUIDE.txt)도 같은 절차를 설명합니다.
 
-1. [Kakao Developers](https://developers.kakao.com)에 로그인해 개인 앱을 생성하거나, 관리자가 사용을 허가한 팀 앱을 선택합니다.
+### Owner 참고: 공용 앱에서 한 번 준비
+
+이 절차는 **기존 앱을 관리하는 Owner가 수행하며, 일반 팀원은 생략**합니다.
+
+1. [Kakao Developers](https://developers.kakao.com)에서 기존 팀 공용 `me;nu` 앱을 선택합니다.
 2. **[카카오 로그인] → [사용 설정] → [상태]를 ON**으로 설정합니다.
-3. **[앱] → [플랫폼 키] → [REST API 키]**에서 사용할 키를 선택하고, 해당 키의 **카카오 로그인 리다이렉트 URI**에 다음 주소를 등록·저장합니다.
+3. **[앱] → [플랫폼 키] → [REST API 키]**에서 사용할 키의 **카카오 로그인 리다이렉트 URI**에 다음 주소를 등록·저장합니다.
 
    ```text
    http://localhost:8000/api/v1/auth/login/kakao/callback
    ```
 
-4. 같은 REST API 키의 **Client Secret**을 확인합니다. 이 로컬 실행 도구는 REST API 키와 Client Secret을 모두 요구합니다. 콘솔의 Client Secret 기능도 활성화한 상태로 사용합니다.
+4. 같은 REST API 키의 **Client Secret**이 활성화되어 있는지 확인하고, 사용을 허가한 팀원에게 **REST API 키와 Client Secret 두 값만 비공개로 전달**합니다. Owner의 계정 비밀번호·어드민 키·전체 `.env` 파일은 전달하지 않습니다.
 
-현재 콘솔 경로와 설정 의미는 [카카오 로그인 설정 문서](https://developers.kakao.com/docs/ko/kakaologin/prerequisite), [앱·플랫폼 키 문서](https://developers.kakao.com/docs/ko/app-setting/app)를 기준으로 합니다. 콜백은 API의 `8000` 포트이며, 프론트의 `3000/pivot/home` 주소를 등록하는 단계가 아닙니다.
+팀원마다 같은 콜백을 추가 등록할 필요는 없습니다. 서로 다른 PC의 `localhost`는 각자 PC를 뜻하므로 **프론트 `3000`, API `8000`을 모두 동일하게 사용**합니다. 같은 PC에서 해당 포트를 이미 사용하는 프로그램이 있을 때만 충돌 여부를 확인합니다. 콜백은 API의 `8000` 포트이며 프론트의 `3000/pivot/home` 주소가 아닙니다. [콜백과 localhost 설명](https://developers.kakao.com/docs/ko/kakaologin/faq).
 
-이 구현은 카카오 사용자 ID로 회원을 구분하며, 이메일을 필수로 요청하지 않습니다. 동의항목은 앱의 실제 사용 목적에 맞게 설정하고 이메일 권한 때문에 가입을 막지 않도록 합니다. 카카오의 별도 **테스트 앱**을 사용하는 경우에는 로그인할 계정을 그 테스트 앱의 멤버로 등록해야 합니다. [테스트 앱 제한 사항](https://developers.kakao.com/docs/ko/app-setting/app#test-app).
+현재 콘솔 경로는 [카카오 로그인 설정](https://developers.kakao.com/docs/ko/kakaologin/prerequisite), [앱·플랫폼 키 설정](https://developers.kakao.com/docs/ko/app-setting/app)을 기준으로 합니다. Editor는 콘솔 설정을 변경할 담당자에게 필요한 권한이며, 로컬 로그인 이용자에게 일괄 부여하지 않습니다. 별도의 **테스트 앱은 멤버만 이용할 수 있지만**, 이 안내의 기본은 기존 일반 공용 비즈 앱입니다. [멤버·테스트 앱 안내](https://developers.kakao.com/docs/ko/app-setting/app#member).
 
-### 로컬 설정 파일에 입력
+### 팀원: 전달받은 키를 로컬 설정 파일에 입력
 
-`backend/.env`를 편집기로 열고, **이미 있는 두 항목의 값**을 바꿉니다. 아래 예시 문자열은 각자 발급받은 실제 값으로 교체합니다.
+Owner에게 공용 앱 사용 허가와 두 값을 전달받습니다. `backend/.env`를 편집기로 열고 **이미 있는 두 항목의 값**을 교체합니다. 아래 문자열은 예시이며, **Owner에게 비공개로 전달받은 공용 앱의 실제 값**을 입력합니다.
 
 ```dotenv
-KAKAO_CLIENT_ID=YOUR_KAKAO_REST_API_KEY
-KAKAO_CLIENT_SECRET=YOUR_KAKAO_CLIENT_SECRET
+KAKAO_CLIENT_ID=SHARED_APP_REST_API_KEY
+KAKAO_CLIENT_SECRET=SHARED_APP_CLIENT_SECRET
 ```
 
-`KAKAO_CLIENT_ID`에는 **REST API 키**를 넣습니다. JavaScript 키·어드민 키를 넣지 않습니다. 두 값은 같은 앱의 같은 REST API 키 설정에 속해야 합니다.
+`KAKAO_CLIENT_ID`에는 **REST API 키**를 넣습니다. 두 값은 같은 앱의 같은 REST API 키 설정에 속해야 합니다. 이 실행 도구는 두 값을 모두 요구합니다. 다른 사람의 `.env` 전체를 복사하지 않고, DB·세션 설정은 `setup`이 PC별로 준비한 값을 유지합니다.
 
 기본 설정은 이미 카카오 활성화와 localhost 주소를 포함합니다. 다음 값은 확인만 하면 됩니다.
 
@@ -130,7 +135,13 @@ ENABLE_DEV_AUTH_BYPASS=false
 DEBATE_ENABLED=true
 ```
 
-같은 키를 두 번 추가하거나 값 뒤에 주석을 붙이지 않습니다. API·프론트의 브라우저 주소는 모두 **`localhost`**로 통일합니다. 키는 `backend/.env`에만 보관하고, README·공개 채팅·커밋·프론트의 `NEXT_PUBLIC_` 변수에 넣지 않습니다. 실제 `.env` 파일은 Git에서 제외됩니다.
+같은 키를 두 번 추가하거나 값 뒤에 주석을 붙이지 않습니다. API·프론트 주소는 모두 **`localhost`**로 통일합니다. 키는 `backend/.env`에만 보관하고 README·공개 채팅·커밋·프론트의 `NEXT_PUBLIC_` 변수에 넣지 않습니다. 실제 `.env`는 Git에서 제외됩니다. 설정을 바꿨다면 **API를 재시작**합니다.
+
+현재 코드는 카카오 사용자 ID로 회원을 구분하며 이메일을 필수로 요청하지 않습니다. 공용 앱을 사용해도 각자의 로컬 DB·콘텐츠·활동 데이터는 합쳐지지 않습니다. 카카오 앱 설정과 카카오 계정의 앱 연결은 공유됩니다. Owner가 공용 키를 변경하면 해당 키를 사용하는 팀원도 로컬 값을 갱신해야 합니다.
+
+### 선택: 카카오 앱까지 직접 관리하려는 경우
+
+팀 공용 앱을 사용하는 팀원은 이 절차가 필요 없습니다. 별도의 개인 프로젝트에서 카카오 앱까지 직접 관리하려는 경우에만 [공식 가입·앱 생성 안내](https://developers.kakao.com/docs/ko/tutorial/start)에 따라 개인 앱을 만들고, 위 로그인 활성화·콜백 등록 후 본인 앱의 두 키를 입력합니다. 앱을 바꾸면 기존 공용 앱의 회원과 자동 연결되지 않습니다.
 
 ## 5. 보존 콘텐츠 가져오기
 
@@ -201,8 +212,8 @@ python scripts/local/manage.py frontend
 두 터미널을 켜 둔 채 브라우저에서 **[http://localhost:3000/pivot/login](http://localhost:3000/pivot/login)**을 엽니다.
 
 1. 기존 화면의 **카카오 로그인** 버튼을 누릅니다.
-2. 카카오 화면에서 본인 계정으로 인증합니다.
-3. 처음 가입한 계정은 서비스 동의·온보딩을 완료합니다.
+2. 카카오 화면에서 **각자 본인 카카오계정**으로 인증합니다. Owner의 계정으로 로그인하지 않습니다.
+3. 새 로컬 DB의 계정은 서비스 동의·온보딩을 완료합니다. 공용 앱에 이미 동의해 카카오 동의 화면이 생략되더라도 로컬 온보딩은 별개입니다.
 4. 홈으로 이동해 보존 콘텐츠의 카드·상세·이미지를 확인합니다.
 5. **TALK** 메뉴에서 토론방의 실시간·주제 투표·지난 토론방과 내 활동 화면을 확인합니다.
 
@@ -237,11 +248,11 @@ python scripts/local/manage.py up
 | LFS 다운로드 용량·쿼터 오류 | 기본 실행에는 RAG 아카이브가 필요 없음. 2단계의 다운로드 생략 설정 사용. 이미 생성된 폴더와 개인 수정은 먼저 보존 |
 | 기존 `.env` 설정 불일치·중복 키 | 오류에 나온 항목을 점검. 파일 전체를 삭제하지 말고 키 중복과 다른 프로젝트의 환경변수 확인 |
 | DB가 비어 있지 않거나 revision이 다름 | 기존 DB를 보존하고 전용 `me_nu_team_test` 대상인지 확인. 삭제·강제 마이그레이션으로 해결하지 않기 |
-| 포트 사용 중 | `3000`, `8000`, `55433`, `56379`의 다른 실행 확인. 포트 변경 시 관련 환경 파일과 카카오 콜백도 함께 변경 |
+| 포트 사용 중 | 같은 PC에서 `3000`, `8000`, `55433`, `56379`를 이미 사용하는 프로그램 확인. 서로 다른 PC는 같은 포트 사용 가능. API 포트를 바꿔야 한다면 관련 로컬 설정을 맞추고 콜백 추가는 Owner에게 요청 |
 | API가 카카오 키 누락으로 종료 | `backend/.env`의 두 값 확인. 빈 값·예시 문자열을 실제 키로 교체 |
-| 카카오 `KOE004` | 앱의 카카오 로그인 사용 설정 ON 확인 |
-| 카카오 `KOE006` | 등록한 Redirect URI의 `http`, `localhost`, `8000`, 콜백 경로가 완전히 같은지 확인 |
-| 카카오 `KOE010` | 해당 REST API 키의 Client Secret 활성화 여부와 입력 값 확인 |
+| 카카오 `KOE004` | Owner에게 공용 앱의 카카오 로그인 ON 여부 확인 요청 |
+| 카카오 `KOE006` | 로컬 API 주소가 `http://localhost:8000`인지 확인하고, 해당 REST API 키의 콜백 등록 상태는 Owner에게 확인 요청 |
+| 카카오 `KOE010` | 전달받은 Client Secret의 입력값 확인. 계속 실패하면 키의 조합·활성화·최근 변경 여부를 Owner에게 확인 요청 |
 | 로그인 후 세션이 유지되지 않음 | API·프론트 실행 상태와 `localhost` 통일 확인. 로그인 페이지에서 새로 시작 |
 | 홈 피드가 비어 있음 | 5단계 가져오기 성공 여부·`LOCAL_CONTENT_AS_OF` 값 확인 후 API 재시작 |
 | 토론방 안에 `Not Found` 표시 | 실행 도우미를 포함해 코드를 갱신하고 `backend/.env`의 `DEBATE_ENABLED=true` 확인 후 API 재시작. 기존 DB 초기화는 필요 없음 |
