@@ -2,7 +2,7 @@
 
 > 오픈 베타 서버 운영은 종료되었습니다. 팀원 포트폴리오에 사용할 수 있는 [운영 이력·비식별 화면·기여 작성 양식](docs/portfolio/README.md)을 저장소에 보존합니다.
 
-처음 실행하는 팀원은 [fork·로컬 실행·카카오 로그인 안내](docs/TEAM_LOCAL_GUIDE.md)를 따릅니다. 기존 DB를 보존하면서 전용 DB·Redis와 기본 데이터를 준비하고, 운영했던 화면 그대로 카카오 로그인과 보존 콘텐츠를 재현하는 경로입니다. 상세 설정은 [혼합형 로컬 실행 안내](local/README.md)를 참고하세요. 아래에는 이전 수동 실행 절차를 보존했습니다.
+처음 실행하는 팀원은 [fork·로컬 실행·카카오 로그인 안내](docs/TEAM_LOCAL_GUIDE.md)를 따릅니다. 기존 DB를 보존하면서 전용 DB·Redis와 기본 데이터를 준비하고, 운영했던 화면 그대로 카카오 로그인과 보존 콘텐츠를 재현하는 경로입니다. 카카오 콘솔은 기존 공용 앱의 Owner가 관리하며, 팀원은 전달받은 키만 로컬에 입력합니다. 팀원의 디벨로퍼스 가입·개인 앱 생성·Editor 권한은 필요하지 않습니다. [공유용 카카오 로그인 텍스트 안내](docs/KAKAO_LOCAL_LOGIN_GUIDE.txt)와 [혼합형 로컬 실행 안내](local/README.md)도 참고하세요. 아래에는 이전 수동 실행 절차를 보존했습니다.
 
 Next.js, FastAPI, PostgreSQL, Redis 기반 로컬 V1 테스트 프로젝트입니다. 공개 API의 기본 경로는 `/api/v1`이며 응답 JSON은 camelCase를 사용합니다. 일반 인증은 서버 세션과 HttpOnly 쿠키, 변경 요청은 `X-CSRF-Token`을 사용합니다. `SESSION_BACKEND=redis`이면 세션을 Redis에 저장하며 사용자 데이터는 PostgreSQL에 유지합니다. 로컬 Swagger 테스트용 로그인 우회도 제공합니다.
 
